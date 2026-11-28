@@ -70,8 +70,49 @@ The full list of use cases and features, with acceptance criteria, is in
    `/grilling` (or `/grill-me`) skill to clarify and stress-test the plan with the user.
 
 ## Available project skills
-Vendored from [mattpocock/skills](https://github.com/mattpocock/skills) (MIT License):
-- `/grilling` – Claude interviews the user relentlessly about a plan, decision, or idea,
-  working through the design tree in rounds of numbered questions with recommended answers,
-  until a shared understanding is reached.
-- `/grill-me` – user-invoked shortcut that runs the `grilling` skill.
+Vendored unchanged from [mattpocock/skills](https://github.com/mattpocock/skills)
+(MIT License, © 2026 Matt Pocock), commit `bbadaa6`. Skills marked *(user-invoked)* only
+run when the user types the slash command.
+
+**Setup**
+- `/setup-matt-pocock-skills` *(user-invoked)* – run once to configure the issue tracker,
+  triage labels and domain docs (`docs/agents/`) that the engineering skills read.
+
+**Planning**
+- `/grilling` – interviews the user relentlessly about a plan, decision, or idea, in rounds
+  of numbered questions with recommended answers, until a shared understanding is reached.
+- `/grill-me` *(user-invoked)* – shortcut that runs `grilling`.
+- `/grill-with-docs` *(user-invoked)* – grilling combined with `domain-modeling`, so the
+  glossary and ADRs are written as decisions are made.
+- `/domain-modeling` – builds and sharpens the domain model: challenges terms, keeps
+  `GLOSSARY.md` up to date and records ADRs in `docs/adr/` (both created lazily).
+- `/to-spec` *(user-invoked)* – turns the current conversation into a spec and publishes
+  it to the issue tracker.
+- `/to-tickets` *(user-invoked)* – breaks a spec or plan into tracer-bullet tickets with
+  blocking edges and publishes them to the issue tracker.
+
+**Building**
+- `/implement` *(user-invoked)* – implements a spec or tickets using `tdd`, then reviews
+  the result with `code-review`.
+- `/implement-spec` *(user-invoked)* – implements a whole spec and its ticket graph on an
+  integration branch, using parallel subagents.
+- `/tdd` – test-driven development reference: seams, good tests, mocking, the red → green
+  loop.
+- `/codebase-design` – shared vocabulary for designing deep modules (module, interface,
+  seam, adapter, depth, leverage, locality); consulted by `tdd` when deciding seams.
+
+**Reviewing and shipping**
+- `/code-review` – two-axis review of a diff: repo standards and the originating spec.
+  This project skill shares its name with Claude Code's built-in `/code-review`.
+- `/pr` – template for writing PR bodies (summary visual, before/after evidence, merge
+  danger). Screenshots for UI changes still follow the workflow rules above.
+
+## Agent skills
+
+### Issue tracker
+
+Issues and specs are tracked in GitHub Issues on `xnovak1/statnice`. See `docs/agents/issue-tracker.md`.
+
+### Domain docs
+
+Single-context: one `GLOSSARY.md` and `docs/adr/` at the repo root, created only when needed. See `docs/agents/domain.md`.
