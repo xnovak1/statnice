@@ -14,7 +14,8 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "test:e2e": "playwright test",
-    "generate:api": "dotnet build ../backend/src/Statnice.Api && openapi-typescript ../backend/src/Statnice.Api/openapi/statnice-api.json -o src/api/schema.d.ts"
+    "generate:api": "dotnet build ../backend/src/Statnice.Api && npm run generate:api:client",
+    "generate:api:client": "openapi-typescript ../backend/src/Statnice.Api/openapi/statnice-api.json -o src/api/schema.d.ts"
   },
   "dependencies": {
     "@tanstack/react-query": "5.108.4",

@@ -10,7 +10,8 @@ permissions:
 
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  # Superseded PR runs are cancelled; every push to main is checked.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   backend:
@@ -29,9 +30,8 @@ jobs:
       - name: Restore
         run: dotnet restore
 
-      # GitHub Actions sets CI=true, which turns on TreatWarningsAsErrors in Directory.Build.props.
       - name: Build (warnings as errors)
-        run: dotnet build --no-restore
+        run: dotnet build --no-restore -p:TreatWarningsAsErrors=true
 
       - name: Check formatting
         run: dotnet format --verify-no-changes --no-restore
@@ -81,7 +81,7 @@ jobs:
       # The client must be generated from the committed OpenAPI document (checked by the backend job).
       - name: Check the generated API client is up to date
         run: |
-          npx openapi-typescript ../backend/src/Statnice.Api/openapi/statnice-api.json -o src/api/schema.d.ts
+          npm run generate:api:client
           if ! git diff --exit-code -- src/api/schema.d.ts; then
             echo "::error::The generated API client is out of date. Run 'npm run generate:api' and commit src/api/schema.d.ts."
             exit 1

@@ -84,7 +84,7 @@ npm run test:e2e
 
 ### Continuous integration
 [`.github/workflows/ci.yml`](./.github/workflows/ci.yml) runs on every pull request and on
-pushes to `main`. A PR is mergeable only when both jobs pass:
+pushes to `main` with two jobs:
 
 - **Backend** – `dotnet restore`, `dotnet build` with warnings as errors, `dotnet format
   --verify-no-changes`, a check that the committed OpenAPI document matches the one the build
@@ -92,8 +92,8 @@ pushes to `main`. A PR is mergeable only when both jobs pass:
 - **Frontend** – `npm ci`, ESLint, the Prettier check, type checking, the Vitest tests, a check
   that `src/api/schema.d.ts` matches the committed OpenAPI document, and the production build.
 
-To reproduce CI locally, run the commands under *Test* with `CI=true` set for the backend
-build (`CI=true dotnet build`), which turns warnings into errors.
+To reproduce CI locally, run the commands under *Test*; build the backend with
+`CI=true dotnet build`, which turns warnings into errors.
 
 [Dependabot](./.github/dependabot.yml) opens update PRs weekly for NuGet, npm, GitHub
 Actions and Docker images.
