@@ -54,5 +54,6 @@ This repository is set up for [Claude Code](https://claude.com/claude-code):
 - [`.claude/skills/`](./.claude/skills/) — skills from
   [mattpocock/skills](https://github.com/mattpocock/skills) (MIT License,
   © 2026 Matt Pocock), see `CLAUDE.md` for what each one does:
-  `grilling`, `grill-me`, `grill-with-docs`, `to-spec`, `to-tickets`, `implement`,
-  `implement-spec`, `tdd`, `code-review`, `pr`, `setup-matt-pocock-skills`.
+  `grilling`, `grill-me`, `grill-with-docs`, `domain-modeling`, `to-spec`, `to-tickets`,
+  `implement`, `implement-spec`, `tdd`, `codebase-design`, `code-review`, `pr`,
+  `setup-matt-pocock-skills`.

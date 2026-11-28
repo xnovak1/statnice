@@ -82,8 +82,10 @@ run when the user types the slash command.
 - `/grilling` – interviews the user relentlessly about a plan, decision, or idea, in rounds
   of numbered questions with recommended answers, until a shared understanding is reached.
 - `/grill-me` *(user-invoked)* – shortcut that runs `grilling`.
-- `/grill-with-docs` *(user-invoked)* – grilling that also records a glossary and ADRs
-  (requires the `domain-modeling` skill, not vendored yet).
+- `/grill-with-docs` *(user-invoked)* – grilling combined with `domain-modeling`, so the
+  glossary and ADRs are written as decisions are made.
+- `/domain-modeling` – builds and sharpens the domain model: challenges terms, keeps
+  `GLOSSARY.md` up to date and records ADRs in `docs/adr/` (both created lazily).
 - `/to-spec` *(user-invoked)* – turns the current conversation into a spec and publishes
   it to the issue tracker.
 - `/to-tickets` *(user-invoked)* – breaks a spec or plan into tracer-bullet tickets with
@@ -96,6 +98,8 @@ run when the user types the slash command.
   integration branch, using parallel subagents.
 - `/tdd` – test-driven development reference: seams, good tests, mocking, the red → green
   loop.
+- `/codebase-design` – shared vocabulary for designing deep modules (module, interface,
+  seam, adapter, depth, leverage, locality); consulted by `tdd` when deciding seams.
 
 **Reviewing and shipping**
 - `/code-review` – two-axis review of a diff: repo standards and the originating spec.
