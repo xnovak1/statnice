@@ -178,6 +178,11 @@ queue**, then returns immediately. The admin never has to wait for processing to
 - Progress and the result are shown through the processing status from F2.
 - The queue technology is not decided yet.
 
+## L4 – Automatic deployment
+
+A GitHub Actions workflow builds the images, pushes them to GitHub Container Registry and
+deploys to the Coolify VPS on merge to `main`. Until then, deployment is manual.
+
 ---
 
 # Dropped

@@ -26,27 +26,94 @@ The full list of use cases and features, with acceptance criteria, is in
 
 ## Tech stack
 
-| Layer      | Technology                                   |
-|------------|----------------------------------------------|
-| Frontend   | React single-page application (TypeScript)   |
-| Backend    | ASP.NET (.NET 10) Web API                    |
-| Database   | PostgreSQL                                   |
-| Vectors    | `pgvector` extension in the same PostgreSQL  |
-| AI         | LLM + embedding model, RAG pipeline          |
+Decided in a `/grilling` session; hard-to-reverse decisions are recorded as ADRs in
+[`docs/adr/`](./docs/adr/). Use the latest stable version of each library when it is
+first added, then pin it.
+
+### Backend (`backend/`, .NET 10 LTS)
+| Concern                | Choice                                                                 |
+|------------------------|------------------------------------------------------------------------|
+| Web API                | ASP.NET Minimal APIs (`Statnice.Api`) – HTTP only, calls the services |
+| Business logic         | `Statnice.Services` – RAG, ingestion, topics, limits, `DbContext`      |
+| Orchestration (local)  | .NET Aspire (`Statnice.AppHost`, `Statnice.ServiceDefaults`)           |
+| Data access            | EF Core + Npgsql + `Pgvector.EntityFrameworkCore`, EF Core migrations  |
+| Vector search          | pgvector `vector` column (fixed dimension), HNSW index, cosine distance |
+| AI client              | `Microsoft.Extensions.AI` (`IChatClient`, `IEmbeddingGenerator`) with the official `OpenAI` .NET SDK pointed at **OpenRouter** ([ADR-0001](./docs/adr/0001-openrouter-with-configurable-models.md)) |
+| Citations              | Own `[n]` scheme mapped to chunk locations in code ([ADR-0003](./docs/adr/0003-own-citation-scheme.md)) |
+| PDF text extraction    | PdfPig (text with page number and word coordinates)                    |
+| HTML                   | AngleSharp (parsing, text by heading), HtmlSanitizer (cleaning)        |
+| Word → PDF             | Gotenberg container (LibreOffice behind an HTTP API)                   |
+| Chunking               | Own chunker (headings/paragraphs), token counting with `Microsoft.ML.Tokenizers`; chunk length and overlap configurable |
+| Streaming              | Server-Sent Events (`text/event-stream`)                               |
+| API contract           | `Microsoft.AspNetCore.OpenApi` → OpenAPI document                       |
+| Auth (F7)              | ASP.NET Identity, single admin seeded from configuration, cookie auth  |
+| Rate limiting (F9)     | Built-in `Microsoft.AspNetCore.RateLimiting` (fixed window per IP)     |
+| Cost cap (F9)          | Own table summing OpenRouter's per-request `cost`; credit limit on the OpenRouter key as a backstop |
+| File storage           | Files on a Docker volume behind a storage interface; metadata in Postgres |
+| Configuration          | Options pattern with `ValidateOnStart`; secrets via env vars / Aspire parameters / user-secrets; `.env.example` lists every key |
+| Logging                | OpenTelemetry via ServiceDefaults (Aspire dashboard locally), structured console logs in production; never log question text |
+| Tests                  | xUnit, `WebApplicationFactory`, Testcontainers (`pgvector/pgvector` image); AI provider mocked at its boundary |
+| Quality                | `dotnet format`, .NET analyzers, warnings as errors in CI; central package management (`Directory.Packages.props`) |
+
+### Frontend (`frontend/`, Node.js LTS, npm)
+| Concern            | Choice                                                                  |
+|--------------------|-------------------------------------------------------------------------|
+| Build              | Vite + React + TypeScript                                               |
+| Styling            | Tailwind CSS with our own components; Radix UI primitives only for dialog, dropdown and select |
+| Routing            | React Router                                                            |
+| Server state       | TanStack Query                                                          |
+| API client         | `openapi-typescript` + `openapi-fetch`, generated from the backend's OpenAPI document |
+| Chat history (F8)  | `localStorage` behind a small storage module                            |
+| Texts (F5)         | Czech only, one strings module, no i18n library                         |
+| Answers            | `react-markdown` with raw HTML disabled; `[n]` rendered as citation chips |
+| Document viewer    | `react-pdf` (pdf.js) with our own highlight layer; HTML in a sandboxed iframe |
+| Tests              | Vitest, React Testing Library, MSW; Playwright for end-to-end tests and PR screenshots |
+| Quality            | ESLint, Prettier                                                        |
+| Container          | nginx serving the build and proxying `/api` to the backend ([ADR-0005](./docs/adr/0005-nginx-frontend-proxies-api.md)) |
+
+### Infrastructure
+| Concern       | Choice                                                                       |
+|---------------|------------------------------------------------------------------------------|
+| Hosting       | VPS with **Coolify** (handles HTTPS certificates)                            |
+| Deployment    | Hand-written `deploy/docker-compose.yml` deployed by Coolify, manually for now ([ADR-0004](./docs/adr/0004-aspire-locally-handwritten-compose-for-coolify.md)) |
+| Network       | Only the frontend container is public; backend, Postgres and Gotenberg are internal |
+| Database      | PostgreSQL with pgvector (`pgvector/pgvector` image), not reachable from the internet |
+| CI            | GitHub Actions on every PR: build, lint, tests                               |
+| Dependencies  | Dependabot, weekly                                                            |
+| Backups       | None for now                                                                  |
+
+### Repository layout (target)
+```
+backend/
+  Statnice.AppHost/          # Aspire orchestration (local)
+  Statnice.ServiceDefaults/  # Aspire shared settings (OpenTelemetry, health checks)
+  Statnice.Api/              # ASP.NET Minimal API (HTTP layer only)
+  Statnice.Services/         # business logic, RAG, ingestion, EF Core DbContext
+  Statnice.Api.Tests/        # xUnit + Testcontainers
+  Statnice.slnx
+frontend/                    # Vite + React + TS, Dockerfile with nginx
+deploy/docker-compose.yml    # for Coolify
+.github/workflows/ci.yml
+```
 
 ### RAG pipeline (target design)
-1. **Upload** – file is validated (type, size); Word files are converted to PDF.
-2. **Extract** – text is extracted from PDF/HTML, keeping page/section metadata.
-3. **Chunk** – text is split into overlapping chunks with source metadata
-   (document id, page, heading).
-4. **Embed** – chunks are embedded and stored in PostgreSQL in a `vector` column (pgvector).
-5. **Retrieve** – user question is embedded; top-k similar chunks are fetched
-   (cosine distance, with an appropriate pgvector index such as HNSW).
-6. **Generate** – the LLM answers using only retrieved chunks and returns citations.
+1. **Upload** – file is validated (type, size); Word files are converted to PDF (Gotenberg).
+2. **Extract** – text is extracted from PDF (PdfPig) / HTML (AngleSharp), keeping page,
+   heading and coordinate metadata.
+3. **Chunk** – own chunker splits text into overlapping chunks (configurable length and
+   overlap) with source metadata (document id, page, heading, coordinates).
+4. **Embed** – chunks are embedded with the configured `EmbeddingModel` and stored in a
+   `vector` column. Each document records the embedding model and chunk settings it was
+   processed with ([ADR-0002](./docs/adr/0002-fixed-vector-dimension-and-reindexing.md)).
+5. **Retrieve** – the question is embedded; top-k similar chunks are fetched (cosine
+   distance, HNSW index), optionally limited to one exam topic.
+6. **Generate** – the configured `ChatModel` answers using only the numbered chunks and
+   cites them as `[n]`; the backend maps citations to document locations and drops any
+   that were not retrieved. The answer is streamed over SSE.
 
 ## Conventions
-- Keep frontend and backend in separate top-level folders once created
-  (e.g. `frontend/` and `backend/`). Update this file when the structure exists.
+- Follow the repository layout above. `Statnice.Api` only handles HTTP (routing,
+  validation, auth, SSE) and delegates all logic to `Statnice.Services`.
 - Database schema changes go through migrations (e.g. EF Core migrations) — never
   hand-edit a production schema.
 - Never commit secrets (API keys, connection strings). Use environment variables /

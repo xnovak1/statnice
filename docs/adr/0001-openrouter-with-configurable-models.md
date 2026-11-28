@@ -1,0 +1,3 @@
+# OpenRouter as the single AI provider, with configurable models
+
+All AI calls go through OpenRouter with one API key, so the chat model and the embedding model can be swapped in configuration (`ChatModel`, `EmbeddingModel`) without code changes or new vendor accounts. We call it through `Microsoft.Extensions.AI` and the official OpenAI .NET SDK pointed at OpenRouter's OpenAI-compatible API, rather than Semantic Kernel or a provider-specific SDK, which keeps the AI behind a mockable seam. The trade-off is that provider-specific features (such as one vendor's native citations) are not used; see ADR-0003.

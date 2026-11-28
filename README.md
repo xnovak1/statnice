@@ -21,20 +21,28 @@ See [`features.md`](./features.md) for the detailed list of use cases and featur
 ## Architecture
 
 ```
-┌──────────────────┐   HTTPS/JSON   ┌───────────────────────┐   SQL   ┌────────────────────────┐
-│  React SPA       │ ─────────────▶ │  ASP.NET (.NET 10)    │ ──────▶ │ PostgreSQL + pgvector  │
-│  (chat, upload)  │ ◀───────────── │  Web API + RAG        │ ◀────── │ documents, chunks,     │
-└──────────────────┘                │                       │         │ embeddings             │
-                                    │   ──▶ LLM / embeddings│         └────────────────────────┘
-                                    └───────────────────────┘
+                 Coolify (HTTPS)
+                       │
+┌──────────────────────▼─────┐  /api   ┌──────────────────────────┐   SQL   ┌────────────────────────┐
+│ frontend (nginx)           │ ──────▶ │ backend (ASP.NET .NET 10)│ ──────▶ │ PostgreSQL + pgvector  │
+│ React SPA: chat, documents │ ◀────── │ Api → Services (RAG)     │ ◀────── │ (internal only)        │
+└────────────────────────────┘   SSE   └───────┬──────────┬───────┘         └────────────────────────┘
+                                               │          │
+                                    OpenRouter ▼          ▼ Gotenberg (Word → PDF, internal)
+                               chat + embedding models
 ```
 
-| Layer    | Technology                          |
-|----------|-------------------------------------|
-| Frontend | React (single-page application)     |
-| Backend  | ASP.NET, .NET 10                    |
-| Database | PostgreSQL                          |
-| Vectors  | pgvector                            |
+| Layer          | Technology                                                       |
+|----------------|------------------------------------------------------------------|
+| Frontend       | Vite + React + TypeScript, Tailwind CSS, served by nginx         |
+| Backend        | ASP.NET Minimal APIs on .NET 10, .NET Aspire for local development |
+| Database       | PostgreSQL + pgvector, EF Core                                    |
+| AI             | OpenRouter (configurable chat and embedding models) via Microsoft.Extensions.AI |
+| Documents      | PdfPig, AngleSharp + HtmlSanitizer, Gotenberg for Word → PDF       |
+| Hosting        | VPS with Coolify                                                  |
+
+See the **Tech stack** section in [`CLAUDE.md`](./CLAUDE.md) for the full list of
+libraries and [`docs/adr/`](./docs/adr/) for the reasoning behind the key decisions.
 
 ### RAG flow
 1. Upload → validate → (Word → PDF conversion)
