@@ -8,7 +8,7 @@ Guidance for Claude Code (and other AI assistants) working in this repository.
 It is a single-page web application with an AI chatbot that answers questions **only on
 the basis of uploaded school coursework**, using Retrieval-Augmented Generation (RAG).
 
-> Status: walking skeleton (issue #7). Aspire runs the API, Postgres + pgvector, Gotenberg
+> Status: walking skeleton (issue #7) plus admin login (issue #9). Aspire runs the API, Postgres + pgvector, Gotenberg
 > and the frontend; the home page shows `GET /api/status`. Study features come next.
 
 ### Core features
@@ -138,6 +138,17 @@ Notes for working in the skeleton:
 - The pgvector image is pinned to `pgvector/pgvector:0.8.7-pg17` in `Statnice.AppHost` and
   `Statnice.Api.Tests`; PostgreSQL 18+ images moved the data directory and break Aspire's
   `WithDataVolume`.
+- Admin auth (F7): `Admin:UserName`/`Admin:Password` seed the single ASP.NET Identity account at
+  start (`AdminAccountSeeder` after `DatabaseMigrator`). The cookie is `__Host-statnice-auth`
+  (HttpOnly, Secure, SameSite=Strict); admin endpoints go in the `/api/admin` group, which
+  requires authorization, and admin UI routes go under `RequireAdmin` in `frontend/src/router.tsx`.
+  Failed log-ins are throttled per client IP (`LogInThrottle`), not by account lockout
+  ([ADR-0007](./docs/adr/0007-per-ip-log-in-throttling-instead-of-account-lockout.md)); every
+  rejected log-in, a blocked address included, returns the same 401. The client IP comes from
+  `X-Forwarded-For` (`UseForwardedHeaders`, only the internal network trusted), so the nginx
+  container must forward it with `$proxy_add_x_forwarded_for`. API tests send requests as if from
+  nginx; pass `clientAddress` to `ApiFactory.CreateBrowserClient` to act as a given browser IP.
+- Each `ApiFactory(postgres)` in the API tests gets a fresh database, so tests share no state.
 - CI fails when the committed OpenAPI document or `frontend/src/api/schema.d.ts` is out of
   date with the backend.
 - The frontend uses TypeScript 5.9 because `typescript-eslint` and `openapi-typescript` do not
@@ -163,6 +174,10 @@ Notes for working in the skeleton:
   and `Statnice.Application`, never in endpoints or infrastructure adapters. New external
   dependencies get a port in Application and an adapter in Infrastructure. The dependency
   rule is enforced by `Statnice.Architecture.Tests` (NetArchTest), so a violation fails CI.
+- API endpoints and UI routes are in English: API paths (`/api/auth/login`, `/api/admin/...`),
+  request and response field names, enum values and error titles, and frontend route paths
+  (`/login`, `/admin`, defined in `frontend/src/paths.ts`). Czech is only for text shown to
+  users, which lives in the frontend's strings module (F5).
 - Database schema changes go through migrations (e.g. EF Core migrations) — never
   hand-edit a production schema.
 - Never commit secrets (API keys, connection strings). Use environment variables /

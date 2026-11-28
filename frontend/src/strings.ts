@@ -11,4 +11,22 @@ export const strings = {
     missingPgvector: 'Chybí rozšíření pgvector',
     unavailable: 'Nedostupná',
   },
+  auth: {
+    logInHeading: 'Přihlášení správce',
+    userName: 'Uživatelské jméno',
+    password: 'Heslo',
+    logIn: 'Přihlásit se',
+    loggingIn: 'Přihlašuji…',
+    // One message for every rejected log-in: it must not reveal which field was wrong, nor a lockout.
+    rejected:
+      'Nesprávné uživatelské jméno nebo heslo. Po několika neúspěšných pokusech se přihlášení na čas zablokuje.',
+    failed: 'Přihlášení se nezdařilo. Zkuste to prosím znovu.',
+    account: (userName: string) => `Účet: ${userName}`,
+    logOut: 'Odhlásit se',
+    checking: 'Ověřuji přihlášení…',
+  },
+  admin: {
+    heading: 'Správa',
+    placeholder: 'Zde bude správa dokumentů a okruhů.',
+  },
 } as const

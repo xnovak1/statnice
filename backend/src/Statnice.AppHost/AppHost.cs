@@ -11,8 +11,16 @@ var database = postgres.AddDatabase("statnice");
 builder.AddContainer("gotenberg", "gotenberg/gotenberg", "9.10.3")
     .WithHttpEndpoint(targetPort: 3000, name: "http");
 
+// The single admin account (F7), created by the API at first start. Set the password once with
+// `dotnet user-secrets set Parameters:admin-password "<at least 12 characters>" --project backend/src/Statnice.AppHost`
+// (the Aspire dashboard asks for it otherwise).
+var adminUserName = builder.AddParameter("admin-username", "admin");
+var adminPassword = builder.AddParameter("admin-password", secret: true);
+
 var api = builder.AddDotnetProject("api", "../Statnice.Api/Statnice.Api.csproj")
     .WithReference(database)
+    .WithEnvironment("Admin__UserName", adminUserName)
+    .WithEnvironment("Admin__Password", adminPassword)
     .WaitFor(database)
     .WithHttpHealthCheck("/health");
 

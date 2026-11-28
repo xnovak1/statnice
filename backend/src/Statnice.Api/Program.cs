@@ -1,4 +1,6 @@
 using Statnice.Api.Composition;
+using Statnice.Api.Endpoints.Admin;
+using Statnice.Api.Endpoints.Auth;
 using Statnice.Api.Endpoints.SystemStatus;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -13,9 +15,16 @@ if (app.Environment.IsDevelopment())
     app.MapOpenApi();
 }
 
+// First, so everything after it (log-in throttling, logs) sees the real client address.
+app.UseForwardedHeaders();
+app.UseAuthentication();
+app.UseAuthorization();
+
 app.MapDefaultEndpoints();
 
 var api = app.MapGroup("/api");
 api.MapSystemStatus();
+api.MapAuth();
+api.MapAdmin();
 
 app.Run();
