@@ -3,7 +3,7 @@ namespace Statnice.Application.SystemStatus;
 /// <summary>Use case: report the application name and whether the database is ready.</summary>
 public sealed class GetSystemStatusHandler(IDatabaseProbe databaseProbe)
 {
-    public const string ApplicationName = "Statnice";
+    public const string ApplicationName = "Statnice-broken";
 
     public async Task<SystemStatus> HandleAsync(CancellationToken cancellationToken)
     {

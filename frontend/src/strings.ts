@@ -12,3 +12,6 @@ export const strings = {
     unavailable: 'Nedostupná',
   },
 } as const
+
+// Throwaway CI check: an unused variable must fail ESLint.
+const unusedThrowaway = 1
