@@ -48,7 +48,10 @@ the basis of uploaded school coursework**, using Retrieval-Augmented Generation 
   hand-edit a production schema.
 - Never commit secrets (API keys, connection strings). Use environment variables /
   user secrets and provide `.example` files instead.
-- Write tests for new backend logic and for non-trivial frontend logic.
+- **Develop using test-driven development (TDD).** For every change in behaviour, first
+  write a failing test that captures it, then write the minimal code to make it pass,
+  then refactor with the tests green (red → green → refactor). This applies to both the
+  backend and the frontend; bug fixes start with a test that reproduces the bug.
 - Keep this `CLAUDE.md` and `README.md` up to date when commands, structure, or
   architecture change.
 
