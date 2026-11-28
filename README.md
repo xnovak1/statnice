@@ -51,11 +51,8 @@ Setup instructions will be added once the frontend and backend projects are crea
 This repository is set up for [Claude Code](https://claude.com/claude-code):
 - [`CLAUDE.md`](./CLAUDE.md) — project context and mandatory workflow rules
   (a pull request after every task; screenshots in PRs for UI changes).
-- [`.claude/skills/grilling`](./.claude/skills/grilling/SKILL.md) — `/grilling`:
-  Claude grills you about a plan or idea in rounds of questions until you reach a
-  shared understanding.
-- [`.claude/skills/grill-me`](./.claude/skills/grill-me/SKILL.md) — `/grill-me`:
-  shortcut that invokes `grilling`.
-
-Both skills are taken from [mattpocock/skills](https://github.com/mattpocock/skills)
-(MIT License, © 2026 Matt Pocock).
+- [`.claude/skills/`](./.claude/skills/) — skills from
+  [mattpocock/skills](https://github.com/mattpocock/skills) (MIT License,
+  © 2026 Matt Pocock), see `CLAUDE.md` for what each one does:
+  `grilling`, `grill-me`, `grill-with-docs`, `to-spec`, `to-tickets`, `implement`,
+  `implement-spec`, `tdd`, `code-review`, `pr`, `setup-matt-pocock-skills`.
