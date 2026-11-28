@@ -1,7 +1,7 @@
 // Local development orchestration (ADR-0004). Production uses deploy/docker-compose.yml.
 var builder = DistributedApplication.CreateBuilder(args);
 
-// PostgreSQL with pgvector. Keep the image in sync with Statnice.Api.Tests and deploy/.
+// PostgreSQL with pgvector. Keep the image in sync with Statnice.Api.Tests (PostgresFixture).
 var postgres = builder.AddPostgres("postgres")
     .WithImage("pgvector/pgvector", "0.8.7-pg17")
     .WithDataVolume("statnice-postgres-data");

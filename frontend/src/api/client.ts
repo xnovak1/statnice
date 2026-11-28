@@ -12,4 +12,3 @@ export const api = createClient<paths>({
 })
 
 export type SystemStatus = components['schemas']['SystemStatusResponse']
-export type DatabaseState = components['schemas']['DatabaseStateResponse']

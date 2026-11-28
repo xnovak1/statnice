@@ -1,7 +1,7 @@
 using System.Reflection;
 using System.Text.Json;
 using System.Text.Json.Serialization;
-using Statnice.Application;
+using Statnice.Application.SystemStatus;
 using Statnice.Infrastructure;
 
 namespace Statnice.Api.Composition;
@@ -18,7 +18,8 @@ internal static class StatniceRegistration
         builder.Services.ConfigureHttpJsonOptions(options =>
             options.SerializerOptions.Converters.Add(new JsonStringEnumConverter(JsonNamingPolicy.CamelCase)));
 
-        builder.Services.AddApplication();
+        // Use cases are plain handler classes (ADR-0006); register each one here.
+        builder.Services.AddScoped<GetSystemStatusHandler>();
 
         // The build-time OpenAPI generator starts the app without a database; adapters are not needed for it.
         if (!IsGeneratingOpenApiDocument())

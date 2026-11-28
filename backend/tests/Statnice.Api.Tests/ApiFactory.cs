@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Statnice.Infrastructure.Persistence;
 
 namespace Statnice.Api.Tests;
 
@@ -14,6 +15,6 @@ public sealed class ApiFactory(string? connectionString) : WebApplicationFactory
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseEnvironment("Testing");
-        builder.UseSetting("ConnectionStrings:statnice", connectionString);
+        builder.UseSetting($"ConnectionStrings:{DatabaseOptions.ConnectionStringName}", connectionString);
     }
 }

@@ -17,7 +17,7 @@ namespace Statnice.Infrastructure.Persistence.Migrations
         /// <inheritdoc />
         protected override void Down(MigrationBuilder migrationBuilder)
         {
-
+            migrationBuilder.Sql("DROP EXTENSION IF EXISTS vector;");
         }
     }
 }
