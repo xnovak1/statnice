@@ -61,11 +61,11 @@ the basis of uploaded school coursework**, using Retrieval-Augmented Generation 
    Run the app, capture screenshots of the affected screens/states (before/after when
    relevant, e.g. with Playwright), and embed them in the PR description.
 3. Before larger features or architectural decisions, consider using the
-   `/grill-me` skill to clarify requirements with the user, and the `/grilling` skill
-   to stress-test the resulting plan or implementation.
+   `/grilling` (or `/grill-me`) skill to clarify and stress-test the plan with the user.
 
 ## Available project skills
-- `/grill-me` – Claude interviews the user relentlessly about a plan or feature until
-  there is a shared, unambiguous understanding.
-- `/grilling` – Claude critically grills a plan, design, or change (its own or the
-  user's), hunting for flaws, gaps, and risks before work proceeds.
+Vendored from [mattpocock/skills](https://github.com/mattpocock/skills) (MIT License):
+- `/grilling` – Claude interviews the user relentlessly about a plan, decision, or idea,
+  working through the design tree in rounds of numbered questions with recommended answers,
+  until a shared understanding is reached.
+- `/grill-me` – user-invoked shortcut that runs the `grilling` skill.
