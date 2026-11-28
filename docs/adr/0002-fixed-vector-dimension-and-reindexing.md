@@ -1,0 +1,3 @@
+# Fixed vector dimension and explicit re-indexing
+
+The pgvector `vector` column has a fixed dimension set by an EF Core migration, not by configuration, because the HNSW index requires a fixed size and vectors from different embedding models cannot be compared. Each document records the embedding model and chunk settings (length, overlap) it was processed with; when the configuration no longer matches, the app warns at startup and in the admin UI, and the admin re-indexes the affected documents with a button. Switching to an embedding model with a different dimension additionally requires a migration.
