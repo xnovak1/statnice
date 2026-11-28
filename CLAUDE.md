@@ -106,3 +106,13 @@ run when the user types the slash command.
   This project skill shares its name with Claude Code's built-in `/code-review`.
 - `/pr` – template for writing PR bodies (summary visual, before/after evidence, merge
   danger). Screenshots for UI changes still follow the workflow rules above.
+
+## Agent skills
+
+### Issue tracker
+
+Issues and specs are tracked in GitHub Issues on `xnovak1/statnice`. See `docs/agents/issue-tracker.md`.
+
+### Domain docs
+
+Single-context: one `GLOSSARY.md` and `docs/adr/` at the repo root, created only when needed. See `docs/agents/domain.md`.
