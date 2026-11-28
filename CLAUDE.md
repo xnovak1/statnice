@@ -151,10 +151,15 @@ deploy/docker-compose.yml    # for Coolify
 1. **After every task, create a pull request.** Commit the work on a feature branch,
    push it, and open a PR describing what changed and why. Do not leave finished work
    uncommitted or only on a local branch.
-2. **If the change involves the UI, include screenshots in the pull request.**
+2. **Name pull requests and branches with a `feat` or `fix` keyword.**
+   - PR titles start with `feat:` (new functionality or other additions) or `fix:` (a bug
+     fix), followed by a short imperative summary, e.g. `feat: add document upload`.
+   - The branch has the same name as the PR: the same keyword as a prefix, then the
+     summary in kebab-case, e.g. `feat/add-document-upload`, `fix/citation-highlight-offset`.
+3. **If the change involves the UI, include screenshots in the pull request.**
    Run the app, capture screenshots of the affected screens/states (before/after when
    relevant, e.g. with Playwright), and embed them in the PR description.
-3. Before larger features or architectural decisions, consider using the
+4. Before larger features or architectural decisions, consider using the
    `/grilling` (or `/grill-me`) skill to clarify and stress-test the plan with the user.
 
 ## Available project skills
@@ -165,6 +170,11 @@ run when the user types the slash command.
 **Setup**
 - `/setup-matt-pocock-skills` *(user-invoked)* – run once to configure the issue tracker,
   triage labels and domain docs (`docs/agents/`) that the engineering skills read.
+- `/ask-matt` *(user-invoked)* – router: ask which skill or flow fits your situation
+  (idea → `/grill-with-docs` → `/to-spec` → `/to-tickets` → `/implement` → `/code-review`).
+  It also mentions upstream skills not vendored here (`/improve-codebase-architecture`,
+  `/to-questionnaire`, `/wizard`, `/wait-what`, `/teach`); add them before following
+  those branches.
 
 **Planning**
 - `/grilling` – interviews the user relentlessly about a plan, decision, or idea, in rounds
@@ -178,6 +188,17 @@ run when the user types the slash command.
   it to the issue tracker.
 - `/to-tickets` *(user-invoked)* – breaks a spec or plan into tracer-bullet tickets with
   blocking edges and publishes them to the issue tracker.
+- `/wayfinder` *(user-invoked)* – for efforts too big and foggy for one session: charts a
+  map of decision tickets (`wayfinder:*` labels) on the issue tracker and resolves them one
+  per session, then hands off to `/to-spec`. Research tickets run `research`.
+- `/research` – a background agent investigates a question against primary sources
+  (official docs, source code, specs) and writes a cited Markdown file into the repo.
+- `/prototype` – throwaway code that answers one design question: a single-file HTML logic
+  demo, or several UI variants on one route behind `?variant=`; kept on a `prototype/<name>`
+  branch, never merged into `main`.
+- `/triage` *(user-invoked)* – moves incoming issues through triage roles (category +
+  state labels, see `docs/agents/triage-labels.md`) and writes agent briefs; rejected
+  enhancements are recorded in `.out-of-scope/`. Not for tickets made by `/to-tickets`.
 
 **Building**
 - `/implement` *(user-invoked)* – implements a spec or tickets using `tdd`, then reviews
@@ -189,17 +210,35 @@ run when the user types the slash command.
 - `/codebase-design` – shared vocabulary for designing deep modules (module, interface,
   seam, adapter, depth, leverage, locality); consulted by `tdd` when deciding seams.
 
+- `/diagnosing-bugs` – disciplined loop for hard bugs and performance regressions: build a
+  tight red-capable feedback loop first, then reproduce, hypothesise, instrument, fix with
+  a regression test and clean up.
+
 **Reviewing and shipping**
 - `/code-review` – two-axis review of a diff: repo standards and the originating spec.
   This project skill shares its name with Claude Code's built-in `/code-review`.
 - `/pr` – template for writing PR bodies (summary visual, before/after evidence, merge
   danger). Screenshots for UI changes still follow the workflow rules above.
+- `/retro` *(user-invoked)* – retrospective on a session: suggests improvements to the
+  agent's environment (navigation pointers, automated checks, coding standards, steering
+  files), using `writing-for-agents` as its style guide.
+- `/writing-for-agents` – reference for writing documents agents read (skills,
+  `CLAUDE.md`, docs behind pointers): context pointers, information hierarchy, completion
+  criteria, leading words, pruning. Use when creating or editing skills or `CLAUDE.md`.
+
+**Sessions**
+- `/handoff` *(user-invoked)* – writes a handoff document (saved to the OS temp directory,
+  secrets redacted) so a fresh session, another harness or a colleague can continue.
 
 ## Agent skills
 
 ### Issue tracker
 
 Issues and specs are tracked in GitHub Issues on `xnovak1/statnice`. See `docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+Default vocabulary: `needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix` (plus the `bug` / `enhancement` categories). See `docs/agents/triage-labels.md`.
 
 ### Domain docs
 

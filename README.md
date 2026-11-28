@@ -64,4 +64,5 @@ This repository is set up for [Claude Code](https://claude.com/claude-code):
   © 2026 Matt Pocock), see `CLAUDE.md` for what each one does:
   `grilling`, `grill-me`, `grill-with-docs`, `domain-modeling`, `to-spec`, `to-tickets`,
   `implement`, `implement-spec`, `tdd`, `codebase-design`, `code-review`, `pr`,
-  `setup-matt-pocock-skills`.
+  `setup-matt-pocock-skills`, `ask-matt`, `wayfinder`, `prototype`, `triage`,
+  `diagnosing-bugs`, `retro`, `handoff`, `research`, `writing-for-agents`.
