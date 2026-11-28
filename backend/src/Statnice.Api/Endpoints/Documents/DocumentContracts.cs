@@ -1,0 +1,108 @@
+using Statnice.Domain.Documents;
+
+namespace Statnice.Api.Endpoints.Documents;
+
+/// <summary>A document as visitors see it in the list (F3).</summary>
+public sealed record DocumentResponse(Guid Id, string Name, DocumentFormatResponse Format, DocumentStatusResponse Status, DateTimeOffset UploadedAt);
+
+/// <summary>
+/// A document as the admin sees it: <see cref="Failure"/> says why processing failed, when the status is
+/// <c>failed</c>, and <see cref="ProcessedWith"/> the settings its chunks were made with once it is ready (ADR-0002).
+/// </summary>
+public sealed record AdminDocumentResponse(
+    Guid Id,
+    string Name,
+    DocumentFormatResponse Format,
+    DocumentStatusResponse Status,
+    DateTimeOffset UploadedAt,
+    long SizeBytes,
+    DocumentFailureResponse? Failure,
+    ProcessingSettingsResponse? ProcessedWith);
+
+/// <summary>
+/// A searchable passage of a document. <see cref="Page"/> is where it starts and <see cref="Regions"/> are
+/// the boxes of its lines, in PDF points from the page's top-left corner (null and empty without pages).
+/// </summary>
+public sealed record ChunkResponse(
+    int Index, string Text, int? Page, string? Heading, IReadOnlyList<RegionResponse> Regions, int EmbeddingDimensions);
+
+public sealed record RegionResponse(int Page, double X, double Y, double Width, double Height);
+
+public sealed record ProcessingSettingsResponse(string EmbeddingModel, int ChunkLength, int ChunkOverlap);
+
+public enum DocumentFormatResponse
+{
+    Pdf,
+}
+
+public enum DocumentStatusResponse
+{
+    Processing,
+    Ready,
+    Failed,
+}
+
+/// <summary>Machine-readable reason a document failed; the frontend shows a Czech message for it.</summary>
+public enum DocumentFailureResponse
+{
+    NoExtractableText,
+    EmbeddingFailed,
+}
+
+/// <summary>The machine-readable <c>code</c> of a rejected upload's problem response.</summary>
+public static class UploadRejectionCodes
+{
+    public const string MissingFile = "missingFile";
+    public const string UnsupportedFileType = "unsupportedFileType";
+    public const string InvalidPdf = "invalidPdf";
+    public const string FileTooLarge = "fileTooLarge";
+}
+
+internal static class DocumentContractMapping
+{
+    public static DocumentResponse ToResponse(this Document document) =>
+        new(document.Id, document.Name, ToResponse(document.Format), ToResponse(document.Status), document.UploadedAt);
+
+    public static AdminDocumentResponse ToAdminResponse(this Document document) =>
+        new(
+            document.Id,
+            document.Name,
+            ToResponse(document.Format),
+            ToResponse(document.Status),
+            document.UploadedAt,
+            document.SizeBytes,
+            document.Failure is { } failure ? ToResponse(failure) : null,
+            document.ProcessedWith is { } settings
+                ? new ProcessingSettingsResponse(settings.EmbeddingModel, settings.ChunkLength, settings.ChunkOverlap)
+                : null);
+
+    public static ChunkResponse ToResponse(this Chunk chunk) =>
+        new(
+            chunk.Index,
+            chunk.Text,
+            chunk.Location.Page,
+            chunk.Location.Heading,
+            [.. chunk.Location.Regions.Select(r => new RegionResponse(r.Page, r.X, r.Y, r.Width, r.Height))],
+            chunk.Embedding.Length);
+
+    private static DocumentFormatResponse ToResponse(DocumentFormat format) => format switch
+    {
+        DocumentFormat.Pdf => DocumentFormatResponse.Pdf,
+        _ => throw new ArgumentOutOfRangeException(nameof(format), format, null),
+    };
+
+    private static DocumentStatusResponse ToResponse(DocumentStatus status) => status switch
+    {
+        DocumentStatus.Processing => DocumentStatusResponse.Processing,
+        DocumentStatus.Ready => DocumentStatusResponse.Ready,
+        DocumentStatus.Failed => DocumentStatusResponse.Failed,
+        _ => throw new ArgumentOutOfRangeException(nameof(status), status, null),
+    };
+
+    private static DocumentFailureResponse ToResponse(DocumentFailure failure) => failure switch
+    {
+        DocumentFailure.NoExtractableText => DocumentFailureResponse.NoExtractableText,
+        DocumentFailure.EmbeddingFailed => DocumentFailureResponse.EmbeddingFailed,
+        _ => throw new ArgumentOutOfRangeException(nameof(failure), failure, null),
+    };
+}

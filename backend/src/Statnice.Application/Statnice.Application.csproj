@@ -1,7 +1,13 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <!-- Use cases and ports. Depends on Domain only. -->
+  <!-- Use cases and ports. Depends on Domain and the M.E.AI, logging and options abstractions only. -->
 
   <ItemGroup>
     <ProjectReference Include="..\Statnice.Domain\Statnice.Domain.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Extensions.AI.Abstractions" />
+    <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" />
+    <PackageReference Include="Microsoft.Extensions.Options" />
   </ItemGroup>
 </Project>

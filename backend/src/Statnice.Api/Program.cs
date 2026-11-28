@@ -1,6 +1,7 @@
 using Statnice.Api.Composition;
 using Statnice.Api.Endpoints.Admin;
 using Statnice.Api.Endpoints.Auth;
+using Statnice.Api.Endpoints.Documents;
 using Statnice.Api.Endpoints.SystemStatus;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -25,6 +26,7 @@ app.MapDefaultEndpoints();
 var api = app.MapGroup("/api");
 api.MapSystemStatus();
 api.MapAuth();
+api.MapDocuments();
 api.MapAdmin();
 
 app.Run();

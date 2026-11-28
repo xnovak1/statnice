@@ -1,10 +1,17 @@
+using System.ClientModel;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.AI;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
+using OpenAI;
 using Statnice.Application.Admin;
+using Statnice.Application.Documents;
+using Statnice.Application.Documents.Processing;
 using Statnice.Application.SystemStatus;
+using Statnice.Infrastructure.Ai;
+using Statnice.Infrastructure.Documents;
 using Statnice.Infrastructure.Identity;
 using Statnice.Infrastructure.Persistence;
 
@@ -29,8 +36,45 @@ public static class DependencyInjection
         services.AddScoped<IDatabaseProbe, PostgresDatabaseProbe>();
 
         services.AddAdminIdentity(configuration);
+        services.AddDocuments(configuration);
+        services.AddOpenRouter(configuration);
 
         return services;
+    }
+
+    private static void AddDocuments(this IServiceCollection services, IConfiguration configuration)
+    {
+        services.AddOptions<StorageOptions>()
+            .Bind(configuration.GetSection(StorageOptions.SectionName))
+            .ValidateOnStart();
+        services.AddSingleton<IValidateOptions<StorageOptions>, StorageOptionsValidator>();
+
+        services.AddScoped<IDocumentRepository, DocumentRepository>();
+        services.AddSingleton<IFileStorage, LocalFileStorage>();
+        services.AddSingleton<IPdfTextExtractor, PdfPigTextExtractor>();
+        services.AddSingleton<ITokenCounter, TiktokenTokenCounter>();
+    }
+
+    /// <summary>The AI provider (ADR-0001): the official OpenAI SDK pointed at OpenRouter, behind M.E.AI.</summary>
+    private static void AddOpenRouter(this IServiceCollection services, IConfiguration configuration)
+    {
+        services.AddOptions<OpenRouterOptions>()
+            .Bind(configuration.GetSection(OpenRouterOptions.SectionName))
+            .ValidateOnStart();
+        services.AddSingleton<IValidateOptions<OpenRouterOptions>, OpenRouterOptionsValidator>();
+
+        services.AddSingleton(provider =>
+        {
+            var options = provider.GetRequiredService<IOptions<OpenRouterOptions>>().Value;
+            return new OpenAIClient(new ApiKeyCredential(options.ApiKey!), new OpenAIClientOptions { Endpoint = options.BaseUrl });
+        });
+        services.AddSingleton(provider =>
+        {
+            var options = provider.GetRequiredService<IOptions<OpenRouterOptions>>().Value;
+            return provider.GetRequiredService<OpenAIClient>()
+                .GetEmbeddingClient(options.EmbeddingModel)
+                .AsIEmbeddingGenerator();
+        });
     }
 
     private static void AddAdminIdentity(this IServiceCollection services, IConfiguration configuration)

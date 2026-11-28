@@ -2,6 +2,24 @@
 export const strings = {
   appName: 'Statnice',
   tagline: 'Studijní asistent ke státnicím',
+  nav: {
+    label: 'Hlavní navigace',
+    documents: 'Dokumenty',
+    admin: 'Správa',
+  },
+  documents: {
+    heading: 'Dokumenty',
+    loading: 'Načítám dokumenty…',
+    loadFailed: 'Seznam dokumentů se nepodařilo načíst.',
+    empty: 'Zatím nejsou nahrané žádné dokumenty.',
+    name: 'Název',
+    format: 'Formát',
+    statusColumn: 'Stav',
+    download: 'Stáhnout',
+    downloadLabel: (name: string) => `Stáhnout ${name}`,
+    formats: { pdf: 'PDF' },
+    statuses: { processing: 'Zpracovává se', ready: 'Připraveno', failed: 'Chyba zpracování' },
+  },
   status: {
     heading: 'Stav systému',
     database: 'Databáze',
@@ -26,7 +44,33 @@ export const strings = {
     checking: 'Ověřuji přihlášení…',
   },
   admin: {
-    heading: 'Správa',
-    placeholder: 'Zde bude správa dokumentů a okruhů.',
+    heading: 'Správa dokumentů',
+    upload: {
+      heading: 'Nahrát dokument',
+      file: 'Soubor PDF',
+      submit: 'Nahrát',
+      submitting: 'Nahrávám a zpracovávám…',
+      uploaded: (name: string) => `Dokument ${name} byl nahrán.`,
+      uploadedButFailed: (name: string) =>
+        `Dokument ${name} byl nahrán, ale jeho zpracování selhalo.`,
+      missingFile: 'Vyberte soubor k nahrání.',
+      unsupportedFileType: 'Tento typ souboru není podporován. Nahrajte soubor PDF.',
+      invalidPdf: 'Soubor není platné PDF.',
+      fileTooLarge: (maxMegabytes: number | null) =>
+        maxMegabytes === null
+          ? 'Soubor je příliš velký.'
+          : `Soubor je příliš velký. Největší povolená velikost je ${maxMegabytes} MB.`,
+      failed: 'Nahrání se nezdařilo. Zkuste to prosím znovu.',
+    },
+    uploadedAt: 'Nahráno',
+    details: 'Podrobnosti',
+    processedWith: (model: string, length: number | string, overlap: number | string) =>
+      `${model}, ${length} tokenů, překryv ${overlap}`,
+    failures: {
+      noExtractableText:
+        'PDF neobsahuje text, který by šlo přečíst (např. sken). Nahrajte PDF s textovou vrstvou.',
+      embeddingFailed:
+        'Nepodařilo se připravit dokument pro vyhledávání (chyba poskytovatele AI). Nahrajte ho prosím znovu později.',
+    },
   },
 } as const

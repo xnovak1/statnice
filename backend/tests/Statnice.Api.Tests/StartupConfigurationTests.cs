@@ -36,4 +36,24 @@ public sealed class StartupConfigurationTests
 
         Assert.Contains($"'{missingKey}' is required", exception.Message, StringComparison.Ordinal);
     }
+
+    [Theory]
+    [InlineData("OpenRouter:ApiKey", null, "'OpenRouter:ApiKey' is required")]
+    [InlineData("OpenRouter:EmbeddingModel", null, "'OpenRouter:EmbeddingModel' is required")]
+    [InlineData("OpenRouter:EmbeddingModel", " ", "'OpenRouter:EmbeddingModel' is required")]
+    [InlineData("Storage:Path", null, "'Storage:Path' is required")]
+    [InlineData("Chunking:Length", "0", "'Chunking:Length' must be between 1 and 8000 tokens")]
+    [InlineData("Chunking:Length", "8001", "'Chunking:Length' must be between 1 and 8000 tokens")]
+    [InlineData("Chunking:Overlap", "-1", "'Chunking:Overlap' must be at least 0 and less than 'Chunking:Length'")]
+    [InlineData("Chunking:Overlap", "512", "'Chunking:Overlap' must be at least 0 and less than 'Chunking:Length'")]
+    [InlineData("Uploads:MaxFileSizeMegabytes", "0", "'Uploads:MaxFileSizeMegabytes' must be a positive number of megabytes")]
+    public void Startup_fails_with_a_clear_error_when_a_document_processing_setting_is_invalid(
+        string key, string? value, string message)
+    {
+        using var factory = new ApiFactory("Host=localhost;Database=statnice") { Settings = { [key] = value } };
+
+        var exception = Assert.Throws<OptionsValidationException>(() => factory.CreateClient());
+
+        Assert.Contains(message, exception.Message, StringComparison.Ordinal);
+    }
 }

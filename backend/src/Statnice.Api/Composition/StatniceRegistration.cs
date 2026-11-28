@@ -4,7 +4,10 @@ using System.Text.Json.Serialization;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Options;
 using Statnice.Application.Admin;
+using Statnice.Application.Documents;
+using Statnice.Application.Documents.Processing;
 using Statnice.Application.SystemStatus;
 using Statnice.Infrastructure;
 
@@ -36,6 +39,7 @@ internal static class StatniceRegistration
         builder.Services.TryAddSingleton(TimeProvider.System);
         builder.Services.AddSingleton<LogInThrottle>();
         builder.Services.AddScoped<LogOutHandler>();
+        builder.AddDocumentUseCases();
 
         // The build-time OpenAPI generator starts the app without a database; adapters are not needed for it.
         if (!IsGeneratingOpenApiDocument())
@@ -44,6 +48,24 @@ internal static class StatniceRegistration
         }
 
         return builder;
+    }
+
+    private static void AddDocumentUseCases(this WebApplicationBuilder builder)
+    {
+        builder.Services.AddOptions<ChunkingOptions>()
+            .Bind(builder.Configuration.GetSection(ChunkingOptions.SectionName))
+            .ValidateOnStart();
+        builder.Services.AddSingleton<IValidateOptions<ChunkingOptions>, ChunkingOptionsValidator>();
+        builder.Services.AddOptions<UploadOptions>()
+            .Bind(builder.Configuration.GetSection(UploadOptions.SectionName))
+            .ValidateOnStart();
+        builder.Services.AddSingleton<IValidateOptions<UploadOptions>, UploadOptionsValidator>();
+
+        builder.Services.AddSingleton<Chunker>();
+        builder.Services.AddScoped<UploadDocumentHandler>();
+        builder.Services.AddScoped<ListDocumentsHandler>();
+        builder.Services.AddScoped<ListChunksHandler>();
+        builder.Services.AddScoped<GetDocumentFileHandler>();
     }
 
     /// <summary>Cookie authentication for the single admin (F7); Identity itself is registered by Infrastructure.</summary>

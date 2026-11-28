@@ -18,7 +18,7 @@ test('the admin logs in through the redirect from an admin route, then logs out'
   await page.getByRole('button', { name: 'Přihlásit se' }).click()
 
   await expect(page).toHaveURL(/\/admin$/)
-  await expect(page.getByRole('heading', { level: 1, name: 'Správa' })).toBeVisible()
+  await expect(page.getByRole('heading', { level: 1, name: 'Správa dokumentů' })).toBeVisible()
 
   await page.getByRole('button', { name: 'Odhlásit se' }).click()
   await expect(page.getByRole('heading', { level: 1, name: 'Statnice' })).toBeVisible()

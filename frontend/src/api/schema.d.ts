@@ -72,15 +72,67 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/admin/overview": {
+    "/api/documents": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        /** Placeholder admin page data. */
-        get: operations["GetAdminOverview"];
+        /** All documents, newest first. */
+        get: operations["ListDocuments"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/documents/{id}/file": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Downloads the document's file under its original name. */
+        get: operations["DownloadDocument"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/documents": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** All documents with their processing details, newest first. */
+        get: operations["ListAdminDocuments"];
+        put?: never;
+        /** Uploads a document and processes it; it ends ready or failed. */
+        post: operations["UploadDocument"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/documents/{id}/chunks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The chunks a document was split into, in order. */
+        get: operations["ListDocumentChunks"];
         put?: never;
         post?: never;
         delete?: never;
@@ -93,9 +145,37 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
-        /** @description Placeholder admin overview. */
-        AdminOverviewResponse: {
-            userName: string;
+        /**
+         * @description A document as the admin sees it: DocumentFailureResponse? AdminDocumentResponse.Failure says why processing failed, when the status is
+         *     `failed`, and ProcessingSettingsResponse? AdminDocumentResponse.ProcessedWith the settings its chunks were made with once it is ready (ADR-0002).
+         */
+        AdminDocumentResponse: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            format: components["schemas"]["DocumentFormatResponse"];
+            status: components["schemas"]["DocumentStatusResponse"];
+            /** Format: date-time */
+            uploadedAt: string;
+            /** Format: int64 */
+            sizeBytes: number | string;
+            failure: null | components["schemas"]["DocumentFailureResponse"];
+            processedWith: null | components["schemas"]["ProcessingSettingsResponse"];
+        };
+        /**
+         * @description A searchable passage of a document. int? ChunkResponse.Page is where it starts and IReadOnlyList&lt;RegionResponse&gt; ChunkResponse.Regions are
+         *     the boxes of its lines, in PDF points from the page's top-left corner (null and empty without pages).
+         */
+        ChunkResponse: {
+            /** Format: int32 */
+            index: number | string;
+            text: string;
+            /** Format: int32 */
+            page: null | number | string;
+            heading: null | string;
+            regions: components["schemas"]["RegionResponse"][];
+            /** Format: int32 */
+            embeddingDimensions: number | string;
         };
         /** @description Who is using the app: a visitor, or the logged-in admin. */
         CurrentUserResponse: {
@@ -112,6 +192,24 @@ export interface components {
             /** @description Installed pgvector version, when the database is ready. */
             pgvectorVersion: null | string;
         };
+        /** @enum {unknown} */
+        DocumentFailureResponse: "noExtractableText" | "embeddingFailed" | null;
+        /** @enum {unknown} */
+        DocumentFormatResponse: "pdf";
+        /** @description A document as visitors see it in the list (F3). */
+        DocumentResponse: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            format: components["schemas"]["DocumentFormatResponse"];
+            status: components["schemas"]["DocumentStatusResponse"];
+            /** Format: date-time */
+            uploadedAt: string;
+        };
+        /** @enum {unknown} */
+        DocumentStatusResponse: "processing" | "ready" | "failed";
+        /** Format: binary */
+        IFormFile: string;
         /** @description Admin log-in form. */
         LogInRequest: {
             userName: null | string;
@@ -124,6 +222,25 @@ export interface components {
             status?: null | number | string;
             detail?: null | string;
             instance?: null | string;
+        };
+        ProcessingSettingsResponse: {
+            embeddingModel: string;
+            /** Format: int32 */
+            chunkLength: number | string;
+            /** Format: int32 */
+            chunkOverlap: number | string;
+        };
+        RegionResponse: {
+            /** Format: int32 */
+            page: number | string;
+            /** Format: double */
+            x: number | string;
+            /** Format: double */
+            y: number | string;
+            /** Format: double */
+            width: number | string;
+            /** Format: double */
+            height: number | string;
         };
         /** @description Status shown on the home page. */
         SystemStatusResponse: {
@@ -228,7 +345,7 @@ export interface operations {
             };
         };
     };
-    GetAdminOverview: {
+    ListDocuments: {
         parameters: {
             query?: never;
             header?: never;
@@ -243,11 +360,151 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["AdminOverviewResponse"];
+                    "application/json": components["schemas"]["DocumentResponse"][];
+                };
+            };
+        };
+    };
+    DownloadDocument: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    ListAdminDocuments: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminDocumentResponse"][];
                 };
             };
             /** @description Unauthorized */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    UploadDocument: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": {
+                    file?: components["schemas"]["IFormFile"];
+                };
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminDocumentResponse"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Payload Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    ListDocumentChunks: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChunkResponse"][];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Not Found */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };
