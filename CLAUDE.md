@@ -151,10 +151,15 @@ deploy/docker-compose.yml    # for Coolify
 1. **After every task, create a pull request.** Commit the work on a feature branch,
    push it, and open a PR describing what changed and why. Do not leave finished work
    uncommitted or only on a local branch.
-2. **If the change involves the UI, include screenshots in the pull request.**
+2. **Name pull requests and branches with a `feat` or `fix` keyword.**
+   - PR titles start with `feat:` (new functionality or other additions) or `fix:` (a bug
+     fix), followed by a short imperative summary, e.g. `feat: add document upload`.
+   - The branch has the same name as the PR: the same keyword as a prefix, then the
+     summary in kebab-case, e.g. `feat/add-document-upload`, `fix/citation-highlight-offset`.
+3. **If the change involves the UI, include screenshots in the pull request.**
    Run the app, capture screenshots of the affected screens/states (before/after when
    relevant, e.g. with Playwright), and embed them in the PR description.
-3. Before larger features or architectural decisions, consider using the
+4. Before larger features or architectural decisions, consider using the
    `/grilling` (or `/grill-me`) skill to clarify and stress-test the plan with the user.
 
 ## Available project skills
