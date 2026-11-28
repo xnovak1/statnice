@@ -168,8 +168,8 @@ run when the user types the slash command.
 - `/ask-matt` *(user-invoked)* – router: ask which skill or flow fits your situation
   (idea → `/grill-with-docs` → `/to-spec` → `/to-tickets` → `/implement` → `/code-review`).
   It also mentions upstream skills not vendored here (`/improve-codebase-architecture`,
-  `/research`, `/to-questionnaire`, `/wizard`, `/wait-what`, `/teach`,
-  `/writing-for-agents`); add them before following those branches.
+  `/to-questionnaire`, `/wizard`, `/wait-what`, `/teach`); add them before following
+  those branches.
 
 **Planning**
 - `/grilling` – interviews the user relentlessly about a plan, decision, or idea, in rounds
@@ -185,8 +185,9 @@ run when the user types the slash command.
   blocking edges and publishes them to the issue tracker.
 - `/wayfinder` *(user-invoked)* – for efforts too big and foggy for one session: charts a
   map of decision tickets (`wayfinder:*` labels) on the issue tracker and resolves them one
-  per session, then hands off to `/to-spec`. Its research tickets need the `research`
-  skill, which is not vendored yet.
+  per session, then hands off to `/to-spec`. Research tickets run `research`.
+- `/research` – a background agent investigates a question against primary sources
+  (official docs, source code, specs) and writes a cited Markdown file into the repo.
 - `/prototype` – throwaway code that answers one design question: a single-file HTML logic
   demo, or several UI variants on one route behind `?variant=`; kept on a `prototype/<name>`
   branch, never merged into `main`.
@@ -215,7 +216,10 @@ run when the user types the slash command.
   danger). Screenshots for UI changes still follow the workflow rules above.
 - `/retro` *(user-invoked)* – retrospective on a session: suggests improvements to the
   agent's environment (navigation pointers, automated checks, coding standards, steering
-  files). Step 1 calls `writing-for-agents`, which is not vendored yet.
+  files), using `writing-for-agents` as its style guide.
+- `/writing-for-agents` – reference for writing documents agents read (skills,
+  `CLAUDE.md`, docs behind pointers): context pointers, information hierarchy, completion
+  criteria, leading words, pruning. Use when creating or editing skills or `CLAUDE.md`.
 
 **Sessions**
 - `/handoff` *(user-invoked)* – writes a handoff document (saved to the OS temp directory,
@@ -226,6 +230,10 @@ run when the user types the slash command.
 ### Issue tracker
 
 Issues and specs are tracked in GitHub Issues on `xnovak1/statnice`. See `docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+Default vocabulary: `needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix` (plus the `bug` / `enhancement` categories). See `docs/agents/triage-labels.md`.
 
 ### Domain docs
 

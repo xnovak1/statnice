@@ -65,4 +65,4 @@ This repository is set up for [Claude Code](https://claude.com/claude-code):
   `grilling`, `grill-me`, `grill-with-docs`, `domain-modeling`, `to-spec`, `to-tickets`,
   `implement`, `implement-spec`, `tdd`, `codebase-design`, `code-review`, `pr`,
   `setup-matt-pocock-skills`, `ask-matt`, `wayfinder`, `prototype`, `triage`,
-  `diagnosing-bugs`, `retro`, `handoff`.
+  `diagnosing-bugs`, `retro`, `handoff`, `research`, `writing-for-agents`.
