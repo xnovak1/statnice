@@ -149,6 +149,8 @@ Notes for working in the skeleton:
   container must forward it with `$proxy_add_x_forwarded_for`. API tests send requests as if from
   nginx; pass `clientAddress` to `ApiFactory.CreateBrowserClient` to act as a given browser IP.
 - Each `ApiFactory(postgres)` in the API tests gets a fresh database, so tests share no state.
+- CI fails when the committed OpenAPI document or `frontend/src/api/schema.d.ts` is out of
+  date with the backend.
 - The frontend uses TypeScript 5.9 because `typescript-eslint` and `openapi-typescript` do not
   yet support TypeScript 6.1+/7.
 
