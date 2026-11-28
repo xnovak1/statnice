@@ -12,3 +12,5 @@ export const api = createClient<paths>({
 })
 
 export type SystemStatus = components['schemas']['SystemStatusResponse']
+export type CurrentUser = components['schemas']['CurrentUserResponse']
+export type LogInRequest = components['schemas']['LogInRequest']

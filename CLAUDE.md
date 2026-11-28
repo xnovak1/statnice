@@ -8,7 +8,7 @@ Guidance for Claude Code (and other AI assistants) working in this repository.
 It is a single-page web application with an AI chatbot that answers questions **only on
 the basis of uploaded school coursework**, using Retrieval-Augmented Generation (RAG).
 
-> Status: walking skeleton (issue #7). Aspire runs the API, Postgres + pgvector, Gotenberg
+> Status: walking skeleton (issue #7) plus admin login (issue #9). Aspire runs the API, Postgres + pgvector, Gotenberg
 > and the frontend; the home page shows `GET /api/status`. Study features come next.
 
 ### Core features
@@ -138,6 +138,12 @@ Notes for working in the skeleton:
 - The pgvector image is pinned to `pgvector/pgvector:0.8.7-pg17` in `Statnice.AppHost` and
   `Statnice.Api.Tests`; PostgreSQL 18+ images moved the data directory and break Aspire's
   `WithDataVolume`.
+- Admin auth (F7): `Admin:UserName`/`Admin:Password` seed the single ASP.NET Identity account at
+  start (`AdminAccountSeeder` after `DatabaseMigrator`). The cookie is `__Host-statnice-auth`
+  (HttpOnly, Secure, SameSite=Strict); admin endpoints go in the `/api/admin` group, which
+  requires authorization, and admin UI routes go under `RequireAdmin` in `frontend/src/router.tsx`.
+  Every rejected log-in, lockout included, returns the same 401.
+- Each `ApiFactory(postgres)` in the API tests gets a fresh database, so tests share no state.
 - The frontend uses TypeScript 5.9 because `typescript-eslint` and `openapi-typescript` do not
   yet support TypeScript 6.1+/7.
 
