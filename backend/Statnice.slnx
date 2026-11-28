@@ -1,0 +1,15 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Statnice.Api/Statnice.Api.csproj" />
+    <Project Path="src/Statnice.AppHost/Statnice.AppHost.csproj" />
+    <Project Path="src/Statnice.Application/Statnice.Application.csproj" />
+    <Project Path="src/Statnice.Domain/Statnice.Domain.csproj" />
+    <Project Path="src/Statnice.Infrastructure/Statnice.Infrastructure.csproj" />
+    <Project Path="src/Statnice.ServiceDefaults/Statnice.ServiceDefaults.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Statnice.Api.Tests/Statnice.Api.Tests.csproj" />
+    <Project Path="tests/Statnice.Application.Tests/Statnice.Application.Tests.csproj" />
+    <Project Path="tests/Statnice.Architecture.Tests/Statnice.Architecture.Tests.csproj" />
+  </Folder>
+</Solution>

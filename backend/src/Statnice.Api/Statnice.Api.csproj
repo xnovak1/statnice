@@ -1,0 +1,28 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <PropertyGroup>
+    <UserSecretsId>statnice-api</UserSecretsId>
+    <!-- Write the OpenAPI document on build; the frontend client is generated from it. -->
+    <OpenApiDocumentsDirectory>$(MSBuildProjectDirectory)/openapi</OpenApiDocumentsDirectory>
+    <OpenApiGenerateDocumentsOptions>--file-name statnice-api</OpenApiGenerateDocumentsOptions>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Statnice.Application\Statnice.Application.csproj" />
+    <!-- Composition root only: Infrastructure is referenced to register it in DI. -->
+    <ProjectReference Include="..\Statnice.Infrastructure\Statnice.Infrastructure.csproj" />
+    <ProjectReference Include="..\Statnice.ServiceDefaults\Statnice.ServiceDefaults.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.AspNetCore.OpenApi" />
+    <PackageReference Include="Microsoft.Extensions.ApiDescription.Server">
+      <PrivateAssets>all</PrivateAssets>
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+    </PackageReference>
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Statnice.Api.Tests" />
+  </ItemGroup>
+</Project>

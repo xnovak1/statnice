@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="NetArchTest.Rules" />
+    <PackageReference Include="xunit.v3" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Statnice.Domain\Statnice.Domain.csproj" />
+    <ProjectReference Include="..\..\src\Statnice.Application\Statnice.Application.csproj" />
+    <ProjectReference Include="..\..\src\Statnice.Infrastructure\Statnice.Infrastructure.csproj" />
+    <ProjectReference Include="..\..\src\Statnice.Api\Statnice.Api.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="Xunit" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,82 @@
+{
+  "openapi": "3.1.1",
+  "info": {
+    "title": "Statnice.Api | v1",
+    "version": "1.0.0"
+  },
+  "paths": {
+    "/api/status": {
+      "get": {
+        "tags": [
+          "System"
+        ],
+        "summary": "Application name and database readiness.",
+        "operationId": "GetSystemStatus",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SystemStatusResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "DatabaseStateResponse": {
+        "enum": [
+          "ready",
+          "missingPgvector",
+          "unavailable"
+        ]
+      },
+      "DatabaseStatusResponse": {
+        "required": [
+          "state",
+          "pgvectorVersion"
+        ],
+        "type": "object",
+        "properties": {
+          "state": {
+            "description": "Whether the database is ready for the app.",
+            "$ref": "#/components/schemas/DatabaseStateResponse"
+          },
+          "pgvectorVersion": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "Installed pgvector version, when the database is ready."
+          }
+        }
+      },
+      "SystemStatusResponse": {
+        "required": [
+          "applicationName",
+          "database"
+        ],
+        "type": "object",
+        "properties": {
+          "applicationName": {
+            "type": "string"
+          },
+          "database": {
+            "$ref": "#/components/schemas/DatabaseStatusResponse"
+          }
+        },
+        "description": "Status shown on the home page."
+      }
+    }
+  },
+  "tags": [
+    {
+      "name": "System"
+    }
+  ]
+}
