@@ -1,0 +1,7 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Use cases and ports. Depends on Domain only. -->
+
+  <ItemGroup>
+    <ProjectReference Include="..\Statnice.Domain\Statnice.Domain.csproj" />
+  </ItemGroup>
+</Project>

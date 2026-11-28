@@ -4,8 +4,8 @@ An AI study assistant for preparing for the final master's degree exam (*státni
 Upload your school coursework and chat with an assistant that answers **based only on
 your documents**, using Retrieval-Augmented Generation (RAG).
 
-> 🚧 **Status:** early setup. The repository currently contains documentation and AI
-> tooling configuration only; application code will follow.
+> 🚧 **Status:** walking skeleton. The app runs end to end locally (Aspire, API, database,
+> Czech home page); the study features in [`features.md`](./features.md) come next.
 
 ## Features (planned)
 See [`features.md`](./features.md) for the detailed list of use cases and features.
@@ -53,7 +53,42 @@ libraries and [`docs/adr/`](./docs/adr/) for the reasoning behind the key decisi
 6. Generate an answer from the retrieved context, with citations
 
 ## Getting started
-Setup instructions will be added once the frontend and backend projects are created.
+
+### Prerequisites
+- [.NET 10 SDK](https://dotnet.microsoft.com/download) (pinned in `backend/global.json`)
+- [Node.js LTS](https://nodejs.org/) with npm
+- Docker (Aspire runs PostgreSQL + pgvector and Gotenberg as containers; the API tests use Testcontainers)
+
+### Run the app locally
+```bash
+cd frontend && npm install && cd ..            # first time only
+dotnet run --project backend/src/Statnice.AppHost
+```
+Aspire starts PostgreSQL (`pgvector/pgvector`), Gotenberg, the API and the Vite frontend,
+and prints a link to its dashboard. Open the app at <http://localhost:5173>; the home page
+shows the database status read from `GET /api/status`. The API applies EF Core migrations on
+startup. All configuration keys are listed in [`.env.example`](./.env.example).
+
+### Test
+```bash
+# Backend: architecture, application and API tests (the API tests need Docker)
+cd backend && dotnet test
+
+# Frontend: unit/component tests, typecheck, lint, formatting
+cd frontend && npm test && npm run typecheck && npm run lint && npm run format:check
+
+# End to end: start the app with Aspire first, then
+cd frontend && npx playwright install chromium   # first time only
+npm run test:e2e
+```
+
+### Regenerate the API client
+The backend writes its OpenAPI document to `backend/src/Statnice.Api/openapi/statnice-api.json`
+on every build; the typed frontend client is generated from it:
+```bash
+cd frontend && npm run generate:api
+```
+Commit both the OpenAPI document and `frontend/src/api/schema.d.ts`.
 
 ## Working with AI assistants
 This repository is set up for [Claude Code](https://claude.com/claude-code):

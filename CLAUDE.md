@@ -8,8 +8,8 @@ Guidance for Claude Code (and other AI assistants) working in this repository.
 It is a single-page web application with an AI chatbot that answers questions **only on
 the basis of uploaded school coursework**, using Retrieval-Augmented Generation (RAG).
 
-> Status: the repository is currently initialized with documentation and AI tooling only.
-> No application code exists yet.
+> Status: walking skeleton (issue #7). Aspire runs the API, Postgres + pgvector, Gotenberg
+> and the frontend; the home page shows `GET /api/status`. Study features come next.
 
 ### Core features
 The full list of use cases and features, with acceptance criteria, is in
@@ -114,6 +114,32 @@ frontend/                    # Vite + React + TS, Dockerfile with nginx
 deploy/docker-compose.yml    # for Coolify
 .github/workflows/ci.yml
 ```
+
+### Commands
+Run from the repository root unless a directory is given.
+
+| Task | Command |
+|------|---------|
+| Run everything locally (Aspire) | `dotnet run --project backend/src/Statnice.AppHost` → app on http://localhost:5173 |
+| Backend build / all tests | `cd backend && dotnet build` / `dotnet test` (API tests need Docker) |
+| One backend test project | `cd backend && dotnet test --project tests/Statnice.Api.Tests` |
+| Backend formatting | `cd backend && dotnet format` (`--verify-no-changes` to check) |
+| New EF Core migration | `cd backend && dotnet tool restore && dotnet ef migrations add <Name> --project src/Statnice.Infrastructure --startup-project src/Statnice.Infrastructure --output-dir Persistence/Migrations` |
+| Frontend tests / types / lint / format | `cd frontend && npm test` / `npm run typecheck` / `npm run lint` / `npm run format:check` |
+| End-to-end smoke test | start Aspire, then `cd frontend && npm run test:e2e` (set `PLAYWRIGHT_CHROMIUM_PATH` to reuse an installed Chromium) |
+| Regenerate the API client | `cd frontend && npm run generate:api` (builds the API, which writes `backend/src/Statnice.Api/openapi/statnice-api.json`, then runs `openapi-typescript`); commit both files |
+
+Notes for working in the skeleton:
+- Tests run on Microsoft.Testing.Platform (xUnit v3), opted in via `backend/global.json`.
+- Configuration: each setting is an options class validated with `ValidateOnStart` and an
+  `IValidateOptions<T>` that names the missing key; add every new key to `.env.example`.
+- Build-time OpenAPI generation starts the API without a database, so Infrastructure is not
+  registered in that mode (`StatniceRegistration.IsGeneratingOpenApiDocument`).
+- The pgvector image is pinned to `pgvector/pgvector:0.8.7-pg17` in `Statnice.AppHost` and
+  `Statnice.Api.Tests`; PostgreSQL 18+ images moved the data directory and break Aspire's
+  `WithDataVolume`.
+- The frontend uses TypeScript 5.9 because `typescript-eslint` and `openapi-typescript` do not
+  yet support TypeScript 6.1+/7.
 
 ### RAG pipeline (target design)
 1. **Upload** – file is validated (type, size); Word files are converted to PDF (Gotenberg).
