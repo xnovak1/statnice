@@ -7,7 +7,7 @@ import { renderApp } from '../../test/renderApp'
 describe('AccountBar', () => {
   it('shows the logged-in admin a log-out control that logs them out', async () => {
     const requests = stubAuth({ loggedInAs: 'admin' })
-    const { router } = renderApp('/sprava')
+    const { router } = renderApp('/admin')
     const user = userEvent.setup()
 
     expect(await screen.findByText('Účet: admin')).toBeInTheDocument()

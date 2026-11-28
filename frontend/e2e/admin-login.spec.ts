@@ -9,19 +9,19 @@ test('the admin logs in through the redirect from an admin route, then logs out'
 }) => {
   test.skip(!password, 'Set E2E_ADMIN_PASSWORD to the admin password the stack was started with.')
 
-  await page.goto('/sprava')
-  await expect(page).toHaveURL(/\/prihlaseni$/)
+  await page.goto('/admin')
+  await expect(page).toHaveURL(/\/login$/)
   await expect(page.getByRole('heading', { level: 1, name: 'Přihlášení správce' })).toBeVisible()
 
   await page.getByLabel('Uživatelské jméno').fill(userName)
   await page.getByLabel('Heslo').fill(password!)
   await page.getByRole('button', { name: 'Přihlásit se' }).click()
 
-  await expect(page).toHaveURL(/\/sprava$/)
+  await expect(page).toHaveURL(/\/admin$/)
   await expect(page.getByRole('heading', { level: 1, name: 'Správa' })).toBeVisible()
 
   await page.getByRole('button', { name: 'Odhlásit se' }).click()
   await expect(page.getByRole('heading', { level: 1, name: 'Statnice' })).toBeVisible()
-  await page.goto('/sprava')
-  await expect(page).toHaveURL(/\/prihlaseni$/)
+  await page.goto('/admin')
+  await expect(page).toHaveURL(/\/login$/)
 })

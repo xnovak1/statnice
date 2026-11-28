@@ -1,6 +1,6 @@
-/** The app's routes; Czech slugs because the UI is Czech only (F5). */
+/** The app's routes; paths are English like the API (see CLAUDE.md). */
 export const paths = {
   home: '/',
-  logIn: '/prihlaseni',
-  admin: '/sprava',
+  logIn: '/login',
+  admin: '/admin',
 } as const

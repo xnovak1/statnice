@@ -7,20 +7,20 @@ describe('admin routes', () => {
   it('redirect a logged-out visitor to the log-in page', async () => {
     stubAuth({ loggedInAs: null })
 
-    const { router } = renderApp('/sprava')
+    const { router } = renderApp('/admin')
 
     expect(
       await screen.findByRole('heading', { level: 1, name: 'Přihlášení správce' }),
     ).toBeInTheDocument()
-    expect(router.state.location.pathname).toBe('/prihlaseni')
+    expect(router.state.location.pathname).toBe('/login')
   })
 
   it('show the admin page to the logged-in admin', async () => {
     stubAuth({ loggedInAs: 'admin' })
 
-    const { router } = renderApp('/sprava')
+    const { router } = renderApp('/admin')
 
     expect(await screen.findByRole('heading', { level: 1, name: 'Správa' })).toBeInTheDocument()
-    await waitFor(() => expect(router.state.location.pathname).toBe('/sprava'))
+    await waitFor(() => expect(router.state.location.pathname).toBe('/admin'))
   })
 })

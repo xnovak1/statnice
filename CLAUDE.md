@@ -167,9 +167,10 @@ Notes for working in the skeleton:
   and `Statnice.Application`, never in endpoints or infrastructure adapters. New external
   dependencies get a port in Application and an adapter in Infrastructure. The dependency
   rule is enforced by `Statnice.Architecture.Tests` (NetArchTest), so a violation fails CI.
-- API endpoints are in English: route paths (`/api/auth/login`, `/api/admin/...`), request and
-  response field names, enum values and error titles. Czech is only for text shown to users,
-  which lives in the frontend's strings module (F5).
+- API endpoints and UI routes are in English: API paths (`/api/auth/login`, `/api/admin/...`),
+  request and response field names, enum values and error titles, and frontend route paths
+  (`/login`, `/admin`, defined in `frontend/src/paths.ts`). Czech is only for text shown to
+  users, which lives in the frontend's strings module (F5).
 - Database schema changes go through migrations (e.g. EF Core migrations) — never
   hand-edit a production schema.
 - Never commit secrets (API keys, connection strings). Use environment variables /

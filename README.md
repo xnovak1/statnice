@@ -70,7 +70,7 @@ Aspire starts PostgreSQL (`pgvector/pgvector`), Gotenberg, the API and the Vite 
 and prints a link to its dashboard. Open the app at <http://localhost:5173>; the home page
 shows the database status read from `GET /api/status`. The API applies EF Core migrations on
 startup and creates the admin account from the configured credentials if it does not exist;
-log in at <http://localhost:5173/prihlaseni> to reach the admin area (`/sprava`). There is no
+log in at <http://localhost:5173/login> to reach the admin area (`/admin`). There is no
 registration. All configuration keys are listed in [`.env.example`](./.env.example).
 
 ### Test

@@ -16,12 +16,12 @@ async function logIn(userName: string, password: string) {
 describe('LogInPage', () => {
   it('logs the admin in and takes them back to the admin page they asked for', async () => {
     const requests = stubAuth({ loggedInAs: null })
-    const { router } = renderApp('/sprava')
+    const { router } = renderApp('/admin')
 
     await logIn('admin', 'correct horse battery staple')
 
     expect(await screen.findByRole('heading', { level: 1, name: 'Správa' })).toBeInTheDocument()
-    expect(router.state.location.pathname).toBe('/sprava')
+    expect(router.state.location.pathname).toBe('/admin')
     expect(requests.logIn).toEqual([
       { userName: 'admin', password: 'correct horse battery staple' },
     ])
@@ -29,21 +29,21 @@ describe('LogInPage', () => {
 
   it('shows one error that does not say whether the name or the password was wrong', async () => {
     stubAuth({ loggedInAs: null })
-    const { router } = renderApp('/prihlaseni')
+    const { router } = renderApp('/login')
 
     await logIn('admin', 'wrong password')
 
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'Nesprávné uživatelské jméno nebo heslo.',
     )
-    expect(router.state.location.pathname).toBe('/prihlaseni')
+    expect(router.state.location.pathname).toBe('/login')
     expect(screen.getByLabelText('Heslo')).toHaveValue('')
   })
 
   it('tells the user when the log-in fails for another reason', async () => {
     stubAuth({ loggedInAs: null })
     server.use(http.post('/api/auth/login', () => new HttpResponse(null, { status: 500 })))
-    renderApp('/prihlaseni')
+    renderApp('/login')
 
     await logIn('admin', 'correct horse battery staple')
 
@@ -54,8 +54,8 @@ describe('LogInPage', () => {
 
   it('sends an already logged-in admin on to the admin page', async () => {
     stubAuth({ loggedInAs: 'admin' })
-    const { router } = renderApp('/prihlaseni')
+    const { router } = renderApp('/login')
 
-    await waitFor(() => expect(router.state.location.pathname).toBe('/sprava'))
+    await waitFor(() => expect(router.state.location.pathname).toBe('/admin'))
   })
 })
