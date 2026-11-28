@@ -167,9 +167,9 @@ run when the user types the slash command.
   triage labels and domain docs (`docs/agents/`) that the engineering skills read.
 - `/ask-matt` *(user-invoked)* – router: ask which skill or flow fits your situation
   (idea → `/grill-with-docs` → `/to-spec` → `/to-tickets` → `/implement` → `/code-review`).
-  It also mentions upstream skills not vendored here (e.g. `/handoff`, `/prototype`,
-  `/retro`, `/triage`, `/diagnosing-bugs`, `/wayfinder`); add them before following
-  those branches.
+  It also mentions upstream skills not vendored here (`/improve-codebase-architecture`,
+  `/research`, `/to-questionnaire`, `/wizard`, `/wait-what`, `/teach`,
+  `/writing-for-agents`); add them before following those branches.
 
 **Planning**
 - `/grilling` – interviews the user relentlessly about a plan, decision, or idea, in rounds
@@ -183,6 +183,16 @@ run when the user types the slash command.
   it to the issue tracker.
 - `/to-tickets` *(user-invoked)* – breaks a spec or plan into tracer-bullet tickets with
   blocking edges and publishes them to the issue tracker.
+- `/wayfinder` *(user-invoked)* – for efforts too big and foggy for one session: charts a
+  map of decision tickets (`wayfinder:*` labels) on the issue tracker and resolves them one
+  per session, then hands off to `/to-spec`. Its research tickets need the `research`
+  skill, which is not vendored yet.
+- `/prototype` – throwaway code that answers one design question: a single-file HTML logic
+  demo, or several UI variants on one route behind `?variant=`; kept on a `prototype/<name>`
+  branch, never merged into `main`.
+- `/triage` *(user-invoked)* – moves incoming issues through triage roles (category +
+  state labels, see `docs/agents/triage-labels.md`) and writes agent briefs; rejected
+  enhancements are recorded in `.out-of-scope/`. Not for tickets made by `/to-tickets`.
 
 **Building**
 - `/implement` *(user-invoked)* – implements a spec or tickets using `tdd`, then reviews
@@ -194,11 +204,22 @@ run when the user types the slash command.
 - `/codebase-design` – shared vocabulary for designing deep modules (module, interface,
   seam, adapter, depth, leverage, locality); consulted by `tdd` when deciding seams.
 
+- `/diagnosing-bugs` – disciplined loop for hard bugs and performance regressions: build a
+  tight red-capable feedback loop first, then reproduce, hypothesise, instrument, fix with
+  a regression test and clean up.
+
 **Reviewing and shipping**
 - `/code-review` – two-axis review of a diff: repo standards and the originating spec.
   This project skill shares its name with Claude Code's built-in `/code-review`.
 - `/pr` – template for writing PR bodies (summary visual, before/after evidence, merge
   danger). Screenshots for UI changes still follow the workflow rules above.
+- `/retro` *(user-invoked)* – retrospective on a session: suggests improvements to the
+  agent's environment (navigation pointers, automated checks, coding standards, steering
+  files). Step 1 calls `writing-for-agents`, which is not vendored yet.
+
+**Sessions**
+- `/handoff` *(user-invoked)* – writes a handoff document (saved to the OS temp directory,
+  secrets redacted) so a fresh session, another harness or a colleague can continue.
 
 ## Agent skills
 
