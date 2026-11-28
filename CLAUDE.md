@@ -33,8 +33,9 @@ first added, then pin it.
 ### Backend (`backend/`, .NET 10 LTS)
 | Concern                | Choice                                                                 |
 |------------------------|------------------------------------------------------------------------|
-| Web API                | ASP.NET Minimal APIs (`Statnice.Api`) – HTTP only, calls the services |
-| Business logic         | `Statnice.Services` – RAG, ingestion, topics, limits, `DbContext`      |
+| Architecture           | **Clean architecture**: Domain ← Application ← Infrastructure / Api ([ADR-0006](./docs/adr/0006-clean-architecture-backend.md)); see *Backend architecture* below |
+| Web API                | ASP.NET Minimal APIs (`Statnice.Api`) – HTTP only, calls application use cases |
+| Use cases              | Plain use-case handler classes in `Statnice.Application`; no mediator library |
 | Orchestration (local)  | .NET Aspire (`Statnice.AppHost`, `Statnice.ServiceDefaults`)           |
 | Data access            | EF Core + Npgsql + `Pgvector.EntityFrameworkCore`, EF Core migrations  |
 | Vector search          | pgvector `vector` column (fixed dimension), HNSW index, cosine distance |
@@ -52,7 +53,7 @@ first added, then pin it.
 | File storage           | Files on a Docker volume behind a storage interface; metadata in Postgres |
 | Configuration          | Options pattern with `ValidateOnStart`; secrets via env vars / Aspire parameters / user-secrets; `.env.example` lists every key |
 | Logging                | OpenTelemetry via ServiceDefaults (Aspire dashboard locally), structured console logs in production; never log question text |
-| Tests                  | xUnit, `WebApplicationFactory`, Testcontainers (`pgvector/pgvector` image); AI provider mocked at its boundary |
+| Tests                  | xUnit, `WebApplicationFactory`, Testcontainers (`pgvector/pgvector` image); AI provider faked at its port; NetArchTest for the dependency rule |
 | Quality                | `dotnet format`, .NET analyzers, warnings as errors in CI; central package management (`Directory.Packages.props`) |
 
 ### Frontend (`frontend/`, Node.js LTS, npm)
@@ -82,14 +83,32 @@ first added, then pin it.
 | Dependencies  | Dependabot, weekly                                                            |
 | Backups       | None for now                                                                  |
 
+### Backend architecture (clean architecture)
+Dependencies point **inwards only**: `Api → Application → Domain` and
+`Infrastructure → Application → Domain`. `Api` references `Infrastructure` only to register
+it in dependency injection (composition root).
+
+| Project                   | Contains                                                         | May depend on |
+|---------------------------|------------------------------------------------------------------|---------------|
+| `Statnice.Domain`         | Entities and value objects (Document, Chunk, ExamTopic, Citation, …) and their invariants; no framework code | nothing |
+| `Statnice.Application`    | Use cases (ask a question, upload/delete a document, manage topics, re-index), ports (interfaces such as `IDocumentRepository`, `IFileStorage`, `IPdfConverter`, `ITextExtractor`, `IUsageLimiter`), the chunker and citation mapping | Domain, `Microsoft.Extensions.AI.Abstractions` |
+| `Statnice.Infrastructure` | Adapters for the ports: EF Core `DbContext`, migrations and pgvector, ASP.NET Identity stores, OpenRouter clients, PdfPig, AngleSharp/HtmlSanitizer, Gotenberg client, file storage on the volume | Application, Domain |
+| `Statnice.Api`            | Minimal API endpoints, request/response contracts, SSE, auth, rate limiting, OpenAPI, DI composition | Application (+ Infrastructure for DI only) |
+
 ### Repository layout (target)
 ```
 backend/
-  Statnice.AppHost/          # Aspire orchestration (local)
-  Statnice.ServiceDefaults/  # Aspire shared settings (OpenTelemetry, health checks)
-  Statnice.Api/              # ASP.NET Minimal API (HTTP layer only)
-  Statnice.Services/         # business logic, RAG, ingestion, EF Core DbContext
-  Statnice.Api.Tests/        # xUnit + Testcontainers
+  src/
+    Statnice.AppHost/          # Aspire orchestration (local)
+    Statnice.ServiceDefaults/  # Aspire shared settings (OpenTelemetry, health checks)
+    Statnice.Api/              # presentation: Minimal API endpoints
+    Statnice.Application/      # use cases + ports
+    Statnice.Domain/           # entities, value objects
+    Statnice.Infrastructure/   # EF Core, pgvector, OpenRouter, PdfPig, Gotenberg, storage
+  tests/
+    Statnice.Application.Tests/  # use cases with in-memory fakes at the ports
+    Statnice.Api.Tests/          # WebApplicationFactory + Testcontainers, end to end through the API
+    Statnice.Architecture.Tests/ # enforces the dependency rule
   Statnice.slnx
 frontend/                    # Vite + React + TS, Dockerfile with nginx
 deploy/docker-compose.yml    # for Coolify
@@ -112,8 +131,10 @@ deploy/docker-compose.yml    # for Coolify
    that were not retrieved. The answer is streamed over SSE.
 
 ## Conventions
-- Follow the repository layout above. `Statnice.Api` only handles HTTP (routing,
-  validation, auth, SSE) and delegates all logic to `Statnice.Services`.
+- Follow the clean-architecture rules above: business logic lives in `Statnice.Domain`
+  and `Statnice.Application`, never in endpoints or infrastructure adapters. New external
+  dependencies get a port in Application and an adapter in Infrastructure. The dependency
+  rule is enforced by `Statnice.Architecture.Tests` (NetArchTest), so a violation fails CI.
 - Database schema changes go through migrations (e.g. EF Core migrations) — never
   hand-edit a production schema.
 - Never commit secrets (API keys, connection strings). Use environment variables /

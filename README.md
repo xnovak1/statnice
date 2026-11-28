@@ -25,7 +25,7 @@ See [`features.md`](./features.md) for the detailed list of use cases and featur
                        │
 ┌──────────────────────▼─────┐  /api   ┌──────────────────────────┐   SQL   ┌────────────────────────┐
 │ frontend (nginx)           │ ──────▶ │ backend (ASP.NET .NET 10)│ ──────▶ │ PostgreSQL + pgvector  │
-│ React SPA: chat, documents │ ◀────── │ Api → Services (RAG)     │ ◀────── │ (internal only)        │
+│ React SPA: chat, documents │ ◀────── │ Api → App → Domain (RAG) │ ◀────── │ (internal only)        │
 └────────────────────────────┘   SSE   └───────┬──────────┬───────┘         └────────────────────────┘
                                                │          │
                                     OpenRouter ▼          ▼ Gotenberg (Word → PDF, internal)
@@ -35,7 +35,7 @@ See [`features.md`](./features.md) for the detailed list of use cases and featur
 | Layer          | Technology                                                       |
 |----------------|------------------------------------------------------------------|
 | Frontend       | Vite + React + TypeScript, Tailwind CSS, served by nginx         |
-| Backend        | ASP.NET Minimal APIs on .NET 10, .NET Aspire for local development |
+| Backend        | ASP.NET Minimal APIs on .NET 10, clean architecture, .NET Aspire for local development |
 | Database       | PostgreSQL + pgvector, EF Core                                    |
 | AI             | OpenRouter (configurable chat and embedding models) via Microsoft.Extensions.AI |
 | Documents      | PdfPig, AngleSharp + HtmlSanitizer, Gotenberg for Word → PDF       |

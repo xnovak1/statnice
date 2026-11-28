@@ -1,0 +1,3 @@
+# Clean architecture for the backend
+
+The backend is split into `Statnice.Domain`, `Statnice.Application`, `Statnice.Infrastructure` and `Statnice.Api`, with dependencies pointing inwards only, so the RAG logic, limits and citation rules can be tested without a database, OpenRouter or HTTP, and providers (OpenRouter, Gotenberg, file storage) can be swapped by replacing an adapter. Use cases are plain handler classes rather than a mediator library such as MediatR (now commercially licensed), to avoid an extra dependency and indirection. The dependency rule is enforced by architecture tests; the cost is more projects and interfaces than a single-project API.
