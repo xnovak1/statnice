@@ -247,6 +247,10 @@ export interface components {
             applicationName: string;
             database: components["schemas"]["DatabaseStatusResponse"];
         };
+        /** @description The upload form: one file in the field `file`. */
+        UploadDocumentForm: {
+            file: components["schemas"]["IFormFile"];
+        };
     };
     responses: never;
     parameters: never;
@@ -430,9 +434,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "multipart/form-data": {
-                    file?: components["schemas"]["IFormFile"];
-                };
+                "multipart/form-data": components["schemas"]["UploadDocumentForm"];
             };
         };
         responses: {

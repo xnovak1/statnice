@@ -190,12 +190,7 @@
           "content": {
             "multipart/form-data": {
               "schema": {
-                "type": "object",
-                "properties": {
-                  "file": {
-                    "$ref": "#/components/schemas/IFormFile"
-                  }
-                }
+                "$ref": "#/components/schemas/UploadDocumentForm"
               }
             }
           },
@@ -668,6 +663,18 @@
           }
         },
         "description": "Status shown on the home page."
+      },
+      "UploadDocumentForm": {
+        "required": [
+          "file"
+        ],
+        "type": "object",
+        "properties": {
+          "file": {
+            "$ref": "#/components/schemas/IFormFile"
+          }
+        },
+        "description": "The upload form: one file in the field `file`."
       }
     }
   },

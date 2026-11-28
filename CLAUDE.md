@@ -92,7 +92,7 @@ it in dependency injection (composition root).
 | Project                   | Contains                                                         | May depend on |
 |---------------------------|------------------------------------------------------------------|---------------|
 | `Statnice.Domain`         | Entities and value objects (Document, Chunk, ExamTopic, Citation, …) and their invariants; no framework code | nothing |
-| `Statnice.Application`    | Use cases (ask a question, upload/delete a document, manage topics, re-index), ports (interfaces such as `IDocumentRepository`, `IFileStorage`, `IPdfConverter`, `ITextExtractor`, `IUsageLimiter`), the chunker and citation mapping | Domain, `Microsoft.Extensions.AI.Abstractions` |
+| `Statnice.Application`    | Use cases (ask a question, upload/delete a document, manage topics, re-index), ports (interfaces such as `IDocumentRepository`, `IFileStorage`, `IPdfConverter`, `ITextExtractor`, `IUsageLimiter`), the chunker and citation mapping | Domain, `Microsoft.Extensions.AI.Abstractions`, `Microsoft.Extensions.Logging.Abstractions`, `Microsoft.Extensions.Options` |
 | `Statnice.Infrastructure` | Adapters for the ports: EF Core `DbContext`, migrations and pgvector, ASP.NET Identity stores, OpenRouter clients, PdfPig, AngleSharp/HtmlSanitizer, Gotenberg client, file storage on the volume | Application, Domain |
 | `Statnice.Api`            | Minimal API endpoints, request/response contracts, SSE, auth, rate limiting, OpenAPI, DI composition | Application (+ Infrastructure for DI only) |
 

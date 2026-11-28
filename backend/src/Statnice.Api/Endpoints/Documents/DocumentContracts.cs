@@ -49,6 +49,9 @@ public enum DocumentFailureResponse
     EmbeddingFailed,
 }
 
+/// <summary>The upload form: one file in the field <c>file</c>.</summary>
+public sealed record UploadDocumentForm(IFormFile File);
+
 /// <summary>The machine-readable <c>code</c> of a rejected upload's problem response.</summary>
 public static class UploadRejectionCodes
 {

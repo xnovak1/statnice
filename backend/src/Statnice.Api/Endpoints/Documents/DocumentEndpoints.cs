@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Http.Features;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Options;
@@ -32,8 +33,7 @@ internal static class DocumentEndpoints
     public static IEndpointRouteBuilder MapAdminDocuments(this IEndpointRouteBuilder admin)
     {
         var documents = admin.MapGroup("/documents");
-        var maxRequestBytes = admin.ServiceProvider.GetRequiredService<IOptions<UploadOptions>>().Value.MaxFileSizeBytes
-            + MultipartOverheadBytes;
+        var maxRequestBytes = MaxRequestBytes(admin.ServiceProvider.GetRequiredService<IOptions<UploadOptions>>().Value);
 
         documents.MapGet("/", ListForAdminAsync)
             .WithName("ListAdminDocuments")
@@ -43,10 +43,10 @@ internal static class DocumentEndpoints
             .WithName("UploadDocument")
             // The auth cookie is SameSite=Strict, which keeps cross-site form posts from carrying it (CSRF).
             .DisableAntiforgery()
-            // Let files up to the configured limit through (Kestrel allows 30 MB by default), so the use case can
-            // reject larger ones with a clear error; a request far over the limit is cut off with a bare 413.
+            // Let files up to the configured limit through (Kestrel allows 30 MB by default); the endpoint
+            // reads the form itself so that larger ones get the same clear error as the use case gives.
             .WithMetadata(new RequestSizeLimitAttribute(maxRequestBytes))
-            .WithFormOptions(multipartBodyLengthLimit: maxRequestBytes)
+            .Accepts<UploadDocumentForm>("multipart/form-data")
             .ProducesProblem(StatusCodes.Status400BadRequest)
             .ProducesProblem(StatusCodes.Status413PayloadTooLarge)
             .WithSummary("Uploads a document and processes it; it ends ready or failed.");
@@ -79,11 +79,34 @@ internal static class DocumentEndpoints
             : TypedResults.NotFound();
 
     private static async Task<Results<Created<AdminDocumentResponse>, ProblemHttpResult>> UploadAsync(
-        IFormFile? file, UploadDocumentHandler handler, IOptions<UploadOptions> uploadOptions, CancellationToken cancellationToken)
+        HttpRequest request, UploadDocumentHandler handler, IOptions<UploadOptions> uploadOptions, CancellationToken cancellationToken)
     {
+        var maxRequestBytes = MaxRequestBytes(uploadOptions.Value);
+        if (request.ContentLength > maxRequestBytes)
+        {
+            return FileTooLarge(uploadOptions.Value);
+        }
+
+        if (!request.HasFormContentType)
+        {
+            return MissingFile();
+        }
+
+        IFormFile? file;
+        try
+        {
+            var form = await request.ReadFormAsync(new FormOptions { MultipartBodyLengthLimit = maxRequestBytes }, cancellationToken);
+            file = form.Files.GetFile("file");
+        }
+        catch (Exception exception) when (exception is InvalidDataException or BadHttpRequestException { StatusCode: StatusCodes.Status413PayloadTooLarge })
+        {
+            // The body went past the limit while being read (no or a wrong Content-Length).
+            return FileTooLarge(uploadOptions.Value);
+        }
+
         if (file is null)
         {
-            return Rejected(StatusCodes.Status400BadRequest, UploadRejectionCodes.MissingFile, "Choose a file to upload.");
+            return MissingFile();
         }
 
         await using var content = file.OpenReadStream();
@@ -95,14 +118,22 @@ internal static class DocumentEndpoints
                 StatusCodes.Status400BadRequest, UploadRejectionCodes.UnsupportedFileType, "Only PDF files can be uploaded."),
             UploadResult.Rejected(UploadRejection.InvalidPdf) => Rejected(
                 StatusCodes.Status400BadRequest, UploadRejectionCodes.InvalidPdf, "The file is not a valid PDF."),
-            UploadResult.Rejected(UploadRejection.FileTooLarge) => Rejected(
-                StatusCodes.Status413PayloadTooLarge,
-                UploadRejectionCodes.FileTooLarge,
-                "The file is larger than the upload limit.",
-                new Dictionary<string, object?> { ["maxFileSizeBytes"] = uploadOptions.Value.MaxFileSizeBytes }),
+            UploadResult.Rejected(UploadRejection.FileTooLarge) => FileTooLarge(uploadOptions.Value),
             _ => throw new InvalidOperationException($"Unexpected upload result {result}."),
         };
     }
+
+    private static long MaxRequestBytes(UploadOptions options) => options.MaxFileSizeBytes + MultipartOverheadBytes;
+
+    private static ProblemHttpResult MissingFile() =>
+        Rejected(StatusCodes.Status400BadRequest, UploadRejectionCodes.MissingFile, "Choose a file to upload.");
+
+    private static ProblemHttpResult FileTooLarge(UploadOptions options) =>
+        Rejected(
+            StatusCodes.Status413PayloadTooLarge,
+            UploadRejectionCodes.FileTooLarge,
+            "The file is larger than the upload limit.",
+            new Dictionary<string, object?> { ["maxFileSizeBytes"] = options.MaxFileSizeBytes });
 
     /// <summary>A problem response whose <c>code</c> the frontend turns into a Czech message.</summary>
     private static ProblemHttpResult Rejected(

@@ -189,6 +189,18 @@ public sealed class DocumentsTests(PostgresFixture postgres)
     }
 
     [Fact]
+    public async Task A_request_far_over_the_size_limit_is_cut_off_with_413()
+    {
+        await using var factory = new ApiFactory(postgres) { Settings = { ["Uploads:MaxFileSizeMegabytes"] = "1" } };
+        using var admin = await LogInAsync(factory);
+
+        var upload = await UploadAsync(admin, "huge.pdf", new byte[3 * 1024 * 1024]);
+
+        Assert.Equal(HttpStatusCode.RequestEntityTooLarge, upload.StatusCode);
+        Assert.Empty((await admin.GetFromJsonAsync<List<AdminDocumentBody>>(AdminDocumentsUri, Ct))!);
+    }
+
+    [Fact]
     public async Task An_upload_without_a_file_is_rejected()
     {
         await using var factory = new ApiFactory(postgres);
