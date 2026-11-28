@@ -1,0 +1,91 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    name: Backend
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: backend/global.json
+
+      - name: Restore
+        run: dotnet restore
+
+      # GitHub Actions sets CI=true, which turns on TreatWarningsAsErrors in Directory.Build.props.
+      - name: Build (warnings as errors)
+        run: dotnet build --no-restore
+
+      - name: Check formatting
+        run: dotnet format --verify-no-changes --no-restore
+
+      # The build writes the OpenAPI document; it must match the committed one.
+      - name: Check the OpenAPI document is up to date
+        run: |
+          if ! git diff --exit-code -- src/Statnice.Api/openapi/statnice-api.json; then
+            echo "::error::The OpenAPI document is out of date. Run 'cd frontend && npm run generate:api' and commit both generated files."
+            exit 1
+          fi
+
+      # Includes the architecture tests and the Testcontainers-based API tests (Docker is available on the runner).
+      - name: Test
+        run: dotnet test --no-build
+
+  frontend:
+    name: Frontend
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: frontend/.nvmrc
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install
+        run: npm ci
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Check formatting
+        run: npm run format:check
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Test
+        run: npm test
+
+      # The client must be generated from the committed OpenAPI document (checked by the backend job).
+      - name: Check the generated API client is up to date
+        run: |
+          npx openapi-typescript ../backend/src/Statnice.Api/openapi/statnice-api.json -o src/api/schema.d.ts
+          if ! git diff --exit-code -- src/api/schema.d.ts; then
+            echo "::error::The generated API client is out of date. Run 'npm run generate:api' and commit src/api/schema.d.ts."
+            exit 1
+          fi
+
+      - name: Build
+        run: npm run build

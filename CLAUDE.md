@@ -127,6 +127,7 @@ Run from the repository root unless a directory is given.
 | New EF Core migration | `cd backend && dotnet tool restore && dotnet ef migrations add <Name> --project src/Statnice.Infrastructure --startup-project src/Statnice.Infrastructure --output-dir Persistence/Migrations` |
 | Frontend tests / types / lint / format | `cd frontend && npm test` / `npm run typecheck` / `npm run lint` / `npm run format:check` |
 | End-to-end smoke test | start Aspire, then `cd frontend && npm run test:e2e` (set `PLAYWRIGHT_CHROMIUM_PATH` to reuse an installed Chromium) |
+| Reproduce the CI checks | see `.github/workflows/ci.yml`; backend build with `CI=true dotnet build` (warnings as errors) |
 | Regenerate the API client | `cd frontend && npm run generate:api` (builds the API, which writes `backend/src/Statnice.Api/openapi/statnice-api.json`, then runs `openapi-typescript`); commit both files |
 
 Notes for working in the skeleton:
@@ -138,6 +139,9 @@ Notes for working in the skeleton:
 - The pgvector image is pinned to `pgvector/pgvector:0.8.7-pg17` in `Statnice.AppHost` and
   `Statnice.Api.Tests`; PostgreSQL 18+ images moved the data directory and break Aspire's
   `WithDataVolume`.
+- CI fails when `backend/src/Statnice.Api/openapi/statnice-api.json` or
+  `frontend/src/api/schema.d.ts` is out of date; regenerate with `npm run generate:api`.
+  The Node.js version for CI is pinned in `frontend/.nvmrc`.
 - The frontend uses TypeScript 5.9 because `typescript-eslint` and `openapi-typescript` do not
   yet support TypeScript 6.1+/7.
 
