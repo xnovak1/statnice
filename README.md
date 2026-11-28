@@ -82,6 +82,22 @@ cd frontend && npx playwright install chromium   # first time only
 npm run test:e2e
 ```
 
+### Continuous integration
+[`.github/workflows/ci.yml`](./.github/workflows/ci.yml) runs on every pull request and on
+pushes to `main` with two jobs:
+
+- **Backend** – `dotnet restore`, `dotnet build` with warnings as errors, `dotnet format
+  --verify-no-changes`, a check that the committed OpenAPI document matches the one the build
+  writes, and `dotnet test` (architecture, application and Testcontainers-based API tests).
+- **Frontend** – `npm ci`, ESLint, the Prettier check, type checking, the Vitest tests, a check
+  that `src/api/schema.d.ts` matches the committed OpenAPI document, and the production build.
+
+To reproduce CI locally, run the commands under *Test*; build the backend with
+`CI=true dotnet build`, which turns warnings into errors.
+
+[Dependabot](./.github/dependabot.yml) opens update PRs weekly for NuGet, npm, GitHub
+Actions and Docker images.
+
 ### Regenerate the API client
 The backend writes its OpenAPI document to `backend/src/Statnice.Api/openapi/statnice-api.json`
 on every build; the typed frontend client is generated from it:

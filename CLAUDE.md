@@ -138,6 +138,8 @@ Notes for working in the skeleton:
 - The pgvector image is pinned to `pgvector/pgvector:0.8.7-pg17` in `Statnice.AppHost` and
   `Statnice.Api.Tests`; PostgreSQL 18+ images moved the data directory and break Aspire's
   `WithDataVolume`.
+- CI fails when the committed OpenAPI document or `frontend/src/api/schema.d.ts` is out of
+  date with the backend.
 - The frontend uses TypeScript 5.9 because `typescript-eslint` and `openapi-typescript` do not
   yet support TypeScript 6.1+/7.
 
