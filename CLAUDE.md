@@ -165,6 +165,11 @@ run when the user types the slash command.
 **Setup**
 - `/setup-matt-pocock-skills` *(user-invoked)* – run once to configure the issue tracker,
   triage labels and domain docs (`docs/agents/`) that the engineering skills read.
+- `/ask-matt` *(user-invoked)* – router: ask which skill or flow fits your situation
+  (idea → `/grill-with-docs` → `/to-spec` → `/to-tickets` → `/implement` → `/code-review`).
+  It also mentions upstream skills not vendored here (e.g. `/handoff`, `/prototype`,
+  `/retro`, `/triage`, `/diagnosing-bugs`, `/wayfinder`); add them before following
+  those branches.
 
 **Planning**
 - `/grilling` – interviews the user relentlessly about a plan, decision, or idea, in rounds
