@@ -8,6 +8,8 @@ your documents**, using Retrieval-Augmented Generation (RAG).
 > tooling configuration only; application code will follow.
 
 ## Features (planned)
+See [`features.md`](./features.md) for the detailed list of use cases and features.
+
 - 📄 Upload coursework documents:
   - **PDF**
   - **HTML**

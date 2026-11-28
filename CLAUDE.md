@@ -12,6 +12,9 @@ the basis of uploaded school coursework**, using Retrieval-Augmented Generation 
 > No application code exists yet.
 
 ### Core features
+The full list of use cases and features, with acceptance criteria, is in
+[`features.md`](./features.md). Keep it up to date when features change.
+
 - Upload coursework documents and chat with an assistant grounded in them.
 - Supported formats:
   - **PDF** – ingested directly.
