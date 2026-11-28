@@ -142,7 +142,12 @@ Notes for working in the skeleton:
   start (`AdminAccountSeeder` after `DatabaseMigrator`). The cookie is `__Host-statnice-auth`
   (HttpOnly, Secure, SameSite=Strict); admin endpoints go in the `/api/admin` group, which
   requires authorization, and admin UI routes go under `RequireAdmin` in `frontend/src/router.tsx`.
-  Every rejected log-in, lockout included, returns the same 401.
+  Failed log-ins are throttled per client IP (`LogInThrottle`), not by account lockout
+  ([ADR-0007](./docs/adr/0007-per-ip-log-in-throttling-instead-of-account-lockout.md)); every
+  rejected log-in, a blocked address included, returns the same 401. The client IP comes from
+  `X-Forwarded-For` (`UseForwardedHeaders`, only the internal network trusted), so the nginx
+  container must forward it with `$proxy_add_x_forwarded_for`. API tests send requests as if from
+  nginx; pass `clientAddress` to `ApiFactory.CreateBrowserClient` to act as a given browser IP.
 - Each `ApiFactory(postgres)` in the API tests gets a fresh database, so tests share no state.
 - The frontend uses TypeScript 5.9 because `typescript-eslint` and `openapi-typescript` do not
   yet support TypeScript 6.1+/7.

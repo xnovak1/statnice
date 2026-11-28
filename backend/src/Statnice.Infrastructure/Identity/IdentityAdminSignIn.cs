@@ -11,25 +11,20 @@ internal sealed class IdentityAdminSignIn(
 {
     private static readonly IdentityUser NobodyForTiming = new("nobody");
 
-    public async Task<SignInOutcome> SignInAsync(AdminCredentials credentials, CancellationToken cancellationToken)
+    public async Task<bool> SignInAsync(AdminCredentials credentials, CancellationToken cancellationToken)
     {
         var user = await users.FindByNameAsync(credentials.UserName);
         if (user is null)
         {
             // Hash anyway, so a wrong user name takes as long as a wrong password and does not reveal itself.
             _ = passwordHasher.HashPassword(NobodyForTiming, credentials.Password);
-            return SignInOutcome.InvalidCredentials;
+            return false;
         }
 
+        // No account lockout: failed attempts are limited per client address instead (LogInThrottle, ADR-0007).
         var result = await signInManager.PasswordSignInAsync(
-            user, credentials.Password, isPersistent: false, lockoutOnFailure: true);
-
-        return result switch
-        {
-            { Succeeded: true } => SignInOutcome.Succeeded,
-            { IsLockedOut: true } => SignInOutcome.LockedOut,
-            _ => SignInOutcome.InvalidCredentials,
-        };
+            user, credentials.Password, isPersistent: false, lockoutOnFailure: false);
+        return result.Succeeded;
     }
 
     public Task SignOutAsync() => signInManager.SignOutAsync();

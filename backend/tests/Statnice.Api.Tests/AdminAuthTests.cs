@@ -11,6 +11,7 @@ public sealed class AdminAuthTests(PostgresFixture postgres)
     private static readonly Uri LogInUri = new("/api/auth/login", UriKind.Relative);
     private static readonly Uri LogOutUri = new("/api/auth/logout", UriKind.Relative);
     private static readonly Uri MeUri = new("/api/auth/me", UriKind.Relative);
+    private static readonly IPAddress Attacker = IPAddress.Parse("203.0.113.7");
     private static readonly Uri AdminOverviewUri = new("/api/admin/overview", UriKind.Relative);
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
@@ -85,20 +86,46 @@ public sealed class AdminAuthTests(PostgresFixture postgres)
     }
 
     [Fact]
-    public async Task Repeated_failed_log_ins_lock_the_account_out_even_for_the_right_password()
+    public async Task Repeated_failed_log_ins_block_that_client_even_for_the_right_password()
+    {
+        await using var factory = new ApiFactory(postgres);
+        using var attacker = factory.CreateBrowserClient(clientAddress: Attacker);
+
+        await FailAsync(attacker, times: 5);
+
+        var rightPassword = await LogInAsync(attacker, ApiFactory.AdminUserName, ApiFactory.AdminPassword);
+        Assert.Equal(HttpStatusCode.Unauthorized, rightPassword.StatusCode);
+        Assert.Equal(await BodyWithoutTraceIdAsync(await LogInAsync(attacker, "someone-else", "wrong password")),
+            await BodyWithoutTraceIdAsync(rightPassword));
+    }
+
+    [Fact]
+    public async Task An_attacker_cannot_lock_the_admin_out_from_another_address()
+    {
+        await using var factory = new ApiFactory(postgres);
+        using var attacker = factory.CreateBrowserClient(clientAddress: Attacker);
+        using var admin = factory.CreateBrowserClient(clientAddress: IPAddress.Parse("198.51.100.20"));
+
+        await FailAsync(attacker, times: 20);
+
+        var logIn = await LogInAsync(admin, ApiFactory.AdminUserName, ApiFactory.AdminPassword);
+        Assert.Equal(HttpStatusCode.NoContent, logIn.StatusCode);
+    }
+
+    [Fact]
+    public async Task A_spoofed_forwarded_address_does_not_escape_the_block()
     {
         await using var factory = new ApiFactory(postgres);
         using var client = factory.CreateBrowserClient();
 
+        // The attacker forges the start of the header; the proxy in front of nginx appends their real address.
         for (var attempt = 0; attempt < 5; attempt++)
         {
-            await LogInAsync(client, ApiFactory.AdminUserName, "not the password at all");
+            await LogInFromAsync(client, $"10.0.0.{attempt}, 198.51.100.{attempt}, {Attacker}", "not the password at all");
         }
 
-        var rightPassword = await LogInAsync(client, ApiFactory.AdminUserName, ApiFactory.AdminPassword);
-
+        var rightPassword = await LogInFromAsync(client, $"192.0.2.99, {Attacker}", ApiFactory.AdminPassword);
         Assert.Equal(HttpStatusCode.Unauthorized, rightPassword.StatusCode);
-        Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync(AdminOverviewUri, Ct)).StatusCode);
     }
 
     [Fact]
@@ -150,6 +177,24 @@ public sealed class AdminAuthTests(PostgresFixture postgres)
 
     private static Task<HttpResponseMessage> LogInAsync(HttpClient client, string userName, string password) =>
         client.PostAsJsonAsync(LogInUri, new { userName, password }, Ct);
+
+    private static async Task FailAsync(HttpClient client, int times)
+    {
+        for (var attempt = 0; attempt < times; attempt++)
+        {
+            await LogInAsync(client, ApiFactory.AdminUserName, "not the password at all");
+        }
+    }
+
+    private static async Task<HttpResponseMessage> LogInFromAsync(HttpClient client, string forwardedFor, string password)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Post, LogInUri)
+        {
+            Content = JsonContent.Create(new { userName = ApiFactory.AdminUserName, password }),
+        };
+        request.Headers.Add("X-Forwarded-For", forwardedFor);
+        return await client.SendAsync(request, Ct);
+    }
 
     private static async Task<string> BodyWithoutTraceIdAsync(HttpResponseMessage response)
     {

@@ -127,6 +127,9 @@ subjects or other hierarchy.
 - The admin logs in with a username and password; there is no public registration.
 - Admin-only features (F2, F6) are inaccessible without logging in, in both the UI and
   the API.
+- Repeated failed log-ins from one IP address block that address for a while; an attacker
+  cannot lock the admin out from another address
+  ([ADR-0007](./docs/adr/0007-per-ip-log-in-throttling-instead-of-account-lockout.md)).
 
 ## F8 – Chat history in the browser
 

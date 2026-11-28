@@ -15,6 +15,8 @@ if (app.Environment.IsDevelopment())
     app.MapOpenApi();
 }
 
+// First, so everything after it (log-in throttling, logs) sees the real client address.
+app.UseForwardedHeaders();
 app.UseAuthentication();
 app.UseAuthorization();
 

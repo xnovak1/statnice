@@ -1,3 +1,4 @@
+using System.Net;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Statnice.Application.Admin;
 
@@ -6,7 +7,7 @@ namespace Statnice.Api.Endpoints.Auth;
 /// <summary>Admin log-in, log-out and who-am-I (F7). There is deliberately no registration endpoint.</summary>
 internal static class AuthEndpoints
 {
-    /// <summary>One message for every failed log-in, so it reveals neither which field was wrong nor a lockout.</summary>
+    /// <summary>One message for every failed log-in, so it reveals neither which field was wrong nor a block.</summary>
     public const string LogInFailedTitle = "Invalid user name or password.";
 
     public static IEndpointRouteBuilder MapAuth(this IEndpointRouteBuilder routes)
@@ -30,10 +31,13 @@ internal static class AuthEndpoints
     }
 
     private static async Task<Results<NoContent, ProblemHttpResult>> LogInAsync(
-        LogInRequest request, LogInHandler handler, CancellationToken cancellationToken)
+        LogInRequest request, LogInHandler handler, HttpContext context, CancellationToken cancellationToken)
     {
+        // The real client address: UseForwardedHeaders has resolved it from X-Forwarded-For set by the trusted proxies.
+        var client = context.Connection.RemoteIpAddress ?? IPAddress.None;
         var result = await handler.HandleAsync(
             new AdminCredentials(request.UserName ?? string.Empty, request.Password ?? string.Empty),
+            client,
             cancellationToken);
 
         return result == LogInResult.Succeeded

@@ -3,15 +3,8 @@ namespace Statnice.Application.Admin;
 /// <summary>Port: checks the admin's credentials and starts or ends their session (ASP.NET Identity cookie).</summary>
 public interface IAdminSignIn
 {
-    /// <summary>Checks the credentials; counts a failure towards the lockout and signs in on success.</summary>
-    Task<SignInOutcome> SignInAsync(AdminCredentials credentials, CancellationToken cancellationToken);
+    /// <summary>Signs the admin in when the credentials are right; returns whether it did.</summary>
+    Task<bool> SignInAsync(AdminCredentials credentials, CancellationToken cancellationToken);
 
     Task SignOutAsync();
-}
-
-public enum SignInOutcome
-{
-    Succeeded,
-    InvalidCredentials,
-    LockedOut,
 }

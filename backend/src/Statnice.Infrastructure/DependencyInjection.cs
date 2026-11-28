@@ -43,9 +43,9 @@ public static class DependencyInjection
         // The authentication cookie itself is configured by the Api, which owns HTTP concerns.
         services.AddIdentityCore<IdentityUser>(options =>
             {
-                options.Lockout.AllowedForNewUsers = true;
-                options.Lockout.MaxFailedAccessAttempts = 5;
-                options.Lockout.DefaultLockoutTimeSpan = TimeSpan.FromMinutes(15);
+                // No account lockout, which anyone could trigger to lock the admin out; failed log-ins
+                // are limited per client address by LogInThrottle instead (ADR-0007).
+                options.Lockout.AllowedForNewUsers = false;
 
                 // Length over character classes; the configured password is checked against the same length on start.
                 options.Password.RequiredLength = AdminOptions.MinimumPasswordLength;

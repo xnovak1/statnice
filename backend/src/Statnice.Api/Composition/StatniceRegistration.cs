@@ -1,7 +1,9 @@
 using System.Reflection;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.Identity;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Statnice.Application.Admin;
 using Statnice.Application.SystemStatus;
 using Statnice.Infrastructure;
@@ -25,11 +27,14 @@ internal static class StatniceRegistration
         builder.Services.AddProblemDetails();
 
         builder.AddAdminAuthentication();
+        builder.Services.AddClientAddressFromTrustedProxies();
 
         // Use cases are plain handler classes (ADR-0006); register each one here.
         builder.Services.AddScoped<GetSystemStatusHandler>();
         builder.Services.AddScoped<EnsureAdminAccountHandler>();
         builder.Services.AddScoped<LogInHandler>();
+        builder.Services.TryAddSingleton(TimeProvider.System);
+        builder.Services.AddSingleton<LogInThrottle>();
         builder.Services.AddScoped<LogOutHandler>();
 
         // The build-time OpenAPI generator starts the app without a database; adapters are not needed for it.
@@ -70,6 +75,31 @@ internal static class StatniceRegistration
             }));
         builder.Services.AddAuthorization();
     }
+
+    /// <summary>
+    /// Behind Coolify's proxy and our nginx (ADR-0005) the connection comes from nginx, so the client
+    /// address is read from <c>X-Forwarded-For</c>. The API is reachable only on the internal Docker
+    /// network, so addresses there (private ranges, loopback) are trusted proxies; the header is read
+    /// from the right and the first address outside them is the client. A client cannot spoof it:
+    /// whatever it puts in the header stays to the left of the address the first proxy appends.
+    /// </summary>
+    private static void AddClientAddressFromTrustedProxies(this IServiceCollection services) =>
+        services.Configure<ForwardedHeadersOptions>(options =>
+        {
+            options.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
+            options.ForwardLimit = null;
+            options.KnownIPNetworks.Clear();
+            options.KnownProxies.Clear();
+            foreach (var network in TrustedProxyNetworks)
+            {
+                options.KnownIPNetworks.Add(System.Net.IPNetwork.Parse(network));
+            }
+        });
+
+    private static readonly string[] TrustedProxyNetworks =
+    [
+        "127.0.0.0/8", "::1/128", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "fc00::/7",
+    ];
 
     private static bool IsGeneratingOpenApiDocument() =>
         Assembly.GetEntryAssembly()?.GetName().Name == "GetDocument.Insider";
