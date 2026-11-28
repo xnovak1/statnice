@@ -3,7 +3,7 @@ import { Layout } from './Layout'
 import { AdminPage } from './features/admin/AdminPage'
 import { LogInPage } from './features/auth/LogInPage'
 import { RequireAdmin } from './features/auth/RequireAdmin'
-import { paths } from './features/auth/paths'
+import { paths } from './paths'
 import { HomePage } from './features/home/HomePage'
 
 export const routes: RouteObject[] = [

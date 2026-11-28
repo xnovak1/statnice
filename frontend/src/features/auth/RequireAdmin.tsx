@@ -1,6 +1,6 @@
 import { Navigate, Outlet, useLocation } from 'react-router'
 import { strings } from '../../strings'
-import { paths } from './paths'
+import { paths } from '../../paths'
 import { useCurrentUser } from './useAuth'
 
 /** Guards admin routes: a logged-out visitor is sent to the log-in page and comes back after logging in. */

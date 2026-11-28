@@ -1,8 +1,11 @@
 import { type FormEvent, useState } from 'react'
 import { Navigate, useLocation, useNavigate } from 'react-router'
 import { strings } from '../../strings'
-import { paths } from './paths'
+import { paths } from '../../paths'
 import { LogInRejectedError, useCurrentUser, useLogIn } from './useAuth'
+
+const inputClassName =
+  'rounded-md border border-slate-300 px-3 py-2 text-base font-normal text-slate-900 focus:border-slate-500 focus:outline-none'
 
 export function LogInPage() {
   const [userName, setUserName] = useState('')
@@ -52,7 +55,7 @@ export function LogInPage() {
             required
             value={userName}
             onChange={(event) => setUserName(event.target.value)}
-            className="rounded-md border border-slate-300 px-3 py-2 text-base font-normal text-slate-900 focus:border-slate-500 focus:outline-none"
+            className={inputClassName}
           />
         </label>
         <label className="flex flex-col gap-1 text-sm font-medium text-slate-700">
@@ -64,7 +67,7 @@ export function LogInPage() {
             required
             value={password}
             onChange={(event) => setPassword(event.target.value)}
-            className="rounded-md border border-slate-300 px-3 py-2 text-base font-normal text-slate-900 focus:border-slate-500 focus:outline-none"
+            className={inputClassName}
           />
         </label>
         <button
