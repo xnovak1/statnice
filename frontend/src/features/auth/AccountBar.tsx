@@ -11,7 +11,7 @@ export function AccountBar() {
   }
 
   return (
-    <div className="flex items-center justify-end gap-3 border-b border-slate-200 bg-white px-4 py-2 text-sm">
+    <div className="flex items-center gap-3">
       <span className="text-slate-600">
         {strings.auth.account(currentUser.data.userName ?? '')}
       </span>

@@ -28,10 +28,8 @@ export function stubAuth({ loggedInAs }: { loggedInAs: string | null }) {
       current = { isAuthenticated: false, userName: null }
       return new HttpResponse(null, { status: 204 })
     }),
-    http.get('/api/admin/overview', () =>
-      current.isAuthenticated
-        ? HttpResponse.json({ userName: current.userName })
-        : new HttpResponse(null, { status: 401 }),
+    http.get('/api/admin/documents', () =>
+      current.isAuthenticated ? HttpResponse.json([]) : new HttpResponse(null, { status: 401 }),
     ),
     http.get('/api/status', () =>
       HttpResponse.json({

@@ -12,7 +12,7 @@ public sealed class AdminAuthTests(PostgresFixture postgres)
     private static readonly Uri LogOutUri = new("/api/auth/logout", UriKind.Relative);
     private static readonly Uri MeUri = new("/api/auth/me", UriKind.Relative);
     private static readonly IPAddress Attacker = IPAddress.Parse("203.0.113.7");
-    private static readonly Uri AdminOverviewUri = new("/api/admin/overview", UriKind.Relative);
+    private static readonly Uri AdminDocumentsUri = new("/api/admin/documents", UriKind.Relative);
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
@@ -22,7 +22,7 @@ public sealed class AdminAuthTests(PostgresFixture postgres)
         await using var factory = new ApiFactory(postgres);
         using var client = factory.CreateBrowserClient();
 
-        var response = await client.GetAsync(AdminOverviewUri, Ct);
+        var response = await client.GetAsync(AdminDocumentsUri, Ct);
 
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
     }
@@ -36,8 +36,7 @@ public sealed class AdminAuthTests(PostgresFixture postgres)
         var logIn = await LogInAsync(client, ApiFactory.AdminUserName, ApiFactory.AdminPassword);
 
         Assert.Equal(HttpStatusCode.NoContent, logIn.StatusCode);
-        var overview = await client.GetFromJsonAsync<OverviewBody>(AdminOverviewUri, Ct);
-        Assert.Equal(ApiFactory.AdminUserName, overview?.UserName);
+        Assert.Equal(HttpStatusCode.OK, (await client.GetAsync(AdminDocumentsUri, Ct)).StatusCode);
         var me = await client.GetFromJsonAsync<MeBody>(MeUri, Ct);
         Assert.Equal(new MeBody(true, ApiFactory.AdminUserName), me);
     }
@@ -138,7 +137,7 @@ public sealed class AdminAuthTests(PostgresFixture postgres)
         var logOut = await client.PostAsync(LogOutUri, content: null, Ct);
 
         Assert.Equal(HttpStatusCode.NoContent, logOut.StatusCode);
-        Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync(AdminOverviewUri, Ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync(AdminDocumentsUri, Ct)).StatusCode);
         Assert.Equal(new MeBody(false, null), await client.GetFromJsonAsync<MeBody>(MeUri, Ct));
     }
 
@@ -202,8 +201,6 @@ public sealed class AdminAuthTests(PostgresFixture postgres)
         body!.Remove("traceId");
         return string.Join(";", body.OrderBy(p => p.Key, StringComparer.Ordinal).Select(p => $"{p.Key}={p.Value}"));
     }
-
-    private sealed record OverviewBody(string UserName);
 
     private sealed record MeBody(bool IsAuthenticated, string? UserName);
 }

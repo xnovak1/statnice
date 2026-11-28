@@ -14,3 +14,10 @@ export const api = createClient<paths>({
 export type SystemStatus = components['schemas']['SystemStatusResponse']
 export type CurrentUser = components['schemas']['CurrentUserResponse']
 export type LogInRequest = components['schemas']['LogInRequest']
+export type Document = components['schemas']['DocumentResponse']
+export type AdminDocument = components['schemas']['AdminDocumentResponse']
+export type DocumentStatus = components['schemas']['DocumentStatusResponse']
+export type DocumentFailure = components['schemas']['DocumentFailureResponse']
+
+/** Where a document's file is downloaded from; a plain link, so the browser handles the download. */
+export const documentFileUrl = (id: string) => `/api/documents/${id}/file`

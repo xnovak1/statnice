@@ -8,8 +8,9 @@ Guidance for Claude Code (and other AI assistants) working in this repository.
 It is a single-page web application with an AI chatbot that answers questions **only on
 the basis of uploaded school coursework**, using Retrieval-Augmented Generation (RAG).
 
-> Status: walking skeleton (issue #7) plus admin login (issue #9). Aspire runs the API, Postgres + pgvector, Gotenberg
-> and the frontend; the home page shows `GET /api/status`. Study features come next.
+> Status: walking skeleton (issue #7), admin login (issue #9) and PDF upload (issue #10): the admin
+> uploads PDFs, which are extracted, chunked and embedded synchronously; visitors list and download
+> them. Asking questions comes next.
 
 ### Core features
 The full list of use cases and features, with acceptance criteria, is in
@@ -91,7 +92,7 @@ it in dependency injection (composition root).
 | Project                   | Contains                                                         | May depend on |
 |---------------------------|------------------------------------------------------------------|---------------|
 | `Statnice.Domain`         | Entities and value objects (Document, Chunk, ExamTopic, Citation, …) and their invariants; no framework code | nothing |
-| `Statnice.Application`    | Use cases (ask a question, upload/delete a document, manage topics, re-index), ports (interfaces such as `IDocumentRepository`, `IFileStorage`, `IPdfConverter`, `ITextExtractor`, `IUsageLimiter`), the chunker and citation mapping | Domain, `Microsoft.Extensions.AI.Abstractions` |
+| `Statnice.Application`    | Use cases (ask a question, upload/delete a document, manage topics, re-index), ports (interfaces such as `IDocumentRepository`, `IFileStorage`, `IPdfConverter`, `ITextExtractor`, `IUsageLimiter`), the chunker and citation mapping | Domain, `Microsoft.Extensions.AI.Abstractions`, `Microsoft.Extensions.Logging.Abstractions`, `Microsoft.Extensions.Options` |
 | `Statnice.Infrastructure` | Adapters for the ports: EF Core `DbContext`, migrations and pgvector, ASP.NET Identity stores, OpenRouter clients, PdfPig, AngleSharp/HtmlSanitizer, Gotenberg client, file storage on the volume | Application, Domain |
 | `Statnice.Api`            | Minimal API endpoints, request/response contracts, SSE, auth, rate limiting, OpenAPI, DI composition | Application (+ Infrastructure for DI only) |
 
@@ -148,6 +149,17 @@ Notes for working in the skeleton:
   `X-Forwarded-For` (`UseForwardedHeaders`, only the internal network trusted), so the nginx
   container must forward it with `$proxy_add_x_forwarded_for`. API tests send requests as if from
   nginx; pass `clientAddress` to `ApiFactory.CreateBrowserClient` to act as a given browser IP.
+- Documents (F2, F3): `UploadDocumentHandler` validates (extension, size, `IPdfTextExtractor`),
+  stores the file (`IFileStorage`, key from `DocumentFiles`), then chunks (`Chunker`, lengths via
+  `ITokenCounter`) and embeds through `IEmbeddingGenerator`; the document ends `Ready` with its
+  `ProcessingSettings` or `Failed` with a `DocumentFailure`. Rejected uploads return a problem
+  response with a machine-readable `code`; the frontend maps codes to Czech in `strings.ts`.
+  The embedding dimension is `Chunk.EmbeddingDimension` (1536, ADR-0002); the model's id comes
+  from the generator's metadata. API tests replace the generator with `FakeEmbeddingGenerator`
+  (`ApiFactory.Embeddings`), build PDFs with `TestPdfs`, and override settings through
+  `ApiFactory.Settings`. Chunk worked examples count one token per word.
+- Running the stack without an OpenRouter key: point `OpenRouter:BaseUrl` at any
+  OpenAI-compatible `/embeddings` endpoint that returns 1536-dimensional vectors.
 - Each `ApiFactory(postgres)` in the API tests gets a fresh database, so tests share no state.
 - CI fails when the committed OpenAPI document or `frontend/src/api/schema.d.ts` is out of
   date with the backend.

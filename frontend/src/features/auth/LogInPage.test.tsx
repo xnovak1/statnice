@@ -20,7 +20,9 @@ describe('LogInPage', () => {
 
     await logIn('admin', 'correct horse battery staple')
 
-    expect(await screen.findByRole('heading', { level: 1, name: 'Správa' })).toBeInTheDocument()
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'Správa dokumentů' }),
+    ).toBeInTheDocument()
     expect(router.state.location.pathname).toBe('/admin')
     expect(requests.logIn).toEqual([
       { userName: 'admin', password: 'correct horse battery staple' },

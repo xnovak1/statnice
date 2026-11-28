@@ -2,12 +2,17 @@ using System.Net;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.Extensions.AI;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Statnice.Infrastructure.Persistence;
 
 namespace Statnice.Api.Tests;
 
-/// <summary>Runs the real API in memory with the given database connection string and admin credentials.</summary>
+/// <summary>
+/// Runs the real API in memory with the given database connection string and admin credentials.
+/// Only the AI provider is faked: <see cref="Embeddings"/> replaces OpenRouter at the embedding port.
+/// </summary>
 public sealed class ApiFactory(
     string? connectionString,
     string? adminUserName = ApiFactory.AdminUserName,
@@ -18,6 +23,15 @@ public sealed class ApiFactory(
 
     /// <summary>The address requests arrive from in tests: the nginx container on the internal network.</summary>
     public static readonly IPAddress NginxAddress = IPAddress.Parse("172.18.0.5");
+
+    public const string EmbeddingModel = "test/embedding-model";
+
+    private readonly string _storagePath = Path.Combine(Path.GetTempPath(), $"statnice-test-{Guid.NewGuid():N}");
+
+    /// <summary>Configuration on top of the valid defaults; a <c>null</c> value removes a setting.</summary>
+    public Dictionary<string, string?> Settings { get; } = [];
+
+    public FakeEmbeddingGenerator Embeddings { get; } = new(EmbeddingModel);
 
     /// <summary>Runs against a fresh database of its own, so tests running in parallel share no state.</summary>
     public ApiFactory(PostgresFixture postgres)
@@ -47,7 +61,29 @@ public sealed class ApiFactory(
         builder.UseSetting($"ConnectionStrings:{DatabaseOptions.ConnectionStringName}", connectionString);
         builder.UseSetting("Admin:UserName", adminUserName);
         builder.UseSetting("Admin:Password", adminPassword);
-        builder.ConfigureServices(services => services.AddTransient<IStartupFilter, ArriveThroughNginx>());
+        builder.UseSetting("OpenRouter:ApiKey", "test-api-key");
+        builder.UseSetting("OpenRouter:EmbeddingModel", EmbeddingModel);
+        builder.UseSetting("Storage:Path", _storagePath);
+        foreach (var (key, value) in Settings)
+        {
+            builder.UseSetting(key, value);
+        }
+
+        builder.ConfigureServices(services =>
+        {
+            services.AddTransient<IStartupFilter, ArriveThroughNginx>();
+            services.RemoveAll<IEmbeddingGenerator<string, Embedding<float>>>();
+            services.AddSingleton<IEmbeddingGenerator<string, Embedding<float>>>(Embeddings);
+        });
+    }
+
+    public override async ValueTask DisposeAsync()
+    {
+        await base.DisposeAsync();
+        if (Directory.Exists(_storagePath))
+        {
+            Directory.Delete(_storagePath, recursive: true);
+        }
     }
 
     /// <summary>

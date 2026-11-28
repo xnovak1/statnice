@@ -20,7 +20,9 @@ describe('admin routes', () => {
 
     const { router } = renderApp('/admin')
 
-    expect(await screen.findByRole('heading', { level: 1, name: 'Správa' })).toBeInTheDocument()
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'Správa dokumentů' }),
+    ).toBeInTheDocument()
     await waitFor(() => expect(router.state.location.pathname).toBe('/admin'))
   })
 })

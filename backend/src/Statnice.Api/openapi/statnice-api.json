@@ -95,26 +95,195 @@
         }
       }
     },
-    "/api/admin/overview": {
+    "/api/documents": {
       "get": {
         "tags": [
-          "Admin"
+          "Documents"
         ],
-        "summary": "Placeholder admin page data.",
-        "operationId": "GetAdminOverview",
+        "summary": "All documents, newest first.",
+        "operationId": "ListDocuments",
         "responses": {
           "200": {
             "description": "OK",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/AdminOverviewResponse"
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/DocumentResponse"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/documents/{id}/file": {
+      "get": {
+        "tags": [
+          "Documents"
+        ],
+        "summary": "Downloads the document's file under its original name.",
+        "operationId": "DownloadDocument",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "404": {
+            "description": "Not Found"
+          },
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/admin/documents": {
+      "get": {
+        "tags": [
+          "Admin"
+        ],
+        "summary": "All documents with their processing details, newest first.",
+        "operationId": "ListAdminDocuments",
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
                 }
               }
             }
           },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/AdminDocumentResponse"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Admin"
+        ],
+        "summary": "Uploads a document and processes it; it ends ready or failed.",
+        "operationId": "UploadDocument",
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/UploadDocumentForm"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
           "401": {
-            "description": "Unauthorized"
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminDocumentResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Payload Too Large",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/admin/documents/{id}/chunks": {
+      "get": {
+        "tags": [
+          "Admin"
+        ],
+        "summary": "The chunks a document was split into, in order.",
+        "operationId": "ListDocumentChunks",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ChunkResponse"
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found"
           }
         }
       }
@@ -122,17 +291,120 @@
   },
   "components": {
     "schemas": {
-      "AdminOverviewResponse": {
+      "AdminDocumentResponse": {
         "required": [
-          "userName"
+          "id",
+          "name",
+          "format",
+          "status",
+          "uploadedAt",
+          "sizeBytes",
+          "failure",
+          "processedWith"
         ],
         "type": "object",
         "properties": {
-          "userName": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
             "type": "string"
+          },
+          "format": {
+            "$ref": "#/components/schemas/DocumentFormatResponse"
+          },
+          "status": {
+            "$ref": "#/components/schemas/DocumentStatusResponse"
+          },
+          "uploadedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "sizeBytes": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "failure": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/DocumentFailureResponse"
+              }
+            ]
+          },
+          "processedWith": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ProcessingSettingsResponse"
+              }
+            ]
           }
         },
-        "description": "Placeholder admin overview."
+        "description": "A document as the admin sees it: DocumentFailureResponse? AdminDocumentResponse.Failure says why processing failed, when the status is\n`failed`, and ProcessingSettingsResponse? AdminDocumentResponse.ProcessedWith the settings its chunks were made with once it is ready (ADR-0002)."
+      },
+      "ChunkResponse": {
+        "required": [
+          "index",
+          "text",
+          "page",
+          "heading",
+          "regions",
+          "embeddingDimensions"
+        ],
+        "type": "object",
+        "properties": {
+          "index": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "text": {
+            "type": "string"
+          },
+          "page": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "heading": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "regions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RegionResponse"
+            }
+          },
+          "embeddingDimensions": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        },
+        "description": "A searchable passage of a document. int? ChunkResponse.Page is where it starts and IReadOnlyList&lt;RegionResponse&gt; ChunkResponse.Regions are\nthe boxes of its lines, in PDF points from the page's top-left corner (null and empty without pages)."
       },
       "CurrentUserResponse": {
         "required": [
@@ -181,6 +453,59 @@
             "description": "Installed pgvector version, when the database is ready."
           }
         }
+      },
+      "DocumentFailureResponse": {
+        "enum": [
+          "noExtractableText",
+          "embeddingFailed",
+          null
+        ]
+      },
+      "DocumentFormatResponse": {
+        "enum": [
+          "pdf"
+        ]
+      },
+      "DocumentResponse": {
+        "required": [
+          "id",
+          "name",
+          "format",
+          "status",
+          "uploadedAt"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "format": {
+            "$ref": "#/components/schemas/DocumentFormatResponse"
+          },
+          "status": {
+            "$ref": "#/components/schemas/DocumentStatusResponse"
+          },
+          "uploadedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "description": "A document as visitors see it in the list (F3)."
+      },
+      "DocumentStatusResponse": {
+        "enum": [
+          "processing",
+          "ready",
+          "failed"
+        ]
+      },
+      "IFormFile": {
+        "type": "string",
+        "format": "binary"
       },
       "LogInRequest": {
         "required": [
@@ -242,6 +567,87 @@
           }
         }
       },
+      "ProcessingSettingsResponse": {
+        "required": [
+          "embeddingModel",
+          "chunkLength",
+          "chunkOverlap"
+        ],
+        "type": "object",
+        "properties": {
+          "embeddingModel": {
+            "type": "string"
+          },
+          "chunkLength": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "chunkOverlap": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        }
+      },
+      "RegionResponse": {
+        "required": [
+          "page",
+          "x",
+          "y",
+          "width",
+          "height"
+        ],
+        "type": "object",
+        "properties": {
+          "page": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "x": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?(?:[eE][+-]?\\d+)?$",
+            "type": [
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "y": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?(?:[eE][+-]?\\d+)?$",
+            "type": [
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "width": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?(?:[eE][+-]?\\d+)?$",
+            "type": [
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "height": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?(?:[eE][+-]?\\d+)?$",
+            "type": [
+              "number",
+              "string"
+            ],
+            "format": "double"
+          }
+        }
+      },
       "SystemStatusResponse": {
         "required": [
           "applicationName",
@@ -257,6 +663,18 @@
           }
         },
         "description": "Status shown on the home page."
+      },
+      "UploadDocumentForm": {
+        "required": [
+          "file"
+        ],
+        "type": "object",
+        "properties": {
+          "file": {
+            "$ref": "#/components/schemas/IFormFile"
+          }
+        },
+        "description": "The upload form: one file in the field `file`."
       }
     }
   },
@@ -266,6 +684,9 @@
     },
     {
       "name": "Auth"
+    },
+    {
+      "name": "Documents"
     },
     {
       "name": "Admin"
