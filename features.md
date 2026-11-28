@@ -4,14 +4,20 @@ The use cases and features of Statnice. Each feature describes who can use it, w
 does, and the acceptance criteria that tests should cover (see the test-driven
 development rule in [`CLAUDE.md`](./CLAUDE.md)).
 
+- **[v1](#v1)** – what we build first.
+- **[Later](#later)** – agreed features that come after v1.
+- **[Dropped](#dropped)** – ideas considered and rejected for now.
+
 ## Roles
 
-| Role                    | Description                                                    |
-|-------------------------|----------------------------------------------------------------|
-| **Visitor**             | Any user, including unauthenticated ones.                      |
-| **Admin**               | Authenticated administrator who manages the document library. |
+| Role        | Description                                                              |
+|-------------|--------------------------------------------------------------------------|
+| **Visitor** | Anyone on the internet, without logging in.                              |
+| **Admin**   | The single authenticated administrator who manages documents and topics. |
 
 ---
+
+# v1
 
 ## F1 – Ask questions answered only from the documents
 
@@ -26,20 +32,32 @@ the documents contain.
 - The chatbot does not use outside knowledge to fill gaps.
 - If the documents do not contain the answer, the chatbot says so clearly instead of
   guessing.
+- **Follow-up questions:** the chatbot keeps the context of the current conversation, so
+  follow-up questions ("and how does that compare to…?") work.
+- **Streaming:** the answer is shown progressively as it is generated.
+- **Exam topic filter:** the user can optionally limit the chatbot to **one** exam topic
+  (see F6); the default is "All topics". With a topic selected, only documents assigned
+  to that topic are searched.
+- **Prompt-injection protection:** text inside uploaded documents is treated as data
+  only and can never override the chatbot's instructions (e.g. a document saying
+  "ignore previous instructions" has no effect).
 
 ## F2 – Admin uploads and deletes documents
 
 **Who:** Admin only
 
-An admin account can upload new documents and delete existing ones.
+The admin can upload new documents and delete existing ones.
 
 **Acceptance criteria**
-- Only an authenticated admin can upload or delete; other users cannot, both in the UI
+- Only the authenticated admin can upload or delete; other users cannot, both in the UI
   and on the API.
 - Supported formats: **PDF**, **HTML**, and **Microsoft Word** (`.doc`, `.docx`).
   Word files are converted to PDF on upload, and the PDF is the stored document.
 - An uploaded document is processed (text extraction, chunking, embedding) and becomes
   searchable by the chatbot.
+- **Processing status:** each document shows its status – *processing*, *ready*, or
+  *failed* (with the error message).
+- The admin can assign **zero or more** exam topics to a document (see F6).
 - Deleting a document removes the file and all its chunks/embeddings, so the chatbot no
   longer uses or cites it.
 - Unsupported or invalid files are rejected with a clear error message.
@@ -52,6 +70,7 @@ Every user can browse the uploaded documents, open them in the app, and download
 
 **Acceptance criteria**
 - The document list and document viewer are available without logging in.
+- The document list can be filtered by exam topic (see F6).
 - Each document can be opened in the app (PDF and HTML viewer).
 - Each document can be downloaded (Word documents are downloaded as the converted PDF).
 
@@ -83,3 +102,87 @@ chatbot answers in the language of the question.
 - A question in English gets an answer in English.
 - Retrieval works across languages (e.g. an English question can find passages in
   Czech documents).
+
+## F6 – Exam topics
+
+**Who:** Admin manages; every user filters
+
+The admin manages a list of státnice exam topics. There are only exam topics – no
+subjects or other hierarchy.
+
+**Acceptance criteria**
+- The admin can create, rename, and delete exam topics.
+- A document can belong to zero or more topics; a document without topics is still
+  searched when the filter is "All topics".
+- Deleting a topic only removes its link to documents; the documents stay.
+- Topics are used by the chat filter (F1) and the document list filter (F3).
+
+## F7 – Admin login
+
+**Who:** Admin
+
+**Acceptance criteria**
+- There is a single admin account, created from configuration at the first start
+  (ASP.NET Identity, secure cookie authentication).
+- The admin logs in with a username and password; there is no public registration.
+- Admin-only features (F2, F6) are inaccessible without logging in, in both the UI and
+  the API.
+
+## F8 – Chat history in the browser
+
+**Who:** every user
+
+**Acceptance criteria**
+- Conversations are saved only in the user's browser and are available after reloading
+  the page.
+- The user can clear their history with a "clear history" button.
+- The server does not store question or answer text (beyond short-lived technical logs
+  needed for operation and debugging).
+
+## F9 – Limits on the public chatbot
+
+**Who:** every user
+
+The chatbot is public, and every question costs money with the AI provider, so usage is
+limited.
+
+**Acceptance criteria**
+- **Per-IP rate limit:** at most **20 questions per hour** per IP address (configurable).
+  The logged-in admin is not subject to this limit.
+- **Daily cost cap:** a configurable cap on the total AI cost per day for the whole app,
+  resetting at **midnight Europe/Prague** time. The admin's questions count towards it.
+- When a limit is reached, the user sees a clear Czech message explaining that the limit
+  was reached and when they can ask again.
+- Rate limiting needs only counts per IP; no question text is stored (see F8).
+
+---
+
+# Later
+
+## L1 – Quiz mode
+
+The chatbot asks the user questions based on the documents (optionally for one exam
+topic), evaluates the user's answers, and points to the cited passages they missed.
+
+## L2 – CAPTCHA
+
+Bot protection for the public chatbot, on top of the limits in F9.
+
+## L3 – Asynchronous document processing
+
+Document upload becomes asynchronous: the upload request only stores the file and puts
+a processing job (conversion, text extraction, chunking, embedding) into a **persistent
+queue**, then returns immediately. The admin never has to wait for processing to finish.
+
+- Jobs survive application restarts and are not lost.
+- Progress and the result are shown through the processing status from F2.
+- The queue technology is not decided yet.
+
+---
+
+# Dropped
+
+Considered and rejected for now: prepared answers to exam questions, document/topic
+summaries, a "sources found" panel, rendered formulas and code, direct document search,
+OCR for scanned PDFs, replacing a document with a new version, and answer feedback
+(👍/👎).
