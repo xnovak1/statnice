@@ -1,0 +1,71 @@
+# CLAUDE.md
+
+Guidance for Claude Code (and other AI assistants) working in this repository.
+
+## Project overview
+
+**Statnice** is a study tool for preparing for a final master's degree exam (státnice).
+It is a single-page web application with an AI chatbot that answers questions **only on
+the basis of uploaded school coursework**, using Retrieval-Augmented Generation (RAG).
+
+> Status: the repository is currently initialized with documentation and AI tooling only.
+> No application code exists yet.
+
+### Core features
+- Upload coursework documents and chat with an assistant grounded in them.
+- Supported formats:
+  - **PDF** – ingested directly.
+  - **HTML** – ingested directly (sanitized, converted to text).
+  - **Microsoft Word** (`.doc`, `.docx`) – **converted to PDF on upload**, then ingested
+    through the PDF pipeline. The PDF is the stored canonical document.
+- Answers must cite the source documents/passages they rely on. If the documents do not
+  contain the answer, the assistant should say so rather than hallucinate.
+
+## Tech stack
+
+| Layer      | Technology                                   |
+|------------|----------------------------------------------|
+| Frontend   | React single-page application (TypeScript)   |
+| Backend    | ASP.NET (.NET 10) Web API                    |
+| Database   | PostgreSQL                                   |
+| Vectors    | `pgvector` extension in the same PostgreSQL  |
+| AI         | LLM + embedding model, RAG pipeline          |
+
+### RAG pipeline (target design)
+1. **Upload** – file is validated (type, size); Word files are converted to PDF.
+2. **Extract** – text is extracted from PDF/HTML, keeping page/section metadata.
+3. **Chunk** – text is split into overlapping chunks with source metadata
+   (document id, page, heading).
+4. **Embed** – chunks are embedded and stored in PostgreSQL in a `vector` column (pgvector).
+5. **Retrieve** – user question is embedded; top-k similar chunks are fetched
+   (cosine distance, with an appropriate pgvector index such as HNSW).
+6. **Generate** – the LLM answers using only retrieved chunks and returns citations.
+
+## Conventions
+- Keep frontend and backend in separate top-level folders once created
+  (e.g. `frontend/` and `backend/`). Update this file when the structure exists.
+- Database schema changes go through migrations (e.g. EF Core migrations) — never
+  hand-edit a production schema.
+- Never commit secrets (API keys, connection strings). Use environment variables /
+  user secrets and provide `.example` files instead.
+- Write tests for new backend logic and for non-trivial frontend logic.
+- Keep this `CLAUDE.md` and `README.md` up to date when commands, structure, or
+  architecture change.
+
+## Workflow rules (mandatory)
+
+1. **After every task, create a pull request.** Commit the work on a feature branch,
+   push it, and open a PR describing what changed and why. Do not leave finished work
+   uncommitted or only on a local branch.
+2. **If the change involves the UI, include screenshots in the pull request.**
+   Run the app, capture screenshots of the affected screens/states (before/after when
+   relevant, e.g. with Playwright), and embed them in the PR description.
+3. Before larger features or architectural decisions, consider using the
+   `/grill-me` skill to clarify requirements with the user, and the `/grilling` skill
+   to stress-test the resulting plan or implementation.
+
+## Available project skills
+- `/grill-me` – Claude interviews the user relentlessly about a plan or feature until
+  there is a shared, unambiguous understanding.
+- `/grilling` – Claude critically grills a plan, design, or change (its own or the
+  user's), hunting for flaws, gaps, and risks before work proceeds.
