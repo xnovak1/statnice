@@ -50,10 +50,10 @@ public sealed class Document
     /// <summary>The settings the chunks were made with (ADR-0002), once the document is ready.</summary>
     public ProcessingSettings? ProcessedWith { get; private set; }
 
-    /// <summary>A newly uploaded document; a Word file is stored converted to PDF.</summary>
     /// <summary>The exam topics the document belongs to; there may be none.</summary>
     public IReadOnlyCollection<ExamTopic> Topics => _topics;
 
+    /// <summary>A newly uploaded document; a Word file is stored converted to PDF.</summary>
     public static Document Upload(string name, DocumentFormat originalFormat, long sizeBytes, DateTimeOffset uploadedAt)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);

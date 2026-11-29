@@ -11,7 +11,7 @@ internal sealed class ExamTopicConfiguration : IEntityTypeConfiguration<ExamTopi
         builder.HasKey(t => t.Id);
         builder.Property(t => t.Id).ValueGeneratedNever();
         builder.Property(t => t.Name).IsRequired().HasMaxLength(ExamTopic.MaxNameLength);
-        // A backstop for the use cases, which also reject names that differ only in case.
+        // Catches only exact duplicates; the use cases also reject names that differ only in case.
         builder.HasIndex(t => t.Name).IsUnique();
     }
 }

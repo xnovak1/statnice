@@ -10,8 +10,15 @@ internal sealed class ExamTopicRepository(StatniceDbContext db) : IExamTopicRepo
     public async Task<IReadOnlyList<ExamTopic>> ListAsync(CancellationToken cancellationToken) =>
         await db.ExamTopics.AsNoTracking().OrderBy(t => t.Name).ToListAsync(cancellationToken);
 
-    public Task<bool> NameTakenAsync(string name, Guid? exceptId, CancellationToken cancellationToken) =>
-        db.ExamTopics.AnyAsync(t => t.Name.ToLower() == name.ToLower() && t.Id != exceptId, cancellationToken);
+    public Task<bool> NameTakenAsync(string name, Guid? exceptId, CancellationToken cancellationToken)
+    {
+        // ILIKE without wildcards compares ignoring case; escape the ones the name itself contains.
+        var pattern = name.Replace(@"\", @"\\", StringComparison.Ordinal)
+            .Replace("%", @"\%", StringComparison.Ordinal)
+            .Replace("_", @"\_", StringComparison.Ordinal);
+        return db.ExamTopics.AnyAsync(
+            t => EF.Functions.ILike(t.Name, pattern, @"\") && t.Id != exceptId, cancellationToken);
+    }
 
     public async Task AddAsync(ExamTopic topic, CancellationToken cancellationToken)
     {

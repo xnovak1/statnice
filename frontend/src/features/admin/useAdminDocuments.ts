@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api, type AdminDocument } from '../../api/client'
 import { documentsKey } from '../documents/useDocuments'
 
-const adminDocumentsKey = ['admin-documents'] as const
+export const adminDocumentsKey = ['admin-documents'] as const
 
 /** Every document with its processing details (`GET /api/admin/documents`). */
 export function useAdminDocuments() {

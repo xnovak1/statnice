@@ -1,5 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api, type Topic } from '../../api/client'
+import { adminDocumentsKey } from '../admin/useAdminDocuments'
+import { documentsKey } from '../documents/useDocuments'
 
 export const topicsKey = ['topics'] as const
 
@@ -55,8 +57,8 @@ function useInvalidateTopics() {
   return () =>
     Promise.all([
       queryClient.invalidateQueries({ queryKey: topicsKey }),
-      queryClient.invalidateQueries({ queryKey: ['documents'] }),
-      queryClient.invalidateQueries({ queryKey: ['admin-documents'] }),
+      queryClient.invalidateQueries({ queryKey: documentsKey }),
+      queryClient.invalidateQueries({ queryKey: adminDocumentsKey }),
     ])
 }
 

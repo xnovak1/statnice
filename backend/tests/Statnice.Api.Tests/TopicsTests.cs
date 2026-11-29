@@ -68,6 +68,18 @@ public sealed class TopicsTests(PostgresFixture postgres)
         Assert.Equal(["Algebra", "Grafy"], (await ListTopicsAsync(admin)).Select(t => t.Name));
     }
 
+    [Fact]
+    public async Task Wildcard_characters_in_a_name_match_only_themselves()
+    {
+        await using var factory = new ApiFactory(postgres);
+        using var admin = await LogInAsync(factory);
+        await CreatedTopicAsync(admin, "100% C_");
+
+        Assert.Equal(HttpStatusCode.Created, (await CreateTopicAsync(admin, "100x CX")).StatusCode);
+        Assert.Equal(HttpStatusCode.Created, (await CreateTopicAsync(admin, "100%")).StatusCode);
+        await AssertRejectedAsync(await CreateTopicAsync(admin, "100% c_"), HttpStatusCode.Conflict, "duplicateName");
+    }
+
     [Theory]
     [InlineData("", "emptyName")]
     [InlineData("   ", "emptyName")]
