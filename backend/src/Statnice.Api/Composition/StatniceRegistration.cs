@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
+using Statnice.Api.RateLimiting;
 using Statnice.Application.Admin;
 using Statnice.Application.Chat;
 using Statnice.Application.Documents;
@@ -34,6 +35,7 @@ internal static class StatniceRegistration
 
         builder.AddAdminAuthentication();
         builder.Services.AddClientAddressFromTrustedProxies();
+        builder.Services.AddQuestionRateLimiting(builder.Configuration);
 
         // Use cases are plain handler classes (ADR-0006); register each one here.
         builder.Services.AddScoped<GetSystemStatusHandler>();

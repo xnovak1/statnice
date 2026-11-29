@@ -72,6 +72,11 @@ public static class QuestionRejectionCodes
     public const string QuestionTooLong = "questionTooLong";
     public const string UnknownTopic = "unknownTopic";
     public const string InvalidHistory = "invalidHistory";
+
+    /// <summary>The client address asked too many questions in the current window (429, with <c>retryAt</c>).</summary>
+    public const string RateLimited = "rateLimited";
+
+    /// <summary>Today's AI cost has reached the daily cap (429); questions are answered again after midnight Europe/Prague.</summary>
     public const string DailyCapReached = "dailyCapReached";
 }
 

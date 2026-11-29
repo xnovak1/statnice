@@ -17,6 +17,7 @@ namespace Statnice.Api.Tests;
 /// Runs the real API in memory with the given database connection string and admin credentials.
 /// Only the AI provider is faked: <see cref="Embeddings"/> and <see cref="Chat"/> replace OpenRouter at the
 /// embedding and chat ports. <see cref="Logs"/> holds every message the app logs.
+/// <see cref="Clock"/> is the app's clock.
 /// Word conversion goes to <see cref="UnreachableGotenberg"/> unless a test sets <c>Gotenberg:BaseUrl</c>
 /// to a <see cref="GotenbergFixture"/>.
 /// </summary>
@@ -61,8 +62,8 @@ public sealed class ApiFactory(
     /// </summary>
     public bool UseRealAiClients { get; init; }
 
-    /// <summary>When set, the app's clock instead of the system's.</summary>
-    public TimeProvider? Clock { get; init; }
+    /// <summary>The app's clock (<see cref="TimeProvider"/>), which a test can move forward.</summary>
+    public FakeClock Clock { get; } = new();
 
     /// <summary>Runs against a fresh database of its own, so tests running in parallel share no state.</summary>
     public ApiFactory(PostgresFixture postgres)
@@ -114,11 +115,8 @@ public sealed class ApiFactory(
                 services.AddSingleton<IChatClient>(Chat);
             }
 
-            if (Clock is not null)
-            {
-                services.RemoveAll<TimeProvider>();
-                services.AddSingleton(Clock);
-            }
+            services.RemoveAll<TimeProvider>();
+            services.AddSingleton<TimeProvider>(Clock);
         });
         builder.ConfigureLogging(logging => logging
             .AddProvider(Logs)

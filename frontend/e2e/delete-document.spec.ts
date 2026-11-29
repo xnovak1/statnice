@@ -47,10 +47,11 @@ test('a deleted document is no longer cited, and an old citation to it says it w
   await expect(viewer.locator('canvas')).toHaveCount(0)
   await viewer.getByRole('button', { name: 'Zavřít' }).click()
 
-  // The same question no longer cites it.
+  // The same question no longer cites it. The chat reopens the conversation (F8), so the new answer is the second.
   await page.goto('/chat')
   await page.getByLabel('Vaše otázka').fill(question)
   await page.getByRole('button', { name: 'Zeptat se' }).click()
-  await expect(page.getByRole('article', { name: 'Odpověď' })).toBeVisible()
-  await expect(page.getByRole('button', { name: `Otevřít ${name}, s. 1` })).toHaveCount(0)
+  const answers = page.getByRole('article', { name: 'Odpověď' })
+  await expect(answers).toHaveCount(2)
+  await expect(answers.nth(1).getByRole('button', { name: `Otevřít ${name}, s. 1` })).toHaveCount(0)
 })

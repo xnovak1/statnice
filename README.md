@@ -12,7 +12,8 @@ your documents**, using Retrieval-Augmented Generation (RAG).
 > with citations; clicking a citation opens the document at the cited passage (a PDF's lines, an HTML
 > document's section), highlighted. Follow-up questions are answered in the context of
 > the conversation, and conversations are kept only in the browser (`localStorage`), listed in a
-> history sidebar and can be cleared. It deploys to Coolify with Docker Compose (see
+> history sidebar and can be cleared. Each visitor's IP address may ask 20 questions per hour
+> (configurable; the logged-in admin is not limited). It deploys to Coolify with Docker Compose (see
 > [Deploy to Coolify](#deploy-to-coolify)). The other features in [`features.md`](./features.md) come next.
 
 ## Features (planned)

@@ -11,14 +11,15 @@ the basis of uploaded school coursework**, using Retrieval-Augmented Generation 
 > Status: walking skeleton (issue #7), admin login (issue #9), PDF upload (issue #10), asking a
 > question (issue #11), Word upload (issue #12), exam topics (issue #13) and the chat's topic filter
 > (issue #16), the citation viewer (issue #15), deleting a document (issue #22), re-indexing outdated documents (issue #14),
-> follow-ups with browser chat history (issue #17) and HTML documents (issue #21): the admin manages exam topics, uploads PDFs, HTML
-> pages (sanitized) and Word files (converted to PDF by
+> follow-ups with browser chat history (issue #17), HTML documents (issue #21) and the per-IP question limit (issue #18): the admin
+> manages exam topics, uploads PDFs, HTML pages (sanitized) and Word files (converted to PDF by
 > Gotenberg) with their topics, deletes documents after confirming and re-indexes those processed with old settings, which are extracted,
 > chunked and embedded synchronously; visitors list them, filter the list by one topic, open them in the viewer (PDF, or HTML in a
 > sandboxed frame) and download them, and
 > chat on `/chat`, optionally limited to one exam topic, with follow-up questions answered over SSE with citations that open the cited
-> passage highlighted; conversations are kept only in the browser, listed in a history sidebar. A daily cap on AI cost (issue #19)
-> refuses questions once the day's spending reaches it, until midnight Europe/Prague. The production stack (issue #20) is
+> passage highlighted; conversations are kept only in the browser, listed in a history sidebar; each visitor's
+> address may ask 20 questions per hour (the admin is not limited), and a daily cap on AI cost (issue #19)
+> refuses every question once the day's spending reaches it, until midnight Europe/Prague. The production stack (issue #20) is
 > `deploy/docker-compose.yml` for Coolify.
 
 ### Core features
@@ -224,6 +225,15 @@ Notes for working in the skeleton:
   every question of the conversation. `ChatTests` checks no question or answer text reaches any table
   or log. API tests fake the chat model with `FakeChatClient`
   (`ApiFactory.Chat`, records prompts) and capture all logs in `ApiFactory.Logs`.
+- Question limit (F9): `POST /api/chat` has the rate-limiting policy `QuestionRateLimiting.Policy`
+  (`Statnice.Api/RateLimiting`, built-in `UseRateLimiter` after authentication): a fixed window per client
+  address (`QuestionRateLimit:PermitLimit`, `QuestionRateLimit:WindowMinutes`; 20 per 60 by default); the
+  logged-in admin gets no limiter. `ClockedFixedWindowRateLimiter` replaces the built-in fixed window only
+  because that one cannot read a `TimeProvider`. A rejection is 429 with code `rateLimited`, `retryAt` and
+  `Retry-After`; the frontend reads any problem's `retryAt` into `AnswerRequestError.retryAt` (kept on the
+  turn) and shows it with `askAgainAt`, so another limit can reuse it. API tests move `ApiFactory.Clock`
+  (`FakeClock`, runs with real time plus an offset) and send `X-Forwarded-For` through `CreateBrowserClient`.
+  Playwright runs ask from a random forwarded address (`playwright.config.ts`), so reruns stay under the limit.
 - Viewer (F3, F4): `GET /api/documents/{id}` (public, `GetDocumentHandler`) gives the details; `/file`
   serves the PDF with range requests. The frontend's `PdfViewer` (`features/viewer`, `react-pdf`,
   loaded lazily through `LazyPdfViewer` because pdf.js is large) lays every page out at its own
@@ -278,9 +288,9 @@ Notes for working in the skeleton:
   `AdditionalProperties["cost"]` (`ProviderCost`); the real adapters (`OpenRouterCostChatClient`,
   `OpenRouterEmbeddingGenerator`) read OpenRouter's `usage.cost` by serializing the SDK's usage object (ADR-0001). A call
   with no reported cost counts as 0 and logs a warning. API tests script costs with `FakeChatClient.Cost` and
-  `FakeEmbeddingGenerator.CostPerCall`, move time with `ApiFactory.Clock` (`ManualClock`), and test the real adapters
-  against `FakeOpenRouterServer` (`ApiFactory.UseRealAiClients`). The frontend maps error codes to Czech in
-  `ChatPage`'s `describeError`; add a new limit's code there and in `strings.chat.errors`.
+  `FakeEmbeddingGenerator.CostPerCall`, move time with `ApiFactory.Clock` (`FakeClock.Set`/`Advance`), and test the real adapters
+  against `FakeOpenRouterServer` (`ApiFactory.UseRealAiClients`). Requests pass the per-IP rate limit first, then the cap. The frontend shows
+  `dailyCapReached` beside `rateLimited` in `ChatPage`'s `describeError` (`strings.chat.errors`).
 - Running the stack without an OpenRouter key: point `OpenRouter:BaseUrl` at any
   OpenAI-compatible endpoint with `/embeddings` (1536-dimensional vectors) and streaming
   `/chat/completions`.

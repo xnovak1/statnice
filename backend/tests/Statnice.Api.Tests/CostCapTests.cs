@@ -109,13 +109,15 @@ public sealed class CostCapTests(PostgresFixture postgres)
     public async Task The_cap_resets_at_midnight_in_Prague()
     {
         // 23:30 in Prague (CET) on 20 November is 22:30 UTC; midnight there is 23:00 UTC.
-        var clock = new ManualClock(new DateTimeOffset(2026, 11, 20, 22, 30, 0, TimeSpan.Zero));
-        await using var factory = new ApiFactory(postgres) { Clock = clock, Settings = { ["CostCap:DailyLimit"] = "0.01" } };
+        await using var factory = new ApiFactory(postgres) { Settings = { ["CostCap:DailyLimit"] = "0.01" } };
+        var clock = factory.Clock;
+        clock.Set(new DateTimeOffset(2026, 11, 20, 22, 30, 0, TimeSpan.Zero));
         factory.Chat.Cost = 0.01m;
         using var visitor = factory.CreateBrowserClient();
         await AssertAnsweredAsync(await AskAsync(visitor, "What is a matrix?"));
 
-        clock.Set(new DateTimeOffset(2026, 11, 20, 22, 59, 59, TimeSpan.Zero));
+        // The clock runs on from where it is set, so a little before the second.
+        clock.Set(new DateTimeOffset(2026, 11, 20, 22, 59, 58, TimeSpan.Zero));
         await AssertCapReachedAsync(await AskAsync(visitor, "What is a determinant?"));
 
         clock.Set(new DateTimeOffset(2026, 11, 20, 23, 0, 0, TimeSpan.Zero));
@@ -125,11 +127,8 @@ public sealed class CostCapTests(PostgresFixture postgres)
     [Fact]
     public async Task Costs_and_counts_are_logged_but_never_the_question()
     {
-        await using var factory = new ApiFactory(postgres)
-        {
-            Clock = new ManualClock(Noon),
-            Settings = { ["CostCap:DailyLimit"] = "0.01" },
-        };
+        await using var factory = new ApiFactory(postgres) { Settings = { ["CostCap:DailyLimit"] = "0.01" } };
+        factory.Clock.Set(Noon);
         factory.Embeddings.CostPerCall = 0.004m;
         factory.Chat.Cost = 0.006m;
         using var visitor = factory.CreateBrowserClient();

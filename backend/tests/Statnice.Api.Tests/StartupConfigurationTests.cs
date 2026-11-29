@@ -76,4 +76,16 @@ public sealed class StartupConfigurationTests
 
         Assert.Contains(message, exception.Message, StringComparison.Ordinal);
     }
+
+    [Theory]
+    [InlineData("QuestionRateLimit:PermitLimit", "0", "'QuestionRateLimit:PermitLimit' must be a positive number of questions")]
+    [InlineData("QuestionRateLimit:WindowMinutes", "0", "'QuestionRateLimit:WindowMinutes' must be a positive number of minutes")]
+    public void Startup_fails_with_a_clear_error_when_a_rate_limit_setting_is_invalid(string key, string? value, string message)
+    {
+        using var factory = new ApiFactory("Host=localhost;Database=statnice") { Settings = { [key] = value } };
+
+        var exception = Assert.Throws<OptionsValidationException>(() => factory.CreateClient());
+
+        Assert.Contains(message, exception.Message, StringComparison.Ordinal);
+    }
 }
