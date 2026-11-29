@@ -3,18 +3,17 @@ using Statnice.Application.Documents.Processing;
 namespace Statnice.Application.Documents;
 
 /// <summary>
-/// Sanitizes an uploaded HTML file and extracts its text as headings and paragraphs. Each block of text
-/// gets an anchor on the element it comes from, which its words carry, so a citation can find it.
+/// HTML documents: an upload is sanitized into the file that is stored, with an anchor on each element that
+/// holds a block of text; the stored file's text is extracted as headings and paragraphs whose words carry
+/// those anchors, so a citation can find its elements. Upload and re-indexing extract the same anchors.
 /// </summary>
 public interface IHtmlTextExtractor
 {
-    /// <returns>
-    /// The sanitized file to store (UTF-8, no scripts, event handlers or other active content), and its text
-    /// blocks; none when it has no text.
-    /// </returns>
+    /// <returns>The file to store: UTF-8, no scripts, event handlers or other active content, and anchored.</returns>
     /// <exception cref="UnreadableDocumentException">The file is not text, so not HTML.</exception>
-    HtmlExtraction Extract(ReadOnlyMemory<byte> html);
-}
+    byte[] Sanitize(ReadOnlyMemory<byte> upload);
 
-/// <summary>The sanitized HTML file with anchors, and its text in reading order.</summary>
-public sealed record HtmlExtraction(byte[] Html, IReadOnlyList<TextBlock> Blocks);
+    /// <param name="stored">A file made by <see cref="Sanitize"/>.</param>
+    /// <returns>The text blocks in reading order; none when the file has no text.</returns>
+    IReadOnlyList<TextBlock> Extract(ReadOnlyMemory<byte> stored);
+}

@@ -20,7 +20,8 @@ public sealed record DocumentResponse(
 /// <summary>
 /// A document as the admin sees it: <see cref="Failure"/> says why processing failed, when the status is
 /// <c>failed</c>, and <see cref="ProcessedWith"/> the settings its chunks were made with once it is ready (ADR-0002).
-/// <see cref="SizeBytes"/> is the size of the stored file.
+/// <see cref="SizeBytes"/> is the size of the stored file. <see cref="Outdated"/> is true when those settings no
+/// longer match the current configuration, so the document should be re-indexed.
 /// </summary>
 public sealed record AdminDocumentResponse(
     Guid Id,
@@ -32,7 +33,8 @@ public sealed record AdminDocumentResponse(
     IReadOnlyList<TopicResponse> Topics,
     long SizeBytes,
     DocumentFailureResponse? Failure,
-    ProcessingSettingsResponse? ProcessedWith);
+    ProcessingSettingsResponse? ProcessedWith,
+    bool Outdated);
 
 /// <summary>
 /// A searchable passage of a document. <see cref="Page"/> is where it starts and <see cref="Regions"/> are
@@ -71,7 +73,11 @@ public enum DocumentFailureResponse
 {
     NoExtractableText,
     EmbeddingFailed,
+    FileUnavailable,
 }
+
+/// <summary>How many outdated documents were re-indexed, and how many failed and are now <c>failed</c>.</summary>
+public sealed record ReindexResponse(int Reindexed, int Failed);
 
 /// <summary>
 /// The upload form: one file in the field <c>file</c>, and the ids of the exam topics to assign it in
@@ -95,6 +101,13 @@ public static class UploadRejectionCodes
     public const string UnknownTopic = "unknownTopic";
 }
 
+/// <summary>The <c>code</c> of a problem response about an existing document.</summary>
+public static class DocumentErrorCodes
+{
+    /// <summary>There is no such document, for example because the admin deleted it.</summary>
+    public const string DocumentNotFound = "documentNotFound";
+}
+
 internal static class DocumentContractMapping
 {
     public static DocumentResponse ToResponse(this Document document) =>
@@ -107,7 +120,8 @@ internal static class DocumentContractMapping
             document.UploadedAt,
             TopicsOf(document));
 
-    public static AdminDocumentResponse ToAdminResponse(this Document document) =>
+    /// <summary>The admin's view of a document; <paramref name="current"/> tells whether it is outdated.</summary>
+    public static AdminDocumentResponse ToAdminResponse(this Document document, ProcessingSettings current) =>
         new(
             document.Id,
             document.Name,
@@ -120,7 +134,8 @@ internal static class DocumentContractMapping
             document.Failure is { } failure ? ToResponse(failure) : null,
             document.ProcessedWith is { } settings
                 ? new ProcessingSettingsResponse(settings.EmbeddingModel, settings.ChunkLength, settings.ChunkOverlap)
-                : null);
+                : null,
+            document.IsOutdated(current));
 
     private static TopicResponse[] TopicsOf(Document document) => [.. document.Topics.Select(t => t.ToResponse())];
 
@@ -157,6 +172,7 @@ internal static class DocumentContractMapping
     {
         DocumentFailure.NoExtractableText => DocumentFailureResponse.NoExtractableText,
         DocumentFailure.EmbeddingFailed => DocumentFailureResponse.EmbeddingFailed,
+        DocumentFailure.FileUnavailable => DocumentFailureResponse.FileUnavailable,
         _ => throw new ArgumentOutOfRangeException(nameof(failure), failure, null),
     };
 }

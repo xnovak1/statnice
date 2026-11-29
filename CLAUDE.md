@@ -10,11 +10,12 @@ the basis of uploaded school coursework**, using Retrieval-Augmented Generation 
 
 > Status: walking skeleton (issue #7), admin login (issue #9), PDF upload (issue #10), asking a
 > question (issue #11), Word upload (issue #12), exam topics (issue #13) and the chat's topic filter
-> (issue #16), the citation viewer (issue #15) and HTML documents (issue #21): the admin manages exam topics and uploads PDFs, HTML
-> pages (sanitized) and Word files (converted to PDF by
-> Gotenberg) with their topics, which are extracted, chunked and embedded synchronously; visitors list them, filter the list by one topic,
+> (issue #16), the citation viewer (issue #15), deleting a document (issue #22), re-indexing outdated documents (issue #14) and HTML
+> documents (issue #21): the admin manages exam topics, uploads PDFs, HTML pages (sanitized) and Word files (converted to PDF by
+> Gotenberg) with their topics, deletes documents after confirming and re-indexes those processed with old settings, which are extracted, chunked and embedded synchronously; visitors list them, filter the list by one topic,
 > open them in the viewer (PDF, or HTML in a sandboxed frame) and download them, and ask one question per conversation on `/chat`, optionally limited to one exam
-> topic, answered over SSE with citations that open the cited passage highlighted. Follow-up questions come next.
+> topic, answered over SSE with citations that open the cited passage highlighted. The production stack (issue #20) is
+> `deploy/docker-compose.yml` for Coolify. Follow-up questions come next.
 
 ### Core features
 The full list of use cases and features, with acceptance criteria, is in
@@ -115,8 +116,10 @@ backend/
     Statnice.Api.Tests/          # WebApplicationFactory + Testcontainers, end to end through the API
     Statnice.Architecture.Tests/ # enforces the dependency rule
   Statnice.slnx
-frontend/                    # Vite + React + TS, Dockerfile with nginx
+frontend/                    # Vite + React + TS, Dockerfile with nginx (nginx/default.conf.template)
+backend/Dockerfile           # Statnice.Api image
 deploy/docker-compose.yml    # for Coolify
+deploy/smoke-check.sh        # builds the stack with docker-compose.smoke.yml, checks SSE streams through nginx
 .github/workflows/ci.yml
 ```
 
@@ -132,6 +135,7 @@ Run from the repository root unless a directory is given.
 | New EF Core migration | `cd backend && dotnet tool restore && dotnet ef migrations add <Name> --project src/Statnice.Infrastructure --startup-project src/Statnice.Infrastructure --output-dir Persistence/Migrations` |
 | Frontend tests / types / lint / format | `cd frontend && npm test` / `npm run typecheck` / `npm run lint` / `npm run format:check` |
 | End-to-end tests | `cd frontend && npm run fake:openrouter`, start Aspire with `OpenRouter__BaseUrl=http://localhost:4010`, then `E2E_ADMIN_PASSWORD=<password> npm run test:e2e` (set `PLAYWRIGHT_CHROMIUM_PATH` to reuse an installed Chromium) |
+| Smoke check of the production Compose stack | `deploy/smoke-check.sh` (Docker + Node; frontend on port `SMOKE_PORT`, default 8088) |
 | Regenerate the API client | `cd frontend && npm run generate:api` (builds the API, which writes `backend/src/Statnice.Api/openapi/statnice-api.json`, then runs `openapi-typescript`); commit both files |
 
 Notes for working in the skeleton:
@@ -170,6 +174,23 @@ Notes for working in the skeleton:
   `Statnice.AppHost`) and build `.docx` files with `TestWordDocuments`; the `.doc` fixture in
   `TestData/` was made with that image's LibreOffice. Other tests point Gotenberg at an unreachable
   address (`ApiFactory.UnreachableGotenberg`).
+- Re-indexing (ADR-0002): extraction, chunking and embedding of a stored file live in `DocumentIndexer`
+  (`Extract` by stored format, `IndexAsync`, `CurrentSettings`), shared by upload and
+  `ReindexDocumentsHandler`, so a new format only needs a branch in `Extract`. `Document.IsOutdated(current)`
+  is true for a ready document whose `ProcessedWith` differs from the current embedding model, chunk length
+  or overlap; the admin list returns it as `outdated`. `POST /api/admin/documents/reindex` rebuilds each
+  outdated document from its stored file (`StartReindexing`, then `SaveReindexedAsync` replaces its chunks in
+  one transaction) and returns `{ reindexed, failed }`; a missing or unreadable file ends it `failed` with
+  `fileUnavailable`, without chunks. `OutdatedDocumentsWarning` (hosted service after the migrator) logs a
+  warning with the count at startup. A change of embedding dimension still needs a migration. API tests
+  in `ReindexTests` run the app twice over one database and storage folder; `ApiFactory.Embeddings` can be
+  replaced to change the model, and `ApiFactory.Logs` messages start with the log level.
+- Deleting (F2): `DELETE /api/admin/documents/{id}` (`DeleteDocumentHandler`) deletes the row, which
+  the database cascades to its chunks and topic links, then the stored file (`IFileStorage.DeleteAsync`).
+  A missing document is a 404 problem with `code` `documentNotFound`, also from `GET /api/documents/{id}`
+  and `/file`; the frontend shows `strings.viewer.deleted` on `DocumentPage` and in `CitationViewer`
+  (which checks the document's details before loading the PDF). The admin page confirms in a Radix
+  Dialog with `role="alertdialog"`. API tests check the stored files with `ApiFactory.StoredFiles()`.
 - Chat (F1, F4, F5): `POST /api/chat` validates the question (`AskQuestionHandler.Check`, 400 problem
   with a `code`), then streams SSE `delta`* → `citations` → `done`, or `error` (`providerError`) and
   nothing after. `AskQuestionHandler` embeds the question, takes `Retrieval:TopK` chunks from
@@ -198,13 +219,14 @@ Notes for working in the skeleton:
   `e2e/citations.spec.ts` checks the highlight covers the rendered text in Chromium (portrait and
   landscape pages, several zoom levels, kept in view while zooming), against the fake OpenRouter in
   `e2e/fake-openrouter.ts`. E2E specs share the admin log-in and PDF upload from `e2e/admin.ts`.
-- HTML documents (F2–F4): `.html`/`.htm` go through `IHtmlTextExtractor` (`AngleSharpHtmlTextExtractor`):
-  a file with NUL bytes is not text and is rejected as `invalidHtml` (400); otherwise it is decoded (BOM or
-  `<meta charset>`), sanitized with HtmlSanitizer (scripts, event handlers, `javascript:` URLs, iframes and
-  objects removed; an uploaded `data-anchor` is dropped) and walked: the text of each block element
-  (heading, paragraph, list item, cell, …) is a `TextBlock`, and the element gets `data-anchor="a<n>"`, which
-  its words carry (`PositionedWord.Anchor`). Only that sanitized UTF-8 file is stored (`Format` `Html`) and
-  served, with `Content-Security-Policy: sandbox`. A file without text ends `Failed` (`noExtractableText`).
+- HTML documents (F2–F4): `.html`/`.htm` go through `IHtmlTextExtractor` (`AngleSharpHtmlTextExtractor`).
+  `Sanitize` (upload only) rejects a file with NUL bytes as `invalidHtml` (400, not text); otherwise it
+  decodes it (BOM or `<meta charset>`), cleans it with HtmlSanitizer (scripts, event handlers, `javascript:`
+  URLs, iframes and objects removed; an uploaded `data-anchor` is dropped) and gives each block element
+  (heading, paragraph, list item, cell, …) that holds text `data-anchor="a<n>"`. Only that UTF-8 file is
+  stored (`Format` `Html`) and served, with `Content-Security-Policy: sandbox`. `Extract` (through
+  `DocumentIndexer.Extract`, so upload and re-index alike) walks the stored file: each block element's text is
+  a `TextBlock` whose words carry its anchor (`PositionedWord.Anchor`). A file without text ends `Failed` (`noExtractableText`).
   `ChunkLocation.Anchors` (jsonb, empty for PDFs and older chunks, so no migration) lists a chunk's anchors;
   the `citations` event has `documentFormat` and `anchors`, and HTML citations have no page and show the
   section (`heading`) on the chip. The frontend's `HtmlViewer` fetches the file and shows it in an
@@ -220,6 +242,16 @@ Notes for working in the skeleton:
   `PUT /api/admin/documents/{id}/topics`; an unknown topic is `unknownTopic` (400). `GET /api/documents?topicId=`
   filters the list; the frontend keeps the chosen topic in `/documents?topic=<id>`. Topics are ordered by
   the database, so handlers that change a document re-read it for the response. API tests use `TopicApi`.
+- Production (issue #20, ADR-0004/0005): `deploy/docker-compose.yml` runs `frontend` (the only published port;
+  `frontend/Dockerfile`, nginx from `frontend/nginx/default.conf.template`), `backend` (`backend/Dockerfile`),
+  `postgres` and `gotenberg`; the last two are on a network without internet access. nginx serves the SPA with a
+  history fallback, proxies `/api` (resolving `backend` per request through Docker's DNS) and has buffering off on
+  `/api/chat`; the backend also sends `X-Accel-Buffering: no`. Migrations run at start (`DatabaseMigrator`). Every
+  variable the Compose file reads is in `.env.example`; keep images in sync with `Statnice.AppHost` and the API tests.
+  `deploy/smoke-check.sh` builds the stack with the slow-streaming fake OpenRouter (`docker-compose.smoke.yml`,
+  `FAKE_OPENROUTER_CHUNK_DELAY_MS`) and runs `frontend/e2e/stream-smoke-check.ts` (`npm run smoke:stream`), which
+  fails when the answer's `delta` events arrive in one buffered piece. Images build inside Docker, so a build
+  behind a TLS-intercepting proxy needs its CA in the base images.
 - Running the stack without an OpenRouter key: point `OpenRouter:BaseUrl` at any
   OpenAI-compatible endpoint with `/embeddings` (1536-dimensional vectors) and streaming
   `/chat/completions`.

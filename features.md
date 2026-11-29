@@ -61,8 +61,17 @@ The admin can upload new documents and delete existing ones.
   *failed* (with the error message).
 - The admin can assign **zero or more** exam topics to a document (see F6).
 - Deleting a document removes the file and all its chunks/embeddings, so the chatbot no
-  longer uses or cites it.
+  longer uses or cites it. The admin confirms the delete in a dialog first.
+- Opening a deleted document, e.g. from an old citation, shows a clear message that it was
+  deleted instead of a broken viewer.
 - Unsupported or invalid files are rejected with a clear error message.
+- **Re-indexing** ([ADR-0002](./docs/adr/0002-fixed-vector-dimension-and-reindexing.md)): a
+  document is *outdated* when the embedding model, chunk length or chunk overlap it was
+  processed with no longer match the configuration. The admin documents page marks outdated
+  documents and re-indexes them all with one button, without re-uploading; a document that
+  fails ends *failed* with the reason and the others are still re-indexed. Startup logs a
+  warning with the number of outdated documents. A change of embedding dimension still needs
+  a migration.
 
 ## F3 – Everyone can open and download documents
 

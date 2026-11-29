@@ -61,6 +61,7 @@ public static class DependencyInjection
         services.AddSingleton<IHtmlTextExtractor, AngleSharpHtmlTextExtractor>();
         services.AddSingleton<ITokenCounter, TiktokenTokenCounter>();
         services.AddScoped<IPassageSearch, PassageSearch>();
+        services.AddHostedService<OutdatedDocumentsWarning>();
         services.AddGotenberg(configuration);
     }
 

@@ -146,3 +146,53 @@ export function useSetDocumentTopics() {
       ]),
   })
 }
+
+/**
+ * Deletes a document with its file and chunks (`DELETE /api/admin/documents/{id}`). One that is
+ * already gone counts as deleted: either way it is no longer in the list.
+ */
+export function useDeleteDocument() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: async (document: AdminDocument): Promise<AdminDocument> => {
+      const { response } = await api.DELETE('/api/admin/documents/{id}', {
+        params: { path: { id: document.id } },
+      })
+      if (!response.ok && response.status !== 404) {
+        throw new Error(`DELETE /api/admin/documents/${document.id} failed with ${response.status}`)
+      }
+      return document
+    },
+    onSuccess: () =>
+      Promise.all([
+        queryClient.invalidateQueries({ queryKey: adminDocumentsKey }),
+        queryClient.invalidateQueries({ queryKey: documentsKey }),
+      ]),
+  })
+}
+
+/** How many outdated documents were re-indexed and how many failed. */
+export type ReindexResult = { reindexed: number; failed: number }
+
+/**
+ * Re-indexes the outdated documents (`POST /api/admin/documents/reindex`): their chunks are rebuilt with the
+ * current settings. Resolves with how many were re-indexed and how many failed.
+ */
+export function useReindexDocuments() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: async (): Promise<ReindexResult> => {
+      const { data, response } = await api.POST('/api/admin/documents/reindex')
+      if (data === undefined) {
+        throw new Error(`POST /api/admin/documents/reindex failed with ${response.status}`)
+      }
+      // The OpenAPI document allows integers as strings too; the API sends numbers.
+      return { reindexed: Number(data.reindexed), failed: Number(data.failed) }
+    },
+    onSuccess: () =>
+      Promise.all([
+        queryClient.invalidateQueries({ queryKey: adminDocumentsKey }),
+        queryClient.invalidateQueries({ queryKey: documentsKey }),
+      ]),
+  })
+}

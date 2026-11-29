@@ -3,7 +3,12 @@ import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { stubAuth } from '../../test/authHandlers'
-import { failedDocument, readyDocument, stubAdminDocuments } from '../../test/documentHandlers'
+import {
+  failedDocument,
+  outdatedDocument,
+  readyDocument,
+  stubAdminDocuments,
+} from '../../test/documentHandlers'
 import { renderApp } from '../../test/renderApp'
 import { server } from '../../test/server'
 import { algebra, graphs, logic, stubTopics } from '../../test/topicHandlers'
@@ -243,5 +248,163 @@ describe('AdminDocumentsPage', () => {
 
     expect(rowOf('Lineární algebra.pdf').getByRole('listitem')).toHaveTextContent('Algebra')
     expect(topicChanges).toEqual([])
+  })
+
+  it('deletes a document after the admin confirms in a dialog', async () => {
+    stubAuth({ loggedInAs: 'admin' })
+    const { deleted } = stubAdminDocuments([readyDocument, failedDocument])
+    const user = userEvent.setup()
+    renderApp('/admin')
+
+    await user.click(
+      await screen.findByRole('button', { name: 'Smazat dokument Lineární algebra.pdf' }),
+    )
+    const dialog = screen.getByRole('alertdialog', { name: 'Smazat dokument?' })
+    expect(dialog).toHaveTextContent('Lineární algebra.pdf')
+    expect(dialog).toHaveTextContent(/Asistent ho už nebude používat ani citovat/)
+    expect(deleted).toEqual([])
+    await user.click(within(dialog).getByRole('button', { name: 'Ano, smazat' }))
+
+    await waitFor(() =>
+      expect(screen.queryByRole('cell', { name: 'Lineární algebra.pdf' })).not.toBeInTheDocument(),
+    )
+    expect(deleted).toEqual([readyDocument.id])
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
+    expect(screen.getByRole('status')).toHaveTextContent(
+      'Dokument Lineární algebra.pdf byl smazán.',
+    )
+    expect(screen.getByRole('cell', { name: 'Sken přednášky.pdf' })).toBeInTheDocument()
+  })
+
+  it('keeps the document when the admin cancels the delete', async () => {
+    stubAuth({ loggedInAs: 'admin' })
+    const { deleted } = stubAdminDocuments([readyDocument])
+    const user = userEvent.setup()
+    renderApp('/admin')
+
+    await user.click(
+      await screen.findByRole('button', { name: 'Smazat dokument Lineární algebra.pdf' }),
+    )
+    await user.click(
+      within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Zrušit' }),
+    )
+
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
+    expect(screen.getByRole('cell', { name: 'Lineární algebra.pdf' })).toBeInTheDocument()
+    expect(deleted).toEqual([])
+  })
+
+  it('says when the delete fails, keeping the dialog open', async () => {
+    stubAuth({ loggedInAs: 'admin' })
+    stubAdminDocuments([readyDocument])
+    server.use(
+      http.delete('/api/admin/documents/:id', () => new HttpResponse(null, { status: 500 })),
+    )
+    const user = userEvent.setup()
+    renderApp('/admin')
+
+    await user.click(
+      await screen.findByRole('button', { name: 'Smazat dokument Lineární algebra.pdf' }),
+    )
+    const dialog = screen.getByRole('alertdialog')
+    await user.click(within(dialog).getByRole('button', { name: 'Ano, smazat' }))
+
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(
+      'Dokument se nepodařilo smazat. Zkuste to prosím znovu.',
+    )
+  })
+
+  it('marks outdated documents and offers to re-index them', async () => {
+    stubAuth({ loggedInAs: 'admin' })
+    stubAdminDocuments([readyDocument, outdatedDocument, failedDocument])
+    renderApp('/admin')
+
+    await screen.findByRole('cell', { name: 'Statistika.pdf' })
+
+    expect(rowOf('Statistika.pdf').getByText('Zastaralé')).toBeInTheDocument()
+    expect(rowOf('Lineární algebra.pdf').queryByText('Zastaralé')).not.toBeInTheDocument()
+    expect(rowOf('Sken přednášky.pdf').queryByText('Zastaralé')).not.toBeInTheDocument()
+    const notice = screen.getByRole('region', { name: 'Zastaralé dokumenty' })
+    expect(notice).toHaveTextContent(
+      '1 dokument byl zpracován s jiným nastavením (model embeddingů, délka nebo překryv pasáží), než je nyní.',
+    )
+    expect(within(notice).getByRole('button', { name: 'Přeindexovat' })).toBeEnabled()
+  })
+
+  it('offers no re-index when no document is outdated', async () => {
+    stubAuth({ loggedInAs: 'admin' })
+    stubAdminDocuments([readyDocument, failedDocument])
+    renderApp('/admin')
+
+    await screen.findByRole('cell', { name: 'Lineární algebra.pdf' })
+
+    expect(screen.queryByRole('region', { name: 'Zastaralé dokumenty' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Přeindexovat' })).not.toBeInTheDocument()
+  })
+
+  it('re-indexes the outdated documents and shows the result', async () => {
+    stubAuth({ loggedInAs: 'admin' })
+    const { reindexRequests } = stubAdminDocuments([
+      readyDocument,
+      outdatedDocument,
+      { ...outdatedDocument, id: '0198c3a4-0000-7000-8000-000000000005', name: 'Logika.pdf' },
+    ])
+    const user = userEvent.setup()
+    renderApp('/admin')
+
+    const notice = await screen.findByRole('region', { name: 'Zastaralé dokumenty' })
+    expect(notice).toHaveTextContent(/^Zastaralé dokumenty2 dokumenty byly zpracovány/)
+    await user.click(within(notice).getByRole('button', { name: 'Přeindexovat' }))
+
+    expect(await screen.findByRole('status')).toHaveTextContent('Přeindexováno dokumentů: 2.')
+    expect(reindexRequests()).toBe(1)
+    await waitFor(() => expect(screen.queryByText('Zastaralé')).not.toBeInTheDocument())
+    expect(rowOf('Statistika.pdf').getByText(/512 tokenů/)).toBeInTheDocument()
+  })
+
+  it('says how many documents failed re-indexing', async () => {
+    stubAuth({ loggedInAs: 'admin' })
+    stubAdminDocuments([outdatedDocument])
+    server.use(
+      http.post('/api/admin/documents/reindex', () =>
+        HttpResponse.json({ reindexed: 2, failed: 1 }),
+      ),
+    )
+    const user = userEvent.setup()
+    renderApp('/admin')
+
+    await user.click(await screen.findByRole('button', { name: 'Přeindexovat' }))
+
+    expect(await screen.findByRole('status')).toHaveTextContent(
+      'Přeindexováno dokumentů: 2. U 1 se přeindexování nezdařilo, důvod je v podrobnostech.',
+    )
+  })
+
+  it('says when re-indexing fails', async () => {
+    stubAuth({ loggedInAs: 'admin' })
+    stubAdminDocuments([outdatedDocument])
+    server.use(
+      http.post('/api/admin/documents/reindex', () => new HttpResponse(null, { status: 500 })),
+    )
+    const user = userEvent.setup()
+    renderApp('/admin')
+
+    await user.click(await screen.findByRole('button', { name: 'Přeindexovat' }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Přeindexování se nezdařilo. Zkuste to prosím znovu.',
+    )
+  })
+
+  it('explains a document whose file could not be read when re-indexing', async () => {
+    stubAuth({ loggedInAs: 'admin' })
+    stubAdminDocuments([{ ...failedDocument, failure: 'fileUnavailable' }])
+    renderApp('/admin')
+
+    expect(
+      await screen.findByText(
+        'Uložený soubor se nepodařilo přečíst, a tak ho nešlo přeindexovat. Smažte dokument a nahrajte ho znovu.',
+      ),
+    ).toBeInTheDocument()
   })
 })

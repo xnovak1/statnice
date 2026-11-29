@@ -12,7 +12,13 @@ import {
   stubAnswerFailure,
   treesCitation,
 } from '../../test/chatHandlers'
-import { graphsHtml, stubHtmlFile } from '../../test/documentHandlers'
+import {
+  graphsHtml,
+  htmlDocument,
+  readyDocument,
+  stubDocument,
+  stubHtmlFile,
+} from '../../test/documentHandlers'
 import { stubPdf } from '../../test/reactPdfStub'
 import { renderApp } from '../../test/renderApp'
 import { algebra, graphs, stubTopics } from '../../test/topicHandlers'
@@ -121,6 +127,7 @@ describe('ChatPage', () => {
         { page: 3, x: 72, y: 114, width: 150, height: 12 },
       ],
     }
+    stubDocument([readyDocument])
     stubAnswer([delta('Matice je pole čísel [1].'), citations([twoLines]), done])
     renderApp('/chat')
     await ask('Co je matice?')
@@ -149,6 +156,7 @@ describe('ChatPage', () => {
   it('names the section of a cited HTML document and opens it in a sandboxed frame', async () => {
     stubAuth({ loggedInAs: null })
     stubPdf.reset()
+    stubDocument([htmlDocument])
     stubHtmlFile(graphsHtml)
     stubAnswer([delta('Strom nemá cykly [1].'), citations([treesCitation]), done])
     renderApp('/chat')
@@ -164,6 +172,28 @@ describe('ChatPage', () => {
     expect(frame.getAttribute('sandbox')?.split(' ')).toEqual(['allow-same-origin'])
     expect(stubPdf.opened).toEqual([])
     expect(within(viewer).getByRole('link', { name: 'Stáhnout Grafy.html' })).toBeInTheDocument()
+  })
+
+  it('says the cited document was deleted instead of opening a broken viewer', async () => {
+    stubAuth({ loggedInAs: null })
+    stubPdf.reset()
+    stubDocument([])
+    stubAnswer([delta('Matice je pole čísel [1].'), citations([matrixCitation]), done])
+    renderApp('/chat')
+    await ask('Co je matice?')
+
+    await userEvent.click(
+      await within(answer()).findByRole('button', { name: 'Otevřít Lineární algebra.pdf, s. 3' }),
+    )
+
+    const viewer = await screen.findByRole('dialog', { name: 'Lineární algebra.pdf, s. 3' })
+    expect(await within(viewer).findByRole('alert')).toHaveTextContent(
+      'Tento dokument byl smazán, a proto ho už nelze zobrazit.',
+    )
+    expect(stubPdf.opened).toEqual([])
+    expect(within(viewer).queryByRole('link', { name: /Stáhnout/ })).not.toBeInTheDocument()
+    await userEvent.click(within(viewer).getByRole('button', { name: 'Zavřít' }))
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   })
 
   it('makes a chip clickable only once its citation has arrived', async () => {

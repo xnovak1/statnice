@@ -40,10 +40,16 @@ public sealed class ApiFactory(
 
     private readonly string _storagePath = Path.Combine(Path.GetTempPath(), $"statnice-test-{Guid.NewGuid():N}");
 
+    /// <summary>The files in the app's file storage, as paths relative to the storage folder.</summary>
+    public IReadOnlyList<string> StoredFiles() =>
+        Directory.Exists(_storagePath)
+            ? Directory.EnumerateFiles(_storagePath, "*", SearchOption.AllDirectories).Select(f => Path.GetRelativePath(_storagePath, f)).ToList()
+            : [];
+
     /// <summary>Configuration on top of the valid defaults; a <c>null</c> value removes a setting.</summary>
     public Dictionary<string, string?> Settings { get; } = [];
 
-    public FakeEmbeddingGenerator Embeddings { get; } = new(EmbeddingModel);
+    public FakeEmbeddingGenerator Embeddings { get; init; } = new(EmbeddingModel);
 
     public FakeChatClient Chat { get; } = new(ChatModel);
 

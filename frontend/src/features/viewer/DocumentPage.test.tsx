@@ -86,10 +86,13 @@ describe('DocumentPage', () => {
     expect(pageSection(2).style.aspectRatio).toBe('842 / 595')
   })
 
-  it('says when the document does not exist', async () => {
-    renderApp('/documents/0198c3a4-0000-7000-8000-0000000000aa')
+  it('says the document was deleted when it no longer exists, without opening the viewer', async () => {
+    renderApp('/documents/0198c3a4-0000-7000-8000-0000000000aa?page=2')
 
-    expect(await screen.findByRole('alert')).toHaveTextContent('Tento dokument neexistuje.')
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Tento dokument byl smazán, a proto ho už nelze zobrazit.',
+    )
+    expect(stubPdf.opened).toEqual([])
   })
 
   it('says when the file cannot be shown', async () => {

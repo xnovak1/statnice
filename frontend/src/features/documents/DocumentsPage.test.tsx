@@ -34,6 +34,16 @@ describe('DocumentsPage', () => {
     expect(within(rows[2]).getByText('Chyba zpracování')).toBeInTheDocument()
   })
 
+  it('offers visitors no way to delete a document', async () => {
+    stubAuth({ loggedInAs: null })
+    stubDocuments([readyDocument])
+
+    renderApp('/documents')
+
+    await screen.findByText('Lineární algebra.pdf')
+    expect(screen.queryByRole('button', { name: /Smazat/ })).not.toBeInTheDocument()
+  })
+
   it('says a Word document was converted to PDF, which is what visitors download', async () => {
     stubAuth({ loggedInAs: null })
     stubDocuments([wordDocument])

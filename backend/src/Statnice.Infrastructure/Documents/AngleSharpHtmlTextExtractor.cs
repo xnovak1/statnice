@@ -8,10 +8,11 @@ using Statnice.Application.Documents.Processing;
 namespace Statnice.Infrastructure.Documents;
 
 /// <summary>
-/// Cleans an uploaded HTML file with HtmlSanitizer (no scripts, event handlers, <c>javascript:</c> links or
-/// other active content), then walks it with AngleSharp: the text of each block element (a heading, a
-/// paragraph, a list item, …) becomes a text block, and the element gets a <c>data-anchor</c> attribute that
-/// the block's words carry. The stored file is the sanitized document with those anchors, in UTF-8.
+/// HTML with HtmlSanitizer and AngleSharp. <see cref="Sanitize"/> cleans an upload (no scripts, event
+/// handlers, <c>javascript:</c> links or other active content) and gives each block element (a heading, a
+/// paragraph, a list item, …) that holds text a <c>data-anchor</c> attribute; the stored file is that
+/// document in UTF-8. <see cref="Extract"/> walks the stored file the same way: the text of each block
+/// element becomes a text block whose words carry the element's anchor.
 /// </summary>
 internal sealed class AngleSharpHtmlTextExtractor : IHtmlTextExtractor
 {
@@ -32,37 +33,46 @@ internal sealed class AngleSharpHtmlTextExtractor : IHtmlTextExtractor
     /// <summary>Elements whose content is not text a reader sees.</summary>
     private static readonly HashSet<string> Skipped = ["SCRIPT", "STYLE", "TEMPLATE", "NOSCRIPT", "SVG", "MATH"];
 
-    public HtmlExtraction Extract(ReadOnlyMemory<byte> html)
+    public byte[] Sanitize(ReadOnlyMemory<byte> upload)
     {
         // Text has no NUL bytes; an HTML parser accepts anything, so this is what tells a binary file apart.
-        if (html.Span.IndexOf((byte)0) >= 0)
+        if (upload.Span.IndexOf((byte)0) >= 0)
         {
             throw new UnreadableDocumentException("The file is not text, so not HTML.");
         }
 
         var parser = new HtmlParser();
         string decoded;
-        using (var stream = new MemoryStream(html.ToArray(), writable: false))
+        using (var stream = new MemoryStream(upload.ToArray(), writable: false))
         {
             // Decodes by the BOM or <meta charset>, as a browser would.
             using var original = parser.ParseDocument(stream);
             decoded = original.DocumentElement.OuterHtml;
         }
 
-        var sanitizer = new HtmlSanitizer();
-        sanitizer.AllowedAttributes.Remove(AnchorAttribute);
-        using var document = parser.ParseDocument(sanitizer.SanitizeDocument(decoded));
+        // Data attributes are not allowed, so an uploaded data-anchor cannot pass for one set here.
+        using var document = parser.ParseDocument(new HtmlSanitizer().SanitizeDocument(decoded));
+        Walk(document, anchorElements: true);
+        SetUtf8Charset(document);
+        return Encoding.UTF8.GetBytes("<!DOCTYPE html>\n" + document.DocumentElement.OuterHtml);
+    }
 
-        var blocks = new BlockCollector();
+    public IReadOnlyList<TextBlock> Extract(ReadOnlyMemory<byte> stored)
+    {
+        using var document = new HtmlParser().ParseDocument(Encoding.UTF8.GetString(stored.Span));
+        return Walk(document, anchorElements: false);
+    }
+
+    private static List<TextBlock> Walk(IDocument document, bool anchorElements)
+    {
+        var blocks = new BlockCollector(anchorElements);
         if (document.Body is { } body)
         {
             blocks.Walk(body);
             blocks.Flush(body);
         }
 
-        SetUtf8Charset(document);
-        var stored = "<!DOCTYPE html>\n" + document.DocumentElement.OuterHtml;
-        return new HtmlExtraction(Encoding.UTF8.GetBytes(stored), blocks.Blocks);
+        return blocks.Blocks;
     }
 
     /// <summary>The stored file is UTF-8 whatever the upload was in, so it says so.</summary>
@@ -85,8 +95,11 @@ internal sealed class AngleSharpHtmlTextExtractor : IHtmlTextExtractor
         head.Prepend(charset);
     }
 
-    /// <summary>Collects the text blocks in document order and anchors the elements they come from.</summary>
-    private sealed class BlockCollector
+    /// <summary>
+    /// Collects the text blocks in document order, with the anchor of the element each comes from: one it
+    /// sets when <c>anchorElements</c> (sanitizing), else the one the stored file has.
+    /// </summary>
+    private sealed class BlockCollector(bool anchorElements)
     {
         private readonly StringBuilder _text = new();
         private int _nextAnchor = 1;
@@ -131,7 +144,7 @@ internal sealed class AngleSharpHtmlTextExtractor : IHtmlTextExtractor
             }
 
             var anchor = element.GetAttribute(AnchorAttribute);
-            if (anchor is null)
+            if (anchor is null && anchorElements)
             {
                 anchor = $"a{_nextAnchor++}";
                 element.SetAttribute(AnchorAttribute, anchor);

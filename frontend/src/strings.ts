@@ -56,7 +56,8 @@ export const strings = {
   /** The in-app PDF viewer: a document from the list, or a cited passage (F3, F4). */
   viewer: {
     loading: 'Načítám dokument…',
-    notFound: 'Tento dokument neexistuje.',
+    /** The document is gone (the admin deleted it), e.g. an old citation or link from the history. */
+    deleted: 'Tento dokument byl smazán, a proto ho už nelze zobrazit.',
     loadFailed: 'Dokument se nepodařilo načíst. Zkuste to prosím znovu.',
     fileFailed: 'Dokument se nepodařilo zobrazit. Můžete si ho stáhnout.',
     page: (pageNumber: number) => `Strana ${pageNumber}`,
@@ -180,6 +181,19 @@ export const strings = {
         notFound: 'Dokument už neexistuje. Obnovte prosím stránku.',
       },
     },
+    deleteDocument: {
+      button: 'Smazat',
+      label: (name: string) => `Smazat dokument ${name}`,
+      title: 'Smazat dokument?',
+      description: (name: string) =>
+        `Dokument ${name} bude smazán i se všemi pasážemi. Asistent ho už nebude používat ani citovat. Tuto akci nelze vrátit.`,
+      confirm: 'Ano, smazat',
+      deleting: 'Mažu…',
+      cancel: 'Zrušit',
+      deleted: (name: string) => `Dokument ${name} byl smazán.`,
+      failed: 'Dokument se nepodařilo smazat. Zkuste to prosím znovu.',
+    },
+    actions: 'Akce',
     uploadedAt: 'Nahráno',
     details: 'Podrobnosti',
     processedWith: (model: string, length: number | string, overlap: number | string) =>
@@ -190,6 +204,27 @@ export const strings = {
       noExtractableTextHtml: 'Stránka HTML neobsahuje žádný text. Nahrajte stránku s textem.',
       embeddingFailed:
         'Nepodařilo se připravit dokument pro vyhledávání (chyba poskytovatele AI). Nahrajte ho prosím znovu později.',
+      fileUnavailable:
+        'Uložený soubor se nepodařilo přečíst, a tak ho nešlo přeindexovat. Smažte dokument a nahrajte ho znovu.',
+    },
+    outdated: 'Zastaralé',
+    outdatedTitle: 'Zpracováno s jiným nastavením, než je nyní. Dokument je potřeba přeindexovat.',
+    reindex: {
+      heading: 'Zastaralé dokumenty',
+      description: (count: number) =>
+        `${
+          count === 1
+            ? '1 dokument byl zpracován'
+            : count >= 2 && count <= 4
+              ? `${count} dokumenty byly zpracovány`
+              : `${count} dokumentů bylo zpracováno`
+        } s jiným nastavením (model embeddingů, délka nebo překryv pasáží), než je nyní. Přeindexováním se jejich pasáže vytvoří znovu podle současného nastavení, bez nového nahrávání.`,
+      button: 'Přeindexovat',
+      running: 'Přeindexovávám…',
+      done: (reindexed: number, failed: number) =>
+        `Přeindexováno dokumentů: ${reindexed}.` +
+        (failed > 0 ? ` U ${failed} se přeindexování nezdařilo, důvod je v podrobnostech.` : ''),
+      failed: 'Přeindexování se nezdařilo. Zkuste to prosím znovu.',
     },
   },
 } as const

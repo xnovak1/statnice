@@ -14,6 +14,8 @@ public static class DocumentApi
 
     public static Uri ChunksUri(Guid documentId) => new($"/api/admin/documents/{documentId}/chunks", UriKind.Relative);
 
+    public static Uri AdminDocumentUri(Guid documentId) => new($"/api/admin/documents/{documentId}", UriKind.Relative);
+
     public static Uri DocumentUri(Guid documentId) => new($"/api/documents/{documentId}", UriKind.Relative);
 
     public static Uri FileUri(Guid documentId) => new($"/api/documents/{documentId}/file", UriKind.Relative);
@@ -64,7 +66,8 @@ public static class DocumentApi
         string Status,
         long SizeBytes,
         string? Failure,
-        ProcessingSettingsBody? ProcessedWith);
+        ProcessingSettingsBody? ProcessedWith,
+        bool Outdated = false);
 
     public sealed record ProblemBody(string? Code, long? MaxFileSizeBytes, int? MaxNameLength = null);
 
