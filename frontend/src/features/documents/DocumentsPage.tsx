@@ -100,13 +100,13 @@ function TopicFilter({
 
   return (
     <label className="flex flex-col gap-1 text-sm font-medium text-slate-700">
-      {strings.documents.topicFilter}
+      {strings.topicSelect.label}
       <select
         value={topicId ?? ''}
         onChange={(event) => onChange(event.target.value === '' ? null : event.target.value)}
         className="min-w-56 rounded-md border border-slate-300 bg-white px-3 py-2 font-normal text-slate-900"
       >
-        <option value="">{strings.documents.allTopics}</option>
+        <option value="">{strings.topicSelect.all}</option>
         {topics.data?.map((topic) => (
           <option key={topic.id} value={topic.id}>
             {topic.name}

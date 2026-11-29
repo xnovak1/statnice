@@ -14,12 +14,15 @@ export type AnswerState = {
 
 const idle: AnswerState = { question: null, status: 'idle', text: '', citations: [], error: null }
 
-/** One question and its streamed answer; asking again starts over (one question per conversation for now). */
+/**
+ * One question and its streamed answer, from the documents of a topic (`null`: all of them); asking again
+ * starts over (one question per conversation for now).
+ */
 export function useAnswer() {
   const [state, setState] = useState<AnswerState>(idle)
   const current = useRef<AbortController | null>(null)
 
-  const ask = useCallback(async (question: string) => {
+  const ask = useCallback(async (question: string, topicId: string | null) => {
     current.current?.abort()
     const controller = new AbortController()
     current.current = controller
@@ -30,7 +33,7 @@ export function useAnswer() {
 
     try {
       await streamAnswer(
-        question,
+        { question, topicId },
         (event) => {
           switch (event.type) {
             case 'delta':

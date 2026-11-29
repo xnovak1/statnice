@@ -60,6 +60,74 @@ public sealed class ChatTests(PostgresFixture postgres)
     }
 
     [Fact]
+    public async Task With_a_topic_only_passages_from_that_topics_documents_are_retrieved_and_cited()
+    {
+        await using var factory = new ApiFactory(postgres) { Settings = { ["Retrieval:TopK"] = "1" } };
+        using var admin = await DocumentApi.LogInAsync(factory);
+        var algebra = await TopicApi.CreatedTopicAsync(admin, "Lineární algebra");
+        var matrices = await UploadedAsync(admin, "Matice.pdf", "A matrix is a rectangular array of numbers.", algebra.Id);
+        // Closer to the question, but it has no topic, so the filter leaves it out.
+        await UploadedAsync(admin, "Poznámky.pdf", "A matrix is a rectangular array of numbers and symbols.");
+        factory.Chat.Answer = ["An array [1]."];
+        using var visitor = factory.CreateBrowserClient();
+
+        var events = await ServerSentEvents.ReadAllAsync(
+            await AskAsync(visitor, "matrix is a rectangular array of numbers and symbols", algebra.Id), Ct);
+
+        var citation = Assert.Single(events.Single(e => e.Type == "citations").Data.GetProperty("citations").EnumerateArray());
+        Assert.Equal(matrices, citation.GetProperty("documentId").GetGuid());
+        var prompt = PromptText(factory.Chat.Prompt);
+        Assert.Contains("Matice.pdf", prompt, StringComparison.Ordinal);
+        Assert.DoesNotContain("Poznámky.pdf", prompt, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task With_a_topic_that_has_no_documents_no_passages_are_retrieved()
+    {
+        await using var factory = new ApiFactory(postgres);
+        using var admin = await DocumentApi.LogInAsync(factory);
+        var empty = await TopicApi.CreatedTopicAsync(admin, "Grafy");
+        await UploadedAsync(admin, "Matice.pdf", "A matrix is a rectangular array of numbers.");
+        using var visitor = factory.CreateBrowserClient();
+
+        var events = await ServerSentEvents.ReadAllAsync(await AskAsync(visitor, "What is a matrix?", empty.Id), Ct);
+
+        Assert.Equal(["delta", "citations", "done"], events.Select(e => e.Type));
+        Assert.Contains("<sources>\n</sources>", SystemAndUser(factory.Chat.Prompt).User.ReplaceLineEndings("\n"), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Without_a_topic_every_document_is_searched_including_those_with_no_topic()
+    {
+        await using var factory = new ApiFactory(postgres) { Settings = { ["Retrieval:TopK"] = "2" } };
+        using var admin = await DocumentApi.LogInAsync(factory);
+        var algebra = await TopicApi.CreatedTopicAsync(admin, "Lineární algebra");
+        var withTopic = await UploadedAsync(admin, "Matice.pdf", "A matrix is a rectangular array of numbers.", algebra.Id);
+        var withoutTopic = await UploadedAsync(admin, "Poznámky.pdf", "A matrix is a rectangular array of symbols.");
+        factory.Chat.Answer = ["Arrays [1] [2]."];
+        using var visitor = factory.CreateBrowserClient();
+
+        var events = await ServerSentEvents.ReadAllAsync(await AskAsync(visitor, "matrix is a rectangular array"), Ct);
+
+        var cited = events.Single(e => e.Type == "citations").Data.GetProperty("citations").EnumerateArray()
+            .Select(c => c.GetProperty("documentId").GetGuid());
+        Assert.Equal(new[] { withTopic, withoutTopic }.Order(), cited.Order());
+    }
+
+    [Fact]
+    public async Task An_unknown_topic_is_rejected_without_calling_the_provider()
+    {
+        await using var factory = new ApiFactory(postgres);
+        using var visitor = factory.CreateBrowserClient();
+
+        var response = await AskAsync(visitor, "What is a matrix?", Guid.NewGuid());
+
+        await AssertRejectedAsync(response, "unknownTopic");
+        Assert.Empty(factory.Embeddings.Inputs);
+        Assert.Empty(factory.Chat.Prompts);
+    }
+
+    [Fact]
     public async Task Document_text_is_fenced_as_data_so_instructions_inside_it_cannot_break_out()
     {
         await using var factory = new ApiFactory(postgres);
@@ -238,14 +306,23 @@ public sealed class ChatTests(PostgresFixture postgres)
     private static string PromptText(IReadOnlyList<ChatMessage> prompt) =>
         string.Join("\n", prompt.Select(m => m.Text));
 
-    private static async Task<HttpResponseMessage> AskAsync(HttpClient client, string? question)
+    private static async Task<HttpResponseMessage> AskAsync(HttpClient client, string? question, Guid? topicId = null)
     {
         using var request = new HttpRequestMessage(HttpMethod.Post, ChatUri)
         {
-            Content = JsonContent.Create(new { question }),
+            Content = JsonContent.Create(new { question, topicId }),
         };
         request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("text/event-stream"));
         return await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, Ct);
+    }
+
+    /// <summary>Uploads a one-paragraph PDF with the given topics as the logged-in admin and returns its id.</summary>
+    private static async Task<Guid> UploadedAsync(HttpClient admin, string fileName, string text, params Guid[] topicIds)
+    {
+        var upload = await DocumentApi.UploadAsync(
+            admin, fileName, TestPdfs.WithText([(12, text)]), topicIds.Select(id => id.ToString()));
+        Assert.Equal(HttpStatusCode.Created, upload.StatusCode);
+        return (await upload.Content.ReadFromJsonAsync<DocumentApi.DocumentBody>(Ct))!.Id;
     }
 
     /// <summary>Uploads a PDF as the admin and returns its id.</summary>

@@ -17,8 +17,6 @@ export const strings = {
     emptyForTopic: 'K tomuto tématu zatím nejsou žádné dokumenty.',
     topics: 'Témata',
     noTopics: 'Bez tématu',
-    topicFilter: 'Téma',
-    allTopics: 'Všechna témata',
     name: 'Název',
     format: 'Formát',
     statusColumn: 'Stav',
@@ -46,8 +44,14 @@ export const strings = {
       emptyQuestion: 'Napište prosím otázku.',
       questionTooLong: (maxLength: number) =>
         `Otázka je příliš dlouhá. Zkraťte ji prosím na nejvýše ${maxLength} znaků.`,
+      unknownTopic: 'Zvolené téma už neexistuje. Vyberte prosím jiné.',
       failed: 'Odpověď se nepodařilo načíst. Zkuste to prosím znovu.',
     },
+  },
+  /** Choosing one exam topic, or all of them: the chat and the document list. */
+  topicSelect: {
+    label: 'Téma',
+    all: 'Všechna témata',
   },
   topics: {
     heading: 'Témata státnic',

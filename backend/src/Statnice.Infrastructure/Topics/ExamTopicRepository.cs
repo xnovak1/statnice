@@ -10,6 +10,9 @@ internal sealed class ExamTopicRepository(StatniceDbContext db) : IExamTopicRepo
     public async Task<IReadOnlyList<ExamTopic>> ListAsync(CancellationToken cancellationToken) =>
         await db.ExamTopics.AsNoTracking().OrderBy(t => t.Name).ToListAsync(cancellationToken);
 
+    public Task<bool> ExistsAsync(Guid id, CancellationToken cancellationToken) =>
+        db.ExamTopics.AnyAsync(t => t.Id == id, cancellationToken);
+
     public Task<bool> NameTakenAsync(string name, Guid? exceptId, CancellationToken cancellationToken)
     {
         // ILIKE without wildcards compares ignoring case; escape the ones the name itself contains.

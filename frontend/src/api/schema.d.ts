@@ -49,7 +49,7 @@ export interface paths {
         put?: never;
         /**
          * Answers a question from the documents as Server-Sent Events.
-         * @description Streams `delta` events with the answer's Markdown, then `citations` for the [n] markers left in it, then `done`. On failure it sends `error` instead, e.g. code `providerError`, and nothing follows. The response schema lists the data of each event type by its name.
+         * @description Streams `delta` events with the answer's Markdown, then `citations` for the [n] markers left in it, then `done`. On failure it sends `error` instead, e.g. code `providerError`, and nothing follows. With `topicId`, only the documents of that exam topic are searched; an unknown topic is rejected with code `unknownTopic`. The response schema lists the data of each event type by its name.
          */
         post: operations["AskQuestion"];
         delete?: never;
@@ -278,9 +278,14 @@ export interface components {
             done: components["schemas"]["AnswerDoneEvent"];
             error: components["schemas"]["AnswerErrorEvent"];
         };
-        /** @description A question to answer from the documents, in Czech or English. */
+        /**
+         * @description A question to answer from the documents, in Czech or English: only from those of the exam topic
+         *     `topicId`, or from every document when it is left out.
+         */
         AskQuestionRequest: {
             question: null | string;
+            /** Format: uuid */
+            topicId?: null | string;
         };
         /**
          * @description A searchable passage of a document. int? ChunkResponse.Page is where it starts and IReadOnlyList&lt;RegionResponse&gt; ChunkResponse.Regions are

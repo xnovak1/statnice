@@ -1,12 +1,17 @@
 import { type FormEvent, useState } from 'react'
 import { strings } from '../../strings'
+import { TopicSelect } from '../topics/TopicSelect'
 import { Answer } from './Answer'
 import { maxQuestionLength } from './answerStream'
 import { useAnswer } from './useAnswer'
 
-/** The chat (F1, F4, F5): ask a question and read the streamed answer with its citations. */
+/**
+ * The chat (F1, F4, F5): ask a question, optionally limited to one exam topic, and read the streamed
+ * answer with its citations.
+ */
 export function ChatPage() {
   const [draft, setDraft] = useState('')
+  const [topicId, setTopicId] = useState<string | null>(null)
   const answer = useAnswer()
   const busy = answer.status === 'waiting' || answer.status === 'streaming'
   const canAsk = draft.trim().length > 0 && !busy
@@ -14,7 +19,7 @@ export function ChatPage() {
   function submit(event: FormEvent) {
     event.preventDefault()
     if (!canAsk) return
-    void answer.ask(draft.trim())
+    void answer.ask(draft.trim(), topicId)
     setDraft('')
   }
 
@@ -77,13 +82,16 @@ export function ChatPage() {
           }}
           className="rounded-lg border border-slate-300 bg-white px-3 py-2 shadow-sm focus:border-indigo-500 focus:ring-2 focus:ring-indigo-200 focus:outline-none"
         />
-        <button
-          type="submit"
-          disabled={!canAsk}
-          className="self-end rounded-lg bg-indigo-600 px-4 py-2 font-medium text-white shadow-sm hover:bg-indigo-700 disabled:cursor-not-allowed disabled:bg-slate-300"
-        >
-          {strings.chat.ask}
-        </button>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <TopicSelect topicId={topicId} onChange={setTopicId} />
+          <button
+            type="submit"
+            disabled={!canAsk}
+            className="rounded-lg bg-indigo-600 px-4 py-2 font-medium text-white shadow-sm hover:bg-indigo-700 disabled:cursor-not-allowed disabled:bg-slate-300"
+          >
+            {strings.chat.ask}
+          </button>
+        </div>
       </form>
     </main>
   )
@@ -97,6 +105,8 @@ function describeError(code: string | null): string {
       return strings.chat.errors.emptyQuestion
     case 'questionTooLong':
       return strings.chat.errors.questionTooLong(maxQuestionLength)
+    case 'unknownTopic':
+      return strings.chat.errors.unknownTopic
     default:
       return strings.chat.errors.failed
   }

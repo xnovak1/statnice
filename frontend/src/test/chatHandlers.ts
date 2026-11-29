@@ -27,14 +27,18 @@ export const providerError: StreamedEvent = { type: 'error', data: { code: 'prov
  */
 export function stubAnswer(events: StreamedEvent[], { holdBefore }: { holdBefore?: number } = {}) {
   const questions: string[] = []
+  /** The `topicId` of each request, `null` when it was left out. */
+  const topicIds: (string | null)[] = []
   let release = () => {}
   const held = new Promise<void>((resolve) => (release = resolve))
 
   server.use(
     http.post('/api/chat', async ({ request }) => {
-      questions.push(((await request.json()) as { question: string }).question)
+      const body = (await request.json()) as { question: string; topicId?: string | null }
+      questions.push(body.question)
+      topicIds.push(body.topicId ?? null)
       const encoder = new TextEncoder()
-      const body = new ReadableStream<Uint8Array>({
+      const stream = new ReadableStream<Uint8Array>({
         async start(controller) {
           for (const [index, event] of events.entries()) {
             if (index === holdBefore) await held
@@ -45,10 +49,10 @@ export function stubAnswer(events: StreamedEvent[], { holdBefore }: { holdBefore
           controller.close()
         },
       })
-      return new HttpResponse(body, { headers: { 'Content-Type': 'text/event-stream' } })
+      return new HttpResponse(stream, { headers: { 'Content-Type': 'text/event-stream' } })
     }),
   )
-  return { questions, release: () => release() }
+  return { questions, topicIds, release: () => release() }
 }
 
 /** Stubs `POST /api/chat` with a failed response that never starts a stream. */

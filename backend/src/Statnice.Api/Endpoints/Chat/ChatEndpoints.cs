@@ -19,15 +19,16 @@ internal static class ChatEndpoints
             .WithDescription(
                 "Streams `delta` events with the answer's Markdown, then `citations` for the [n] markers left in " +
                 "it, then `done`. On failure it sends `error` instead, e.g. code `providerError`, and nothing " +
-                "follows. The response schema lists the data of each event type by its name.");
+                "follows. With `topicId`, only the documents of that exam topic are searched; an unknown topic is " +
+                "rejected with code `unknownTopic`. The response schema lists the data of each event type by its name.");
 
         return routes;
     }
 
-    private static Results<ServerSentEventsResult<object>, ProblemHttpResult> Ask(
+    private static async Task<Results<ServerSentEventsResult<object>, ProblemHttpResult>> Ask(
         AskQuestionRequest request, AskQuestionHandler handler, HttpContext context)
     {
-        switch (AskQuestionHandler.Check(request.Question))
+        switch (await handler.CheckAsync(request.Question, request.TopicId, context.RequestAborted))
         {
             case QuestionRejection.Empty:
                 return Rejected(QuestionRejectionCodes.EmptyQuestion, "Type a question.");
@@ -35,12 +36,14 @@ internal static class ChatEndpoints
                 return Rejected(
                     QuestionRejectionCodes.QuestionTooLong,
                     $"The question is longer than {AskQuestionHandler.MaxQuestionLength} characters.");
+            case QuestionRejection.UnknownTopic:
+                return Rejected(QuestionRejectionCodes.UnknownTopic, "There is no such topic.");
         }
 
         // Tells nginx not to buffer the stream (ADR-0005), so each piece reaches the browser at once.
         context.Response.Headers["X-Accel-Buffering"] = "no";
         return TypedResults.ServerSentEvents(
-            StreamAsync(handler.HandleAsync(request.Question!, context.RequestAborted), context.RequestAborted));
+            StreamAsync(handler.HandleAsync(request.Question!, request.TopicId, context.RequestAborted), context.RequestAborted));
     }
 
     private static async IAsyncEnumerable<SseItem<object>> StreamAsync(

@@ -2,18 +2,20 @@ using System.Runtime.CompilerServices;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
+using Statnice.Application.Topics;
 
 namespace Statnice.Application.Chat;
 
 /// <summary>
-/// Use case: anyone asks a question (F1, F4, F5). The question is embedded, the closest passages are
-/// retrieved and numbered in the prompt, and the model's answer streams back through the
+/// Use case: anyone asks a question (F1, F4, F5), optionally limited to one exam topic. The question is
+/// embedded, the closest passages (of that topic's documents, or of all) are retrieved and numbered in the prompt, and the model's answer streams back through the
 /// <see cref="CitationFilter"/>, followed by the citations. Neither the question nor the answer is stored
 /// or logged.
 /// </summary>
 public sealed partial class AskQuestionHandler(
     IEmbeddingGenerator<string, Embedding<float>> embeddingGenerator,
     IPassageSearch passageSearch,
+    IExamTopicRepository topics,
     IChatClient chatClient,
     IOptions<RetrievalOptions> retrievalOptions,
     ILogger<AskQuestionHandler> logger)
@@ -27,9 +29,18 @@ public sealed partial class AskQuestionHandler(
         : question.Length > MaxQuestionLength ? QuestionRejection.TooLong
         : null;
 
-    /// <summary>Answers a question that passed <see cref="Check"/>.</summary>
+    /// <summary>Why a question is not answered at all, also checking that the topic to limit it to exists.</summary>
+    public async Task<QuestionRejection?> CheckAsync(string? question, Guid? topicId, CancellationToken cancellationToken) =>
+        Check(question) ?? (topicId is { } id && !await topics.ExistsAsync(id, cancellationToken)
+            ? QuestionRejection.UnknownTopic
+            : null);
+
+    /// <summary>
+    /// Answers a question that passed <see cref="CheckAsync"/>, from the documents of <paramref name="topicId"/>,
+    /// or of every topic and none when it is <c>null</c>.
+    /// </summary>
     public async IAsyncEnumerable<AnswerEvent> HandleAsync(
-        string question, [EnumeratorCancellation] CancellationToken cancellationToken)
+        string question, Guid? topicId, [EnumeratorCancellation] CancellationToken cancellationToken)
     {
         if (Check(question) is { } rejection)
         {
@@ -37,7 +48,7 @@ public sealed partial class AskQuestionHandler(
         }
 
         // A try block with a catch clause cannot yield, so each provider call is wrapped on its own.
-        var retrieved = await TryAsync(() => RetrieveAsync(question, cancellationToken), cancellationToken);
+        var retrieved = await TryAsync(() => RetrieveAsync(question, topicId, cancellationToken), cancellationToken);
         if (!retrieved.Succeeded)
         {
             yield return new AnswerEvent.Failed(AnswerFailure.ProviderError);
@@ -86,10 +97,11 @@ public sealed partial class AskQuestionHandler(
         yield return new AnswerEvent.Done();
     }
 
-    private async Task<IReadOnlyList<RetrievedPassage>> RetrieveAsync(string question, CancellationToken cancellationToken)
+    private async Task<IReadOnlyList<RetrievedPassage>> RetrieveAsync(
+        string question, Guid? topicId, CancellationToken cancellationToken)
     {
         var embedding = await embeddingGenerator.GenerateAsync(question, cancellationToken: cancellationToken);
-        return await passageSearch.FindSimilarAsync(embedding.Vector, retrievalOptions.Value.TopK, cancellationToken);
+        return await passageSearch.FindSimilarAsync(embedding.Vector, retrievalOptions.Value.TopK, topicId, cancellationToken);
     }
 
     /// <summary>
@@ -126,4 +138,7 @@ public enum QuestionRejection
 
     /// <summary>Longer than <see cref="AskQuestionHandler.MaxQuestionLength"/> characters.</summary>
     TooLong,
+
+    /// <summary>The topic to limit the question to does not exist.</summary>
+    UnknownTopic,
 }

@@ -7,6 +7,9 @@ public interface IExamTopicRepository
     /// <summary>All topics, ordered by name.</summary>
     Task<IReadOnlyList<ExamTopic>> ListAsync(CancellationToken cancellationToken);
 
+    /// <summary>Whether there is a topic with the id, e.g. the one to limit a question to.</summary>
+    Task<bool> ExistsAsync(Guid id, CancellationToken cancellationToken);
+
     /// <summary>Whether another topic than <paramref name="exceptId"/> has the name, ignoring case.</summary>
     Task<bool> NameTakenAsync(string name, Guid? exceptId, CancellationToken cancellationToken);
 
