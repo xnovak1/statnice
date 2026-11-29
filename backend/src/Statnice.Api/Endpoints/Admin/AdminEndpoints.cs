@@ -1,4 +1,5 @@
 using Statnice.Api.Endpoints.Documents;
+using Statnice.Api.Endpoints.Topics;
 
 namespace Statnice.Api.Endpoints.Admin;
 
@@ -13,6 +14,7 @@ internal static class AdminEndpoints
             .ProducesProblem(StatusCodes.Status401Unauthorized);
 
         admin.MapAdminDocuments();
+        admin.MapAdminTopics();
 
         return routes;
     }

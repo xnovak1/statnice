@@ -36,12 +36,19 @@ public static class DocumentApi
         return client;
     }
 
-    public static async Task<HttpResponseMessage> UploadAsync(HttpClient client, string fileName, byte[] content)
+    /// <summary>Uploads a file, assigning it the given topics.</summary>
+    public static async Task<HttpResponseMessage> UploadAsync(
+        HttpClient client, string fileName, byte[] content, params IEnumerable<string> topicIds)
     {
         using var form = new MultipartFormDataContent();
         var file = new ByteArrayContent(content);
         file.Headers.ContentType = new MediaTypeHeaderValue("application/pdf");
         form.Add(file, "file", fileName);
+        foreach (var topicId in topicIds)
+        {
+            form.Add(new StringContent(topicId), "topicIds");
+        }
+
         return await client.PostAsync(AdminDocumentsUri, form, Ct);
     }
 
@@ -57,7 +64,7 @@ public static class DocumentApi
         string? Failure,
         ProcessingSettingsBody? ProcessedWith);
 
-    public sealed record ProblemBody(string? Code, long? MaxFileSizeBytes);
+    public sealed record ProblemBody(string? Code, long? MaxFileSizeBytes, int? MaxNameLength = null);
 
     public sealed record ChunkBody(
         int Index, string Text, int? Page, string? Heading, List<RegionBody> Regions, int EmbeddingDimensions);

@@ -5,4 +5,5 @@ export const paths = {
   documents: '/documents',
   logIn: '/login',
   admin: '/admin',
+  adminTopics: '/admin/topics',
 } as const

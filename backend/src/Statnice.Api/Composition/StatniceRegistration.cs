@@ -10,6 +10,7 @@ using Statnice.Application.Chat;
 using Statnice.Application.Documents;
 using Statnice.Application.Documents.Processing;
 using Statnice.Application.SystemStatus;
+using Statnice.Application.Topics;
 using Statnice.Infrastructure;
 
 namespace Statnice.Api.Composition;
@@ -41,6 +42,7 @@ internal static class StatniceRegistration
         builder.Services.AddSingleton<LogInThrottle>();
         builder.Services.AddScoped<LogOutHandler>();
         builder.AddDocumentUseCases();
+        builder.AddTopicUseCases();
         builder.AddChatUseCases();
 
         // The build-time OpenAPI generator starts the app without a database; adapters are not needed for it.
@@ -66,8 +68,17 @@ internal static class StatniceRegistration
         builder.Services.AddSingleton<Chunker>();
         builder.Services.AddScoped<UploadDocumentHandler>();
         builder.Services.AddScoped<ListDocumentsHandler>();
+        builder.Services.AddScoped<SetDocumentTopicsHandler>();
         builder.Services.AddScoped<ListChunksHandler>();
         builder.Services.AddScoped<GetDocumentFileHandler>();
+    }
+
+    private static void AddTopicUseCases(this WebApplicationBuilder builder)
+    {
+        builder.Services.AddScoped<ListTopicsHandler>();
+        builder.Services.AddScoped<CreateTopicHandler>();
+        builder.Services.AddScoped<RenameTopicHandler>();
+        builder.Services.AddScoped<DeleteTopicHandler>();
     }
 
     private static void AddChatUseCases(this WebApplicationBuilder builder)

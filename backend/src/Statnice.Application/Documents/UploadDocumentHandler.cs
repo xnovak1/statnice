@@ -2,6 +2,7 @@ using Microsoft.Extensions.AI;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Statnice.Application.Documents.Processing;
+using Statnice.Application.Topics;
 using Statnice.Domain.Documents;
 
 namespace Statnice.Application.Documents;
@@ -9,10 +10,11 @@ namespace Statnice.Application.Documents;
 /// <summary>
 /// Use case: the admin uploads a document. Processing is synchronous in v1: a Word file is converted
 /// to PDF, the PDF is stored, its text extracted, chunked and embedded, and the document ends ready or
-/// failed before this returns.
+/// failed before this returns. The admin assigns it zero or more exam topics (F6).
 /// </summary>
 public sealed partial class UploadDocumentHandler(
     IDocumentRepository documents,
+    IExamTopicRepository topics,
     IFileStorage files,
     IPdfTextExtractor pdfTextExtractor,
     IPdfConverter pdfConverter,
@@ -26,7 +28,8 @@ public sealed partial class UploadDocumentHandler(
     /// <summary>Chunks embedded per request to the AI provider.</summary>
     private const int EmbeddingBatchSize = 64;
 
-    public async Task<UploadResult> HandleAsync(UploadedFile file, CancellationToken cancellationToken)
+    public async Task<UploadResult> HandleAsync(
+        UploadedFile file, IReadOnlyCollection<Guid> topicIds, CancellationToken cancellationToken)
     {
         var maxBytes = uploadOptions.Value.MaxFileSizeBytes;
         if (file.Length > maxBytes)
@@ -38,6 +41,12 @@ public sealed partial class UploadDocumentHandler(
         if (originalFormat is null)
         {
             return new UploadResult.Rejected(UploadRejection.UnsupportedFileType);
+        }
+
+        var assignedTopics = await TopicAssignment.FindAllAsync(topics, topicIds, cancellationToken);
+        if (assignedTopics is null)
+        {
+            return new UploadResult.Rejected(UploadRejection.UnknownTopic);
         }
 
         var content = await ReadAsync(file.Content, maxBytes, cancellationToken);
@@ -68,6 +77,7 @@ public sealed partial class UploadDocumentHandler(
         }
 
         var document = Document.Upload(Path.GetFileName(file.FileName), originalFormat.Value, content.Length, clock.GetUtcNow());
+        document.AssignTopics(assignedTopics);
         using (var stream = new MemoryStream(content, writable: false))
         {
             await files.SaveAsync(DocumentFiles.StorageKey(document), stream, cancellationToken);
@@ -78,7 +88,7 @@ public sealed partial class UploadDocumentHandler(
         var chunks = await ProcessAsync(document, blocks, cancellationToken);
         await documents.SaveProcessedAsync(document, chunks, cancellationToken);
         LogProcessed(document.Id, document.Status, chunks.Count);
-        return new UploadResult.Uploaded(document);
+        return new UploadResult.Uploaded((await documents.FindAsync(document.Id, cancellationToken))!);
     }
 
     /// <summary>Chunks and embeds the text, and marks the document ready, or failed with the reason.</summary>
@@ -163,7 +173,7 @@ public abstract record UploadResult
     {
     }
 
-    /// <summary>The document was created; it is ready or failed with the reason.</summary>
+    /// <summary>The document was created, as stored; it is ready or failed with the reason.</summary>
     public sealed record Uploaded(Document Document) : UploadResult;
 
     /// <summary>The file was not accepted and nothing was stored.</summary>
@@ -183,6 +193,9 @@ public enum UploadRejection
 
     /// <summary>The Word file could not be converted to PDF for another reason, e.g. the converter is down.</summary>
     ConversionFailed,
+
+    /// <summary>One of the topics to assign does not exist.</summary>
+    UnknownTopic,
 
     /// <summary>Larger than <see cref="UploadOptions.MaxFileSizeMegabytes"/>.</summary>
     FileTooLarge,

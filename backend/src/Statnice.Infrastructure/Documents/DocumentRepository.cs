@@ -19,12 +19,24 @@ internal sealed class DocumentRepository(StatniceDbContext db) : IDocumentReposi
         await db.SaveChangesAsync(cancellationToken);
     }
 
-    public async Task<IReadOnlyList<Document>> ListAsync(CancellationToken cancellationToken) =>
-        await db.Documents.AsNoTracking().OrderByDescending(d => d.UploadedAt).ToListAsync(cancellationToken);
+    public async Task<IReadOnlyList<Document>> ListAsync(Guid? topicId, CancellationToken cancellationToken) =>
+        await WithTopics(db.Documents.AsNoTracking())
+            .Where(d => topicId == null || d.Topics.Any(t => t.Id == topicId))
+            .OrderByDescending(d => d.UploadedAt)
+            .ToListAsync(cancellationToken);
 
     public Task<Document?> FindAsync(Guid id, CancellationToken cancellationToken) =>
-        db.Documents.AsNoTracking().SingleOrDefaultAsync(d => d.Id == id, cancellationToken);
+        WithTopics(db.Documents.AsNoTracking()).SingleOrDefaultAsync(d => d.Id == id, cancellationToken);
+
+    public Task<Document?> FindForUpdateAsync(Guid id, CancellationToken cancellationToken) =>
+        db.Documents.Include(d => d.Topics).SingleOrDefaultAsync(d => d.Id == id, cancellationToken);
+
+    public Task SaveAsync(CancellationToken cancellationToken) => db.SaveChangesAsync(cancellationToken);
 
     public async Task<IReadOnlyList<Chunk>> ListChunksAsync(Guid documentId, CancellationToken cancellationToken) =>
         await db.Chunks.AsNoTracking().Where(c => c.DocumentId == documentId).OrderBy(c => c.Index).ToListAsync(cancellationToken);
+
+    /// <summary>Loads the documents' topics ordered by name, like the topic list.</summary>
+    private static IQueryable<Document> WithTopics(IQueryable<Document> documents) =>
+        documents.Include(d => d.Topics.OrderBy(t => t.Name)).AsSplitQuery();
 }

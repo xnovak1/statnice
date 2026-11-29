@@ -1,3 +1,4 @@
+using Statnice.Api.Endpoints.Topics;
 using Statnice.Domain.Documents;
 
 namespace Statnice.Api.Endpoints.Documents;
@@ -5,6 +6,7 @@ namespace Statnice.Api.Endpoints.Documents;
 /// <summary>
 /// A document as visitors see it in the list (F3). <see cref="OriginalFormat"/> is the format it was uploaded
 /// in and <see cref="Format"/> the format of the stored file that is downloaded: Word files are converted to PDF.
+/// <see cref="Topics"/> are the exam topics it belongs to, ordered by name.
 /// </summary>
 public sealed record DocumentResponse(
     Guid Id,
@@ -12,7 +14,8 @@ public sealed record DocumentResponse(
     DocumentFormatResponse OriginalFormat,
     DocumentFormatResponse Format,
     DocumentStatusResponse Status,
-    DateTimeOffset UploadedAt);
+    DateTimeOffset UploadedAt,
+    IReadOnlyList<TopicResponse> Topics);
 
 /// <summary>
 /// A document as the admin sees it: <see cref="Failure"/> says why processing failed, when the status is
@@ -26,6 +29,7 @@ public sealed record AdminDocumentResponse(
     DocumentFormatResponse Format,
     DocumentStatusResponse Status,
     DateTimeOffset UploadedAt,
+    IReadOnlyList<TopicResponse> Topics,
     long SizeBytes,
     DocumentFailureResponse? Failure,
     ProcessingSettingsResponse? ProcessedWith);
@@ -61,8 +65,14 @@ public enum DocumentFailureResponse
     EmbeddingFailed,
 }
 
-/// <summary>The upload form: one file in the field <c>file</c>.</summary>
-public sealed record UploadDocumentForm(IFormFile File);
+/// <summary>
+/// The upload form: one file in the field <c>file</c>, and the ids of the exam topics to assign it in
+/// <c>topicIds</c>, one field per topic (none for a document without topics).
+/// </summary>
+public sealed record UploadDocumentForm(IFormFile File, IReadOnlyList<Guid>? TopicIds);
+
+/// <summary>The exam topics a document belongs to from now on; an empty list removes them all.</summary>
+public sealed record SetDocumentTopicsRequest(IReadOnlyList<Guid>? TopicIds);
 
 /// <summary>The machine-readable <c>code</c> of a rejected upload's problem response.</summary>
 public static class UploadRejectionCodes
@@ -73,6 +83,7 @@ public static class UploadRejectionCodes
     public const string InvalidWord = "invalidWord";
     public const string ConversionFailed = "conversionFailed";
     public const string FileTooLarge = "fileTooLarge";
+    public const string UnknownTopic = "unknownTopic";
 }
 
 internal static class DocumentContractMapping
@@ -84,7 +95,8 @@ internal static class DocumentContractMapping
             ToResponse(document.OriginalFormat),
             ToResponse(document.Format),
             ToResponse(document.Status),
-            document.UploadedAt);
+            document.UploadedAt,
+            TopicsOf(document));
 
     public static AdminDocumentResponse ToAdminResponse(this Document document) =>
         new(
@@ -94,11 +106,14 @@ internal static class DocumentContractMapping
             ToResponse(document.Format),
             ToResponse(document.Status),
             document.UploadedAt,
+            TopicsOf(document),
             document.SizeBytes,
             document.Failure is { } failure ? ToResponse(failure) : null,
             document.ProcessedWith is { } settings
                 ? new ProcessingSettingsResponse(settings.EmbeddingModel, settings.ChunkLength, settings.ChunkOverlap)
                 : null);
+
+    private static TopicResponse[] TopicsOf(Document document) => [.. document.Topics.Select(t => t.ToResponse())];
 
     public static ChunkResponse ToResponse(this Chunk chunk) =>
         new(
