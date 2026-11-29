@@ -67,8 +67,7 @@ public sealed partial class UploadDocumentHandler(
             return new UploadResult.Rejected(UploadRejection.ConversionFailed);
         }
 
-        var document = Document.Upload(
-            Path.GetFileName(file.FileName), originalFormat.Value, DocumentFormat.Pdf, content.Length, clock.GetUtcNow());
+        var document = Document.Upload(Path.GetFileName(file.FileName), originalFormat.Value, content.Length, clock.GetUtcNow());
         using (var stream = new MemoryStream(content, writable: false))
         {
             await files.SaveAsync(DocumentFiles.StorageKey(document), stream, cancellationToken);

@@ -46,27 +46,21 @@ public sealed class Document
     /// <summary>The settings the chunks were made with (ADR-0002), once the document is ready.</summary>
     public ProcessingSettings? ProcessedWith { get; private set; }
 
-    /// <summary>
-    /// A newly uploaded document, stored in <paramref name="format"/>: as uploaded, or converted to PDF
-    /// when <paramref name="originalFormat"/> is Word.
-    /// </summary>
-    public static Document Upload(
-        string name, DocumentFormat originalFormat, DocumentFormat format, long sizeBytes, DateTimeOffset uploadedAt)
+    /// <summary>A newly uploaded document; a Word file is stored converted to PDF.</summary>
+    public static Document Upload(string name, DocumentFormat originalFormat, long sizeBytes, DateTimeOffset uploadedAt)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
         ArgumentOutOfRangeException.ThrowIfNegative(sizeBytes);
-        if (format == DocumentFormat.Word)
-        {
-            throw new ArgumentException("Word files are stored converted to PDF.", nameof(format));
-        }
-
-        if (originalFormat != format && originalFormat != DocumentFormat.Word)
-        {
-            throw new ArgumentException($"A {originalFormat} file is stored as it was uploaded, not as {format}.", nameof(format));
-        }
-
-        return new Document(Guid.CreateVersion7(uploadedAt), name.Trim(), originalFormat, format, sizeBytes, uploadedAt);
+        return new Document(
+            Guid.CreateVersion7(uploadedAt), name.Trim(), originalFormat, StoredFormatOf(originalFormat), sizeBytes, uploadedAt);
     }
+
+    /// <summary>The format a file of the given format is stored in.</summary>
+    public static DocumentFormat StoredFormatOf(DocumentFormat originalFormat) => originalFormat switch
+    {
+        DocumentFormat.Word => DocumentFormat.Pdf,
+        _ => originalFormat,
+    };
 
     public void MarkReady(ProcessingSettings settings)
     {

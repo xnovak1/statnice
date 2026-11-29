@@ -154,7 +154,7 @@ Notes for working in the skeleton:
   stores the file (`IFileStorage`, key from `DocumentFiles`), then chunks (`Chunker`, lengths via
   `ITokenCounter`) and embeds through `IEmbeddingGenerator`; the document ends `Ready` with its
   `ProcessingSettings` or `Failed` with a `DocumentFailure`. Word files (`.doc`, `.docx`) are first
-  converted through `IPdfConverter` (`GotenbergPdfConverter`, `Gotenberg:BaseUrl`); only the PDF is
+  converted through `IPdfConverter` (`GotenbergPdfConverter`, `Gotenberg:BaseUrl`, `Gotenberg:TimeoutSeconds`); only the PDF is
   stored, `Document.OriginalFormat` is `Word` and `Format` (stored) is `Pdf`, and the download is named
   `<name>.pdf`. A file Gotenberg cannot read is rejected as `invalidWord`, an unreachable or failing
   Gotenberg as `conversionFailed` (503). Rejected uploads return a problem

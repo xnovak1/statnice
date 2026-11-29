@@ -25,9 +25,9 @@ internal sealed class GotenbergPdfConverter(HttpClient http) : IPdfConverter
         {
             response = await http.PostAsync(ConvertUri, form, cancellationToken);
         }
-        catch (Exception exception) when (exception is HttpRequestException
-            || (exception is OperationCanceledException && !cancellationToken.IsCancellationRequested))
+        catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
         {
+            // Unreachable, timed out (the resilience handler's timeouts) or the circuit is open.
             throw new PdfConversionException("Gotenberg could not be reached or did not answer in time.", exception);
         }
 

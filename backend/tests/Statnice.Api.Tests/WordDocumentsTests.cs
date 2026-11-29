@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Net.Sockets;
 using static Statnice.Api.Tests.DocumentApi;
 
 namespace Statnice.Api.Tests;
@@ -87,5 +88,26 @@ public sealed class WordDocumentsTests(PostgresFixture postgres, GotenbergFixtur
 
         await AssertRejectedAsync(upload, HttpStatusCode.ServiceUnavailable, "conversionFailed");
         Assert.Empty((await admin.GetFromJsonAsync<List<AdminDocumentBody>>(AdminDocumentsUri, Ct))!);
+    }
+
+    [Fact]
+    public async Task A_word_file_is_rejected_when_gotenberg_does_not_answer_in_time()
+    {
+        // Accepts the connection and never answers, like a hung Gotenberg.
+        using var hungGotenberg = new TcpListener(IPAddress.Loopback, 0);
+        hungGotenberg.Start();
+        await using var factory = new ApiFactory(postgres)
+        {
+            Settings =
+            {
+                ["Gotenberg:BaseUrl"] = $"http://127.0.0.1:{((IPEndPoint)hungGotenberg.LocalEndpoint).Port}",
+                ["Gotenberg:TimeoutSeconds"] = "1",
+            },
+        };
+        using var admin = await LogInAsync(factory);
+
+        var upload = await UploadAsync(admin, "Grafy.docx", TestWordDocuments.Docx(GraphsPages));
+
+        await AssertRejectedAsync(upload, HttpStatusCode.ServiceUnavailable, "conversionFailed");
     }
 }

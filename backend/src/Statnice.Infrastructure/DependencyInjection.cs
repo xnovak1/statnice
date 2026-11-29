@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Http.Resilience;
 using Microsoft.Extensions.Options;
 using OpenAI;
 using Statnice.Application.Admin;
@@ -75,12 +76,21 @@ public static class DependencyInjection
             // Converting a long document takes longer than the default 10 s per attempt; a failed
             // conversion is retried once.
             .RemoveAllResilienceHandlers()
-            .AddStandardResilienceHandler(options =>
+            .AddStandardResilienceHandler()
+            .Configure(options =>
             {
-                options.AttemptTimeout.Timeout = TimeSpan.FromMinutes(2);
-                options.TotalRequestTimeout.Timeout = TimeSpan.FromMinutes(5);
-                options.CircuitBreaker.SamplingDuration = TimeSpan.FromMinutes(5);
+                // Read without validation: GotenbergOptionsValidator reports an invalid timeout on start.
+                var gotenberg = configuration.GetSection(GotenbergOptions.SectionName).Get<GotenbergOptions>() ?? new();
+                if (gotenberg.TimeoutSeconds <= 0)
+                {
+                    return;
+                }
+
+                var attempt = TimeSpan.FromSeconds(gotenberg.TimeoutSeconds);
+                options.AttemptTimeout.Timeout = attempt;
                 options.Retry.MaxRetryAttempts = 1;
+                options.TotalRequestTimeout.Timeout = (attempt * 2) + options.Retry.Delay;
+                options.CircuitBreaker.SamplingDuration = attempt * 2;
             });
 #pragma warning restore EXTEXP0001
     }
