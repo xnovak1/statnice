@@ -20,7 +20,9 @@ internal static class ChatEndpoints
                 "Streams `delta` events with the answer's Markdown, then `citations` for the [n] markers left in " +
                 "it, then `done`. On failure it sends `error` instead, e.g. code `providerError`, and nothing " +
                 "follows. With `topicId`, only the documents of that exam topic are searched; an unknown topic is " +
-                "rejected with code `unknownTopic`. The response schema lists the data of each event type by its name.");
+                "rejected with code `unknownTopic`. `history` carries the earlier turns of the conversation (at most " +
+                $"{AskQuestionHandler.MaxHistoryTurns}), so a follow-up is answered and searched in their context; an invalid " +
+                "history is rejected with code `invalidHistory`. The response schema lists the data of each event type by its name.");
 
         return routes;
     }
@@ -28,7 +30,8 @@ internal static class ChatEndpoints
     private static async Task<Results<ServerSentEventsResult<object>, ProblemHttpResult>> Ask(
         AskQuestionRequest request, AskQuestionHandler handler, HttpContext context)
     {
-        switch (await handler.CheckAsync(request.Question, request.TopicId, context.RequestAborted))
+        var history = request.History.ToTurns();
+        switch (await handler.CheckAsync(request.Question, history, request.TopicId, context.RequestAborted))
         {
             case QuestionRejection.Empty:
                 return Rejected(QuestionRejectionCodes.EmptyQuestion, "Type a question.");
@@ -38,12 +41,18 @@ internal static class ChatEndpoints
                     $"The question is longer than {AskQuestionHandler.MaxQuestionLength} characters.");
             case QuestionRejection.UnknownTopic:
                 return Rejected(QuestionRejectionCodes.UnknownTopic, "There is no such topic.");
+            case QuestionRejection.InvalidHistory:
+                return Rejected(
+                    QuestionRejectionCodes.InvalidHistory,
+                    $"The conversation has more than {AskQuestionHandler.MaxHistoryTurns} earlier turns, or one that is empty or too long.");
         }
 
         // Tells nginx not to buffer the stream (ADR-0005), so each piece reaches the browser at once.
         context.Response.Headers["X-Accel-Buffering"] = "no";
         return TypedResults.ServerSentEvents(
-            StreamAsync(handler.HandleAsync(request.Question!, request.TopicId, context.RequestAborted), context.RequestAborted));
+            StreamAsync(
+                handler.HandleAsync(request.Question!, [.. history.OfType<ConversationTurn>()], request.TopicId, context.RequestAborted),
+                context.RequestAborted));
     }
 
     private static async IAsyncEnumerable<SseItem<object>> StreamAsync(

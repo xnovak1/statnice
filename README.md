@@ -8,8 +8,9 @@ your documents**, using Retrieval-Augmented Generation (RAG).
 > files with their topics, which are processed for search; everyone can list (and filter by topic),
 > open in the in-app PDF viewer and download them, and ask a question on the chat page (`/chat`),
 > optionally limited to one exam topic, to get a streamed answer with citations; clicking a citation
-> opens the PDF at the cited passage, highlighted. Follow-up questions and the other features in
-> [`features.md`](./features.md) come next.
+> opens the PDF at the cited passage, highlighted. Follow-up questions are answered in the context of
+> the conversation, and conversations are kept only in the browser (`localStorage`), listed in a
+> history sidebar and can be cleared. The other features in [`features.md`](./features.md) come next.
 
 ## Features (planned)
 See [`features.md`](./features.md) for the detailed list of use cases and features.

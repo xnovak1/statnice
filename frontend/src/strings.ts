@@ -36,6 +36,11 @@ export const strings = {
     you: 'Vy',
     answer: 'Odpověď',
     typing: 'Asistent píše odpověď…',
+    history: 'Historie konverzací',
+    historyEmpty: 'Zatím žádné konverzace.',
+    newConversation: 'Nová konverzace',
+    clearHistory: 'Vymazat historii',
+    historyNote: 'Konverzace se ukládají jen v tomto prohlížeči.',
     citation: (documentName: string, page: number | null) =>
       page === null ? documentName : `${documentName}, s. ${page}`,
     errors: {
@@ -45,6 +50,7 @@ export const strings = {
       questionTooLong: (maxLength: number) =>
         `Otázka je příliš dlouhá. Zkraťte ji prosím na nejvýše ${maxLength} znaků.`,
       unknownTopic: 'Zvolené téma už neexistuje. Vyberte prosím jiné.',
+      invalidHistory: 'Konverzace je příliš dlouhá. Začněte prosím novou konverzaci.',
       failed: 'Odpověď se nepodařilo načíst. Zkuste to prosím znovu.',
     },
   },

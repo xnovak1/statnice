@@ -7,10 +7,12 @@ using Statnice.Application.Topics;
 namespace Statnice.Application.Chat;
 
 /// <summary>
-/// Use case: anyone asks a question (F1, F4, F5), optionally limited to one exam topic. The question is
-/// embedded, the closest passages (of that topic's documents, or of all) are retrieved and numbered in the prompt, and the model's answer streams back through the
-/// <see cref="CitationFilter"/>, followed by the citations. Neither the question nor the answer is stored
-/// or logged.
+/// Use case: anyone asks a question (F1, F4, F5), optionally limited to one exam topic, possibly following
+/// up on the earlier turns of the conversation, which the browser sends along (F8). The question, with the
+/// latest earlier questions so that "and what about X?" finds X in context, is embedded; the closest
+/// passages (of that topic's documents, or of all) are retrieved and numbered in the prompt with the earlier
+/// turns, and the model's answer streams back through the <see cref="CitationFilter"/>, followed by the
+/// citations. Neither the questions nor the answers are stored or logged.
 /// </summary>
 public sealed partial class AskQuestionHandler(
     IEmbeddingGenerator<string, Embedding<float>> embeddingGenerator,
@@ -23,32 +25,52 @@ public sealed partial class AskQuestionHandler(
     /// <summary>The longest question accepted, in characters.</summary>
     public const int MaxQuestionLength = 2000;
 
+    /// <summary>The most earlier turns a question may follow up on; the browser sends only the latest ones.</summary>
+    public const int MaxHistoryTurns = 10;
+
+    /// <summary>The longest earlier answer accepted, in characters.</summary>
+    public const int MaxAnswerLength = 20000;
+
+    /// <summary>How many of the latest earlier questions are embedded with the question to retrieve passages.</summary>
+    public const int RetrievalHistoryQuestions = 2;
+
     /// <summary>Why a question is not answered at all, or <c>null</c> when it can be asked.</summary>
-    public static QuestionRejection? Check(string? question) =>
+    public static QuestionRejection? Check(string? question, IReadOnlyList<ConversationTurn?>? history = null) =>
         string.IsNullOrWhiteSpace(question) ? QuestionRejection.Empty
         : question.Length > MaxQuestionLength ? QuestionRejection.TooLong
+        : history is not null && !IsValid(history) ? QuestionRejection.InvalidHistory
         : null;
 
     /// <summary>Why a question is not answered at all, also checking that the topic to limit it to exists.</summary>
-    public async Task<QuestionRejection?> CheckAsync(string? question, Guid? topicId, CancellationToken cancellationToken) =>
-        Check(question) ?? (topicId is { } id && !await topics.ExistsAsync(id, cancellationToken)
+    public async Task<QuestionRejection?> CheckAsync(
+        string? question, IReadOnlyList<ConversationTurn?>? history, Guid? topicId, CancellationToken cancellationToken) =>
+        Check(question, history) ?? (topicId is { } id && !await topics.ExistsAsync(id, cancellationToken)
             ? QuestionRejection.UnknownTopic
             : null);
 
+    private static bool IsValid(IReadOnlyList<ConversationTurn?> history) =>
+        history.Count <= MaxHistoryTurns
+        && history.All(turn => turn is { Question: { } q, Answer: { } a }
+            && !string.IsNullOrWhiteSpace(q) && q.Length <= MaxQuestionLength && a.Length <= MaxAnswerLength);
+
     /// <summary>
-    /// Answers a question that passed <see cref="CheckAsync"/>, from the documents of <paramref name="topicId"/>,
-    /// or of every topic and none when it is <c>null</c>.
+    /// Answers a question that passed <see cref="CheckAsync"/>, in the context of the earlier turns
+    /// <paramref name="history"/> (oldest first), from the documents of <paramref name="topicId"/>, or of every
+    /// topic and none when it is <c>null</c>.
     /// </summary>
     public async IAsyncEnumerable<AnswerEvent> HandleAsync(
-        string question, Guid? topicId, [EnumeratorCancellation] CancellationToken cancellationToken)
+        string question,
+        IReadOnlyList<ConversationTurn> history,
+        Guid? topicId,
+        [EnumeratorCancellation] CancellationToken cancellationToken)
     {
-        if (Check(question) is { } rejection)
+        if (Check(question, history) is { } rejection)
         {
             throw new ArgumentException($"The question was rejected: {rejection}.", nameof(question));
         }
 
         // A try block with a catch clause cannot yield, so each provider call is wrapped on its own.
-        var retrieved = await TryAsync(() => RetrieveAsync(question, topicId, cancellationToken), cancellationToken);
+        var retrieved = await TryAsync(() => RetrieveAsync(question, history, topicId, cancellationToken), cancellationToken);
         if (!retrieved.Succeeded)
         {
             yield return new AnswerEvent.Failed(AnswerFailure.ProviderError);
@@ -58,7 +80,7 @@ public sealed partial class AskQuestionHandler(
         var passages = retrieved.Value!;
         var filter = new CitationFilter(passages);
         var updates = chatClient
-            .GetStreamingResponseAsync(PromptBuilder.Build(question, passages), cancellationToken: cancellationToken)
+            .GetStreamingResponseAsync(PromptBuilder.Build(question, history, passages), cancellationToken: cancellationToken)
             .GetAsyncEnumerator(cancellationToken);
         try
         {
@@ -98,9 +120,11 @@ public sealed partial class AskQuestionHandler(
     }
 
     private async Task<IReadOnlyList<RetrievedPassage>> RetrieveAsync(
-        string question, Guid? topicId, CancellationToken cancellationToken)
+        string question, IReadOnlyList<ConversationTurn> history, Guid? topicId, CancellationToken cancellationToken)
     {
-        var embedding = await embeddingGenerator.GenerateAsync(question, cancellationToken: cancellationToken);
+        // Only the questions: the earlier answers are long and would pull the search away from what is asked now.
+        var query = string.Join('\n', history.TakeLast(RetrievalHistoryQuestions).Select(t => t.Question).Append(question));
+        var embedding = await embeddingGenerator.GenerateAsync(query, cancellationToken: cancellationToken);
         return await passageSearch.FindSimilarAsync(embedding.Vector, retrievalOptions.Value.TopK, topicId, cancellationToken);
     }
 
@@ -141,4 +165,10 @@ public enum QuestionRejection
 
     /// <summary>The topic to limit the question to does not exist.</summary>
     UnknownTopic,
+
+    /// <summary>
+    /// More than <see cref="AskQuestionHandler.MaxHistoryTurns"/> earlier turns, or one with an empty or too long
+    /// question or a too long answer.
+    /// </summary>
+    InvalidHistory,
 }

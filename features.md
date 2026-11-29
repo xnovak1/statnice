@@ -138,6 +138,8 @@ subjects or other hierarchy.
 **Acceptance criteria**
 - Conversations are saved only in the user's browser and are available after reloading
   the page.
+- Past conversations are listed in a sidebar; each can be reopened (its citations still open the
+  viewer while the document exists), and a "new conversation" button starts one with no context.
 - The user can clear their history with a "clear history" button.
 - The server does not store question or answer text (beyond short-lived technical logs
   needed for operation and debugging).
