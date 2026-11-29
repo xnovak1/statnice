@@ -32,7 +32,7 @@ test('the admin uploads PDFs that end ready or failed, and visitors list and dow
   })
   await page.getByRole('button', { name: 'Nahrát' }).click()
   await expect(page.getByRole('alert')).toHaveText(
-    'Tento typ souboru není podporován. Nahrajte soubor PDF nebo Word (.doc, .docx).',
+    'Tento typ souboru není podporován. Nahrajte soubor PDF, HTML (.html, .htm) nebo Word (.doc, .docx).',
   )
 
   await page.getByRole('button', { name: 'Odhlásit se' }).click()
