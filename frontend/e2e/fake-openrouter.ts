@@ -9,6 +9,9 @@
  *   the question, quoting its last line, or says that the documents do not contain the answer. With
  *   `FAKE_OPENROUTER_CHUNK_DELAY_MS` it pauses that long between pieces, like a real model, so a proxy
  *   that buffers the stream is caught (`deploy/smoke-check.sh`).
+ * - Like OpenRouter, both report what the call cost as `usage.cost` (the chat in a last chunk without
+ *   choices): `FAKE_OPENROUTER_EMBEDDING_COST` and `FAKE_OPENROUTER_CHAT_COST` credits (US dollars), by
+ *   default 0.00001 and 0.0001, so the daily cost cap (`CostCap__DailyLimit`) can be reached on purpose.
  */
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import { setTimeout as sleep } from 'node:timers/promises'
@@ -16,6 +19,8 @@ import { setTimeout as sleep } from 'node:timers/promises'
 const dimensions = 1536
 const port = Number(process.env.FAKE_OPENROUTER_PORT ?? 4010)
 const chunkDelayMs = Number(process.env.FAKE_OPENROUTER_CHUNK_DELAY_MS ?? 0)
+const embeddingCost = Number(process.env.FAKE_OPENROUTER_EMBEDDING_COST ?? 0.00001)
+const chatCost = Number(process.env.FAKE_OPENROUTER_CHAT_COST ?? 0.0001)
 
 const words = (text: string) => text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []
 
@@ -97,7 +102,7 @@ function embeddings(body: Record<string, unknown>, response: ServerResponse) {
           embedding: base64 ? Buffer.from(vector.buffer).toString('base64') : Array.from(vector),
         }
       }),
-      usage: { prompt_tokens: inputs.length, total_tokens: inputs.length },
+      usage: { prompt_tokens: inputs.length, total_tokens: inputs.length, cost: embeddingCost },
     }),
   )
 }
@@ -110,14 +115,16 @@ async function chat(body: Record<string, unknown>, response: ServerResponse) {
       ? last.content
       : (last?.content ?? []).map((part) => part.text ?? '').join('')
   const text = answer(prompt)
-  const chunk = (delta: Record<string, unknown>, finishReason: string | null) =>
+  const event = (fields: Record<string, unknown>) =>
     `data: ${JSON.stringify({
       id: 'fake',
       object: 'chat.completion.chunk',
       created: Math.floor(Date.now() / 1000),
       model: body.model,
-      choices: [{ index: 0, delta, finish_reason: finishReason }],
+      ...fields,
     })}\n\n`
+  const chunk = (delta: Record<string, unknown>, finishReason: string | null) =>
+    event({ choices: [{ index: 0, delta, finish_reason: finishReason }] })
 
   response.writeHead(200, { 'Content-Type': 'text/event-stream' })
   response.write(chunk({ role: 'assistant', content: '' }, null))
@@ -126,6 +133,12 @@ async function chat(body: Record<string, unknown>, response: ServerResponse) {
     response.write(chunk({ content: piece }, null))
   }
   response.write(chunk({}, 'stop'))
+  response.write(
+    event({
+      choices: [],
+      usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2, cost: chatCost },
+    }),
+  )
   response.end('data: [DONE]\n\n')
 }
 

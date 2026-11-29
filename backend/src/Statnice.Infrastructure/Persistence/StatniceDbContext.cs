@@ -3,11 +3,12 @@ using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
 using Statnice.Domain.Documents;
 using Statnice.Domain.Topics;
+using Statnice.Domain.Usage;
 
 namespace Statnice.Infrastructure.Persistence;
 
 /// <summary>
-/// The app's database: documents with their chunks, exam topics, and the ASP.NET Identity user tables
+/// The app's database: documents with their chunks, exam topics, the usage ledger (F9), and the ASP.NET Identity user tables
 /// (no roles: there is one admin, F7).
 /// </summary>
 public sealed class StatniceDbContext(DbContextOptions<StatniceDbContext> options)
@@ -18,6 +19,8 @@ public sealed class StatniceDbContext(DbContextOptions<StatniceDbContext> option
     public DbSet<Chunk> Chunks => Set<Chunk>();
 
     public DbSet<ExamTopic> ExamTopics => Set<ExamTopic>();
+
+    public DbSet<UsageEntry> UsageEntries => Set<UsageEntry>();
 
     protected override void OnModelCreating(ModelBuilder builder)
     {

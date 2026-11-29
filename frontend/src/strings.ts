@@ -51,6 +51,9 @@ export const strings = {
         `Otázka je příliš dlouhá. Zkraťte ji prosím na nejvýše ${maxLength} znaků.`,
       unknownTopic: 'Zvolené téma už neexistuje. Vyberte prosím jiné.',
       invalidHistory: 'Konverzace je příliš dlouhá. Začněte prosím novou konverzaci.',
+      /** The daily cap on AI cost is reached (F9); it resets at midnight Europe/Prague. */
+      dailyCapReached:
+        'Dnešní limit nákladů na AI je vyčerpaný. Asistent bude znovu k dispozici zítra (po půlnoci).',
       failed: 'Odpověď se nepodařilo načíst. Zkuste to prosím znovu.',
     },
   },

@@ -15,7 +15,8 @@ the basis of uploaded school coursework**, using Retrieval-Augmented Generation 
 > Gotenberg) with their topics, deletes documents after confirming and re-indexes those processed with old settings, which are extracted,
 > chunked and embedded synchronously; visitors list them, filter the list by one topic, open them in the PDF viewer and download them, and
 > chat on `/chat`, optionally limited to one exam topic, with follow-up questions answered over SSE with citations that open the cited
-> passage highlighted; conversations are kept only in the browser, listed in a history sidebar. The production stack (issue #20) is
+> passage highlighted; conversations are kept only in the browser, listed in a history sidebar. A daily cap on AI cost (issue #19)
+> refuses questions once the day's spending reaches it, until midnight Europe/Prague. The production stack (issue #20) is
 > `deploy/docker-compose.yml` for Coolify.
 
 ### Core features
@@ -251,6 +252,19 @@ Notes for working in the skeleton:
   `FAKE_OPENROUTER_CHUNK_DELAY_MS`) and runs `frontend/e2e/stream-smoke-check.ts` (`npm run smoke:stream`), which
   fails when the answer's `delta` events arrive in one buffered piece. Images build inside Docker, so a build
   behind a TLS-intercepting proxy needs its CA in the base images.
+- Cost cap (F9): `DailyCostCap` (Application, scoped) records every AI call in the usage ledger (`IUsageLedger`,
+  table `UsageEntries`: only `Kind`, `Cost`, `RecordedAt`; `UsageLedger` inserts with plain SQL so it never saves
+  other pending changes) and sums the current day, midnight to midnight `Europe/Prague` from `TimeProvider`
+  (23- and 25-hour days at DST). `AskQuestionHandler` records `QuestionEmbedding` and `Chat` costs and refuses with
+  `QuestionRejection.DailyCapReached` (429, code `dailyCapReached`) in `CheckAsync`, before any AI call; the admin is
+  not exempt. `DocumentIndexer` records `DocumentEmbedding` per batch, so upload and re-index both count.
+  `CostCap:DailyLimit` (US dollars, > 0, default 1.00) is validated on start. Costs travel from the adapters in
+  `AdditionalProperties["cost"]` (`ProviderCost`); the real adapters (`OpenRouterCostChatClient`,
+  `OpenRouterEmbeddingGenerator`) read OpenRouter's `usage.cost` by serializing the SDK's usage object (ADR-0001). A call
+  with no reported cost counts as 0 and logs a warning. API tests script costs with `FakeChatClient.Cost` and
+  `FakeEmbeddingGenerator.CostPerCall`, move time with `ApiFactory.Clock` (`ManualClock`), and test the real adapters
+  against `FakeOpenRouterServer` (`ApiFactory.UseRealAiClients`). The frontend maps error codes to Czech in
+  `ChatPage`'s `describeError`; add a new limit's code there and in `strings.chat.errors`.
 - Running the stack without an OpenRouter key: point `OpenRouter:BaseUrl` at any
   OpenAI-compatible endpoint with `/embeddings` (1536-dimensional vectors) and streaming
   `/chat/completions`.

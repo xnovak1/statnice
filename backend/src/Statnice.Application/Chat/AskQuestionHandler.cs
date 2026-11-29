@@ -3,6 +3,8 @@ using Microsoft.Extensions.AI;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Statnice.Application.Topics;
+using Statnice.Application.Usage;
+using Statnice.Domain.Usage;
 
 namespace Statnice.Application.Chat;
 
@@ -12,13 +14,15 @@ namespace Statnice.Application.Chat;
 /// latest earlier questions so that "and what about X?" finds X in context, is embedded; the closest
 /// passages (of that topic's documents, or of all) are retrieved and numbered in the prompt with the earlier
 /// turns, and the model's answer streams back through the <see cref="CitationFilter"/>, followed by the
-/// citations. Neither the questions nor the answers are stored or logged.
+/// citations. Neither the questions nor the answers are stored or logged. Each AI call is recorded with its cost,
+/// and once the day's AI cost reaches the daily cap, questions are refused before any AI call (F9).
 /// </summary>
 public sealed partial class AskQuestionHandler(
     IEmbeddingGenerator<string, Embedding<float>> embeddingGenerator,
     IPassageSearch passageSearch,
     IExamTopicRepository topics,
     IChatClient chatClient,
+    DailyCostCap costCap,
     IOptions<RetrievalOptions> retrievalOptions,
     ILogger<AskQuestionHandler> logger)
 {
@@ -41,12 +45,32 @@ public sealed partial class AskQuestionHandler(
         : history is not null && !IsValid(history) ? QuestionRejection.InvalidHistory
         : null;
 
-    /// <summary>Why a question is not answered at all, also checking that the topic to limit it to exists.</summary>
+    /// <summary>
+    /// Why a question is not answered at all, also checking that the topic to limit it to exists and that the
+    /// daily cost cap has not been reached.
+    /// </summary>
     public async Task<QuestionRejection?> CheckAsync(
-        string? question, IReadOnlyList<ConversationTurn?>? history, Guid? topicId, CancellationToken cancellationToken) =>
-        Check(question, history) ?? (topicId is { } id && !await topics.ExistsAsync(id, cancellationToken)
-            ? QuestionRejection.UnknownTopic
-            : null);
+        string? question, IReadOnlyList<ConversationTurn?>? history, Guid? topicId, CancellationToken cancellationToken)
+    {
+        if (Check(question, history) is { } rejection)
+        {
+            return rejection;
+        }
+
+        if (topicId is { } id && !await topics.ExistsAsync(id, cancellationToken))
+        {
+            return QuestionRejection.UnknownTopic;
+        }
+
+        var spending = await costCap.CheckAsync(cancellationToken);
+        if (spending.IsReached)
+        {
+            costCap.LogRefused(spending);
+            return QuestionRejection.DailyCapReached;
+        }
+
+        return null;
+    }
 
     private static bool IsValid(IReadOnlyList<ConversationTurn?> history) =>
         history.Count <= MaxHistoryTurns
@@ -79,6 +103,7 @@ public sealed partial class AskQuestionHandler(
 
         var passages = retrieved.Value!;
         var filter = new CitationFilter(passages);
+        decimal? answerCost = null;
         var updates = chatClient
             .GetStreamingResponseAsync(PromptBuilder.Build(question, history, passages), cancellationToken: cancellationToken)
             .GetAsyncEnumerator(cancellationToken);
@@ -98,6 +123,8 @@ public sealed partial class AskQuestionHandler(
                     break;
                 }
 
+                answerCost = ProviderCost.Read(next.Value.AdditionalProperties) ?? answerCost;
+
                 if (filter.Push(next.Value.Text) is { Length: > 0 } text)
                 {
                     yield return new AnswerEvent.Delta(text);
@@ -109,6 +136,8 @@ public sealed partial class AskQuestionHandler(
             await updates.DisposeAsync();
         }
 
+        // Recorded even when the asker has left meanwhile: the provider has charged for the answer.
+        await costCap.RecordAsync(AiCallKind.Chat, answerCost, CancellationToken.None);
         if (filter.Flush() is { Length: > 0 } rest)
         {
             yield return new AnswerEvent.Delta(rest);
@@ -124,7 +153,9 @@ public sealed partial class AskQuestionHandler(
     {
         // Only the questions: the earlier answers are long and would pull the search away from what is asked now.
         var query = string.Join('\n', history.TakeLast(RetrievalHistoryQuestions).Select(t => t.Question).Append(question));
-        var embedding = await embeddingGenerator.GenerateAsync(query, cancellationToken: cancellationToken);
+        var embeddings = await embeddingGenerator.GenerateAsync([query], cancellationToken: cancellationToken);
+        await costCap.RecordAsync(AiCallKind.QuestionEmbedding, ProviderCost.Read(embeddings.AdditionalProperties), CancellationToken.None);
+        var embedding = embeddings.Single();
         return await passageSearch.FindSimilarAsync(embedding.Vector, retrievalOptions.Value.TopK, topicId, cancellationToken);
     }
 
@@ -171,4 +202,7 @@ public enum QuestionRejection
     /// question or a too long answer.
     /// </summary>
     InvalidHistory,
+
+    /// <summary>Today's AI calls have cost the daily cap or more (F9); questions are answered again after midnight.</summary>
+    DailyCapReached,
 }

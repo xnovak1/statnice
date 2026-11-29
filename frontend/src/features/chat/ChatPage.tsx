@@ -182,6 +182,8 @@ function describeError(code: string | null): string {
       return strings.chat.errors.unknownTopic
     case 'invalidHistory':
       return strings.chat.errors.invalidHistory
+    case 'dailyCapReached':
+      return strings.chat.errors.dailyCapReached
     default:
       return strings.chat.errors.failed
   }

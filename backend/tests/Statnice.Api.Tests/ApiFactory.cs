@@ -55,6 +55,15 @@ public sealed class ApiFactory(
 
     public CapturingLoggerProvider Logs { get; } = new();
 
+    /// <summary>
+    /// When set, the app talks to <c>OpenRouter:BaseUrl</c> through the real AI adapters instead of
+    /// <see cref="Embeddings"/> and <see cref="Chat"/> (see <see cref="FakeOpenRouterServer"/>).
+    /// </summary>
+    public bool UseRealAiClients { get; init; }
+
+    /// <summary>When set, the app's clock instead of the system's.</summary>
+    public TimeProvider? Clock { get; init; }
+
     /// <summary>Runs against a fresh database of its own, so tests running in parallel share no state.</summary>
     public ApiFactory(PostgresFixture postgres)
         : this(postgres.CreateIsolatedConnectionString())
@@ -97,10 +106,19 @@ public sealed class ApiFactory(
         {
             services.AddTransient<IStartupFilter, ArriveThroughNginx>();
             RecordStartupFailures(services);
-            services.RemoveAll<IEmbeddingGenerator<string, Embedding<float>>>();
-            services.AddSingleton<IEmbeddingGenerator<string, Embedding<float>>>(Embeddings);
-            services.RemoveAll<IChatClient>();
-            services.AddSingleton<IChatClient>(Chat);
+            if (!UseRealAiClients)
+            {
+                services.RemoveAll<IEmbeddingGenerator<string, Embedding<float>>>();
+                services.AddSingleton<IEmbeddingGenerator<string, Embedding<float>>>(Embeddings);
+                services.RemoveAll<IChatClient>();
+                services.AddSingleton<IChatClient>(Chat);
+            }
+
+            if (Clock is not null)
+            {
+                services.RemoveAll<TimeProvider>();
+                services.AddSingleton(Clock);
+            }
         });
         builder.ConfigureLogging(logging => logging
             .AddProvider(Logs)

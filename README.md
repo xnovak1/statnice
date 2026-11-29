@@ -100,7 +100,9 @@ E2E_ADMIN_PASSWORD="<admin password>" npm run test:e2e
 ```
 The fake OpenRouter ([`frontend/e2e/fake-openrouter.ts`](./frontend/e2e/fake-openrouter.ts))
 answers without a key or cost: bag-of-words embeddings, and answers that cite the retrieved
-passage sharing the most words with the question. The tests that upload documents are skipped
+passage sharing the most words with the question. Like OpenRouter it reports a `usage.cost` for each
+call (`FAKE_OPENROUTER_EMBEDDING_COST`, `FAKE_OPENROUTER_CHAT_COST`), so starting Aspire with a low
+`CostCap__DailyLimit` shows the daily cost cap. The tests that upload documents are skipped
 without `E2E_ADMIN_PASSWORD`.
 
 ### Continuous integration

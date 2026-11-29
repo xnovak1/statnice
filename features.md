@@ -165,6 +165,11 @@ limited.
   The logged-in admin is not subject to this limit.
 - **Daily cost cap:** a configurable cap on the total AI cost per day for the whole app,
   resetting at **midnight Europe/Prague** time. The admin's questions count towards it.
+  Every AI call (answers, question embeddings, and document embeddings at upload and
+  re-indexing) records the cost OpenRouter reports for it in a usage ledger that holds only
+  a cost, a kind and a timestamp. Once the day's total reaches the cap, questions are refused
+  with code `dailyCapReached` before any AI call, and the chat says the assistant is available
+  again tomorrow.
 - When a limit is reached, the user sees a clear Czech message explaining that the limit
   was reached and when they can ask again.
 - Rate limiting needs only counts per IP; no question text is stored (see F8).

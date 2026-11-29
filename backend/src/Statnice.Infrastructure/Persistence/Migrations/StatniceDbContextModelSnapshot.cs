@@ -274,6 +274,33 @@ namespace Statnice.Infrastructure.Persistence.Migrations
                     b.ToTable("ExamTopics");
                 });
 
+            modelBuilder.Entity("Statnice.Domain.Usage.UsageEntry", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityAlwaysColumn(b.Property<long>("Id"));
+
+                    b.Property<decimal>("Cost")
+                        .HasPrecision(18, 12)
+                        .HasColumnType("numeric(18,12)");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<DateTimeOffset>("RecordedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("RecordedAt");
+
+                    b.ToTable("UsageEntries");
+                });
+
             modelBuilder.Entity("DocumentTopics", b =>
                 {
                     b.HasOne("Statnice.Domain.Documents.Document", null)

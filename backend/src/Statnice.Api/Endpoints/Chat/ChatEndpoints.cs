@@ -15,6 +15,7 @@ internal static class ChatEndpoints
             .WithName("AskQuestion")
             .Produces<AnswerStreamEvents>(StatusCodes.Status200OK, contentType: "text/event-stream")
             .ProducesProblem(StatusCodes.Status400BadRequest)
+            .ProducesProblem(StatusCodes.Status429TooManyRequests)
             .WithSummary("Answers a question from the documents as Server-Sent Events.")
             .WithDescription(
                 "Streams `delta` events with the answer's Markdown, then `citations` for the [n] markers left in " +
@@ -22,7 +23,8 @@ internal static class ChatEndpoints
                 "follows. With `topicId`, only the documents of that exam topic are searched; an unknown topic is " +
                 "rejected with code `unknownTopic`. `history` carries the earlier turns of the conversation (at most " +
                 $"{AskQuestionHandler.MaxHistoryTurns}), so a follow-up is answered and searched in their context; an invalid " +
-                "history is rejected with code `invalidHistory`. The response schema lists the data of each event type by its name.");
+                "history is rejected with code `invalidHistory`. Once the day's AI cost (from midnight Europe/Prague) reaches " +
+                "the daily cap, every question is refused with 429 and code `dailyCapReached` until midnight. The response schema lists the data of each event type by its name.");
 
         return routes;
     }
@@ -45,6 +47,11 @@ internal static class ChatEndpoints
                 return Rejected(
                     QuestionRejectionCodes.InvalidHistory,
                     $"The conversation has more than {AskQuestionHandler.MaxHistoryTurns} earlier turns, or one that is empty or too long.");
+            case QuestionRejection.DailyCapReached:
+                return Rejected(
+                    QuestionRejectionCodes.DailyCapReached,
+                    "Today's AI cost has reached the daily cap. Questions are answered again after midnight (Europe/Prague).",
+                    StatusCodes.Status429TooManyRequests);
         }
 
         // Tells nginx not to buffer the stream (ADR-0005), so each piece reaches the browser at once.
@@ -73,9 +80,9 @@ internal static class ChatEndpoints
         }
     }
 
-    private static ProblemHttpResult Rejected(string code, string title) =>
+    private static ProblemHttpResult Rejected(string code, string title, int statusCode = StatusCodes.Status400BadRequest) =>
         TypedResults.Problem(
-            statusCode: StatusCodes.Status400BadRequest,
+            statusCode: statusCode,
             title: title,
             extensions: new Dictionary<string, object?> { ["code"] = code });
 }

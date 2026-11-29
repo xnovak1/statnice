@@ -269,6 +269,18 @@ describe('ChatPage', () => {
     )
   })
 
+  it('says when the daily AI cost cap is reached that the chatbot is available again tomorrow', async () => {
+    stubAuth({ loggedInAs: null })
+    stubAnswerFailure(429, { title: 'Daily cap reached', status: 429, code: 'dailyCapReached' })
+    renderApp('/chat')
+
+    await ask('Co je matice?')
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Dnešní limit nákladů na AI je vyčerpaný. Asistent bude znovu k dispozici zítra (po půlnoci).',
+    )
+  })
+
   it('does not send an empty question', async () => {
     stubAuth({ loggedInAs: null })
     const stream = stubAnswer([done])

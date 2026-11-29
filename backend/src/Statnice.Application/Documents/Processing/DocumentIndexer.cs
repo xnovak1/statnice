@@ -1,19 +1,23 @@
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
+using Statnice.Application.Usage;
 using Statnice.Domain.Documents;
+using Statnice.Domain.Usage;
 
 namespace Statnice.Application.Documents.Processing;
 
 /// <summary>
 /// Turns a stored document's file into searchable chunks with the current settings: extracts its text,
 /// chunks and embeds it, and marks the document ready with the settings used, or failed with the reason.
-/// Upload and re-indexing (ADR-0002) both go through here.
+/// Upload and re-indexing (ADR-0002) both go through here, and each embedding request is recorded with its cost
+/// towards the daily cost cap (F9).
 /// </summary>
 public sealed partial class DocumentIndexer(
     IPdfTextExtractor pdfTextExtractor,
     Chunker chunker,
     IEmbeddingGenerator<string, Embedding<float>> embeddingGenerator,
+    DailyCostCap costCap,
     IOptions<ChunkingOptions> chunkingOptions,
     ILogger<DocumentIndexer> logger)
 {
@@ -66,6 +70,7 @@ public sealed partial class DocumentIndexer(
         foreach (var batch in drafts.Chunk(EmbeddingBatchSize))
         {
             var embeddings = await embeddingGenerator.GenerateAsync(batch.Select(d => d.Text), cancellationToken: cancellationToken);
+            await costCap.RecordAsync(AiCallKind.DocumentEmbedding, ProviderCost.Read(embeddings.AdditionalProperties), CancellationToken.None);
             chunks.AddRange(batch.Zip(embeddings, (draft, embedding) =>
                 new Chunk(document.Id, chunks.Count, draft.Text, draft.Location, embedding.Vector)));
         }

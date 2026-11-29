@@ -9,7 +9,13 @@ public sealed class PostgresFixture : IAsyncLifetime
     /// <summary>Keep in sync with the image in <c>Statnice.AppHost</c>.</summary>
     public const string Image = "pgvector/pgvector:0.8.7-pg17";
 
-    private readonly PostgreSqlContainer _container = new PostgreSqlBuilder(Image).Build();
+    /// <summary>
+    /// Every test has a database of its own, and Npgsql keeps a pool of idle connections per database for a
+    /// while after the test, so the default limit of 100 connections runs out when the whole suite runs.
+    /// </summary>
+    private readonly PostgreSqlContainer _container = new PostgreSqlBuilder(Image)
+        .WithCommand("-c", "max_connections=500")
+        .Build();
 
     public string ConnectionString => _container.GetConnectionString();
 

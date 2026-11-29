@@ -43,6 +43,7 @@ services:
       Chunking__Length: ${Chunking__Length:-512}
       Chunking__Overlap: ${Chunking__Overlap:-64}
       Retrieval__TopK: ${Retrieval__TopK:-8}
+      CostCap__DailyLimit: ${CostCap__DailyLimit:-1.00}
       Uploads__MaxFileSizeMegabytes: ${Uploads__MaxFileSizeMegabytes:-50}
       Gotenberg__BaseUrl: http://gotenberg:3000
       Gotenberg__TimeoutSeconds: ${Gotenberg__TimeoutSeconds:-120}

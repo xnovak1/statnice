@@ -63,6 +63,7 @@ public static class QuestionRejectionCodes
     public const string QuestionTooLong = "questionTooLong";
     public const string UnknownTopic = "unknownTopic";
     public const string InvalidHistory = "invalidHistory";
+    public const string DailyCapReached = "dailyCapReached";
 }
 
 internal static class ChatContractMapping

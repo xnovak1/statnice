@@ -1,12 +1,13 @@
 using System.Collections.Concurrent;
 using System.Runtime.CompilerServices;
 using Microsoft.Extensions.AI;
+using Statnice.Application.Usage;
 
 namespace Statnice.Api.Tests;
 
 /// <summary>
 /// Stands in for OpenRouter at the chat port: records every prompt it receives and streams
-/// <see cref="Answer"/> back in the given pieces.
+/// <see cref="Answer"/> back in the given pieces, the last of them reporting <see cref="Cost"/> like the real adapter.
 /// </summary>
 public sealed class FakeChatClient(string modelId) : IChatClient
 {
@@ -17,6 +18,9 @@ public sealed class FakeChatClient(string modelId) : IChatClient
 
     /// <summary>The pieces the answer streams in.</summary>
     public IReadOnlyList<string> Answer { get; set; } = ["An answer."];
+
+    /// <summary>What the answer costs, reported with its last piece; <c>null</c> reports no cost.</summary>
+    public decimal? Cost { get; set; } = 0m;
 
     /// <summary>When set, the call fails with this exception, like an unavailable provider.</summary>
     public Exception? Failure { get; set; }
@@ -50,7 +54,13 @@ public sealed class FakeChatClient(string modelId) : IChatClient
 
             await Task.Yield();
             sent++;
-            yield return new ChatResponseUpdate(ChatRole.Assistant, piece) { ModelId = modelId };
+            var update = new ChatResponseUpdate(ChatRole.Assistant, piece) { ModelId = modelId };
+            if (sent == Answer.Count && Cost is { } cost)
+            {
+                update.AdditionalProperties = new() { [ProviderCost.PropertyName] = cost };
+            }
+
+            yield return update;
         }
     }
 
