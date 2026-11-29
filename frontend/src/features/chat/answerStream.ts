@@ -1,4 +1,9 @@
-import type { AnswerCitations, AnswerDelta, AnswerError } from '../../api/client'
+import type {
+  AnswerCitations,
+  AnswerDelta,
+  AnswerError,
+  AskQuestionRequest,
+} from '../../api/client'
 
 /** The events of `POST /api/chat`, in the order they arrive: deltas, then citations, then done (or error). */
 export type AnswerEvent =
@@ -21,18 +26,18 @@ export class AnswerRequestError extends Error {
 export const maxQuestionLength = 2000
 
 /**
- * Asks a question and calls `onEvent` for each Server-Sent Event of the answer. `EventSource` cannot
+ * Asks a question, from the documents of `topicId` or of all topics when it is `null`, and calls `onEvent` for each Server-Sent Event of the answer. `EventSource` cannot
  * POST, so the stream is read with fetch. Rejects with an {@link AnswerRequestError} when no stream starts.
  */
 export async function streamAnswer(
-  question: string,
+  request: AskQuestionRequest,
   onEvent: (event: AnswerEvent) => void,
   signal?: AbortSignal,
 ): Promise<void> {
   const response = await globalThis.fetch('/api/chat', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' },
-    body: JSON.stringify({ question }),
+    body: JSON.stringify(request),
     signal,
   })
   if (!response.ok || !response.body) {

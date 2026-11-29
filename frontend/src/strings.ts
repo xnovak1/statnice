@@ -46,8 +46,13 @@ export const strings = {
       emptyQuestion: 'Napište prosím otázku.',
       questionTooLong: (maxLength: number) =>
         `Otázka je příliš dlouhá. Zkraťte ji prosím na nejvýše ${maxLength} znaků.`,
+      unknownTopic: 'Zvolené téma už neexistuje. Vyberte prosím jiné.',
       failed: 'Odpověď se nepodařilo načíst. Zkuste to prosím znovu.',
     },
+  },
+  topicSelect: {
+    label: 'Téma',
+    all: 'Všechna témata',
   },
   topics: {
     heading: 'Témata státnic',

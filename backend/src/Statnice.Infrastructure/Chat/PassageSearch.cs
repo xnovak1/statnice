@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Pgvector;
 using Statnice.Application.Chat;
+using Statnice.Domain.Documents;
 using Statnice.Infrastructure.Persistence;
 
 namespace Statnice.Infrastructure.Chat;
@@ -12,13 +13,15 @@ namespace Statnice.Infrastructure.Chat;
 internal sealed class PassageSearch(StatniceDbContext db) : IPassageSearch
 {
     public async Task<IReadOnlyList<RetrievedPassage>> FindSimilarAsync(
-        ReadOnlyMemory<float> embedding, int limit, CancellationToken cancellationToken)
+        ReadOnlyMemory<float> embedding, int limit, Guid? topicId, CancellationToken cancellationToken)
     {
         var query = new Vector(embedding);
-        var chunks = await db.Chunks
-            .FromSql($"""SELECT * FROM "Chunks" ORDER BY "Embedding" <=> {query} LIMIT {limit}""")
-            .AsNoTracking()
-            .ToListAsync(cancellationToken);
+        var chunks = topicId is { } id
+            ? await FindInTopicAsync(query, limit, id, cancellationToken)
+            : await db.Chunks
+                .FromSql($"""SELECT * FROM "Chunks" ORDER BY "Embedding" <=> {query} LIMIT {limit}""")
+                .AsNoTracking()
+                .ToListAsync(cancellationToken);
 
         var documentIds = chunks.Select(c => c.DocumentId).Distinct().ToList();
         var names = await db.Documents
@@ -27,5 +30,28 @@ internal sealed class PassageSearch(StatniceDbContext db) : IPassageSearch
             .ToDictionaryAsync(d => d.Id, d => d.Name, cancellationToken);
 
         return [.. chunks.Select(c => new RetrievedPassage(c, names[c.DocumentId]))];
+    }
+
+    /// <summary>
+    /// The closest chunks of the topic's documents. The HNSW index finds the nearest chunks before the topic
+    /// filter runs, so it could return fewer than <paramref name="limit"/> of them; pgvector's iterative scan
+    /// keeps searching the index until enough pass the filter. <c>SET LOCAL</c> needs a transaction and ends with it.
+    /// </summary>
+    private async Task<List<Chunk>> FindInTopicAsync(Vector query, int limit, Guid topicId, CancellationToken cancellationToken)
+    {
+        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+        await db.Database.ExecuteSqlRawAsync("SET LOCAL hnsw.iterative_scan = strict_order", cancellationToken);
+        var chunks = await db.Chunks
+            .FromSql($"""
+                SELECT c.* FROM "Chunks" c
+                WHERE EXISTS (
+                    SELECT 1 FROM "DocumentTopics" t WHERE t."DocumentId" = c."DocumentId" AND t."TopicId" = {topicId})
+                ORDER BY c."Embedding" <=> {query}
+                LIMIT {limit}
+                """)
+            .AsNoTracking()
+            .ToListAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+        return chunks;
     }
 }

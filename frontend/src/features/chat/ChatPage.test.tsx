@@ -1,6 +1,6 @@
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it } from 'vitest'
 import { stubAuth } from '../../test/authHandlers'
 import {
   citations,
@@ -12,6 +12,7 @@ import {
   stubAnswerFailure,
 } from '../../test/chatHandlers'
 import { renderApp } from '../../test/renderApp'
+import { algebra, graphs, stubTopics } from '../../test/topicHandlers'
 
 async function ask(question: string) {
   const user = userEvent.setup()
@@ -21,7 +22,58 @@ async function ask(question: string) {
 
 const answer = () => screen.getByRole('article', { name: 'Odpověď' })
 
+const topicSelect = () => screen.getByRole('combobox', { name: 'Téma' })
+
 describe('ChatPage', () => {
+  beforeEach(() => {
+    stubTopics([algebra, graphs])
+  })
+
+  it('searches all topics by default', async () => {
+    stubAuth({ loggedInAs: null })
+    const stream = stubAnswer([delta('Odpověď.'), citations([]), done])
+    renderApp('/chat')
+
+    expect(topicSelect()).toHaveTextContent('Všechna témata')
+    await ask('Co je matice?')
+
+    await waitFor(() => expect(stream.questions).toEqual(['Co je matice?']))
+    expect(stream.topicIds).toEqual([null])
+  })
+
+  it('limits the question to the chosen topic', async () => {
+    stubAuth({ loggedInAs: null })
+    const stream = stubAnswer([delta('Odpověď.'), citations([]), done])
+    renderApp('/chat')
+    const user = userEvent.setup()
+
+    await user.click(topicSelect())
+    expect(await screen.findByRole('option', { name: 'Všechna témata' })).toBeInTheDocument()
+    await user.click(screen.getByRole('option', { name: 'Grafy' }))
+    expect(topicSelect()).toHaveTextContent('Grafy')
+    await ask('Co je graf?')
+
+    await waitFor(() => expect(stream.topicIds).toEqual([graphs.id]))
+
+    await user.click(topicSelect())
+    await user.click(await screen.findByRole('option', { name: 'Všechna témata' }))
+    await ask('Co je matice?')
+
+    await waitFor(() => expect(stream.topicIds).toEqual([graphs.id, null]))
+  })
+
+  it('says when the chosen topic no longer exists', async () => {
+    stubAuth({ loggedInAs: null })
+    stubAnswerFailure(400, { title: 'No such topic', status: 400, code: 'unknownTopic' })
+    renderApp('/chat')
+
+    await ask('Co je matice?')
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Zvolené téma už neexistuje. Vyberte prosím jiné.',
+    )
+  })
+
   it('shows a typing indicator, then the streamed Markdown answer with citation chips', async () => {
     stubAuth({ loggedInAs: null })
     const stream = stubAnswer(

@@ -3,8 +3,11 @@ using Statnice.Application.Chat;
 
 namespace Statnice.Api.Endpoints.Chat;
 
-/// <summary>A question to answer from the documents, in Czech or English.</summary>
-public sealed record AskQuestionRequest(string? Question);
+/// <summary>
+/// A question to answer from the documents, in Czech or English: only from those of the exam topic
+/// <see cref="TopicId"/>, or from every document when it is left out.
+/// </summary>
+public sealed record AskQuestionRequest(string? Question, Guid? TopicId = null);
 
 /// <summary>SSE event <c>delta</c>: the next piece of the answer's Markdown.</summary>
 public sealed record AnswerDeltaEvent(string Text);
@@ -52,6 +55,7 @@ public static class QuestionRejectionCodes
 {
     public const string EmptyQuestion = "emptyQuestion";
     public const string QuestionTooLong = "questionTooLong";
+    public const string UnknownTopic = "unknownTopic";
 }
 
 internal static class ChatContractMapping
