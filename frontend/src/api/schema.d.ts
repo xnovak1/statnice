@@ -21,6 +21,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/chat": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Answers a question from the documents as Server-Sent Events.
+         * @description Streams `delta` events with the answer's Markdown, then `citations` for the [n] markers left in it, then `done`. On failure it sends `error` instead, e.g. code `providerError`, and nothing follows. The response schema lists the data of each event type by its name.
+         */
+        post: operations["AskQuestion"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/auth/login": {
         parameters: {
             query?: never;
@@ -164,6 +184,34 @@ export interface components {
             failure: null | components["schemas"]["DocumentFailureResponse"];
             processedWith: null | components["schemas"]["ProcessingSettingsResponse"];
         };
+        /** @description SSE event `citations`: what each `[n]` left in the answer points to, once it is complete. */
+        AnswerCitationsEvent: {
+            citations: components["schemas"]["CitationResponse"][];
+        };
+        /** @description SSE event `delta`: the next piece of the answer's Markdown. */
+        AnswerDeltaEvent: {
+            text: string;
+        };
+        /** @description SSE event `done`: the answer is complete. */
+        AnswerDoneEvent: Record<string, never>;
+        /** @description SSE event `error`: the answer failed; string AnswerErrorEvent.Code is one of AnswerErrorCodes. */
+        AnswerErrorEvent: {
+            code: string;
+        };
+        /**
+         * @description Describes the answer stream in the OpenAPI document, so the frontend's types are generated: each
+         *     property is the data of the SSE event of that name. It is never sent as a whole.
+         */
+        AnswerStreamEvents: {
+            delta: components["schemas"]["AnswerDeltaEvent"];
+            citations: components["schemas"]["AnswerCitationsEvent"];
+            done: components["schemas"]["AnswerDoneEvent"];
+            error: components["schemas"]["AnswerErrorEvent"];
+        };
+        /** @description A question to answer from the documents, in Czech or English. */
+        AskQuestionRequest: {
+            question: null | string;
+        };
         /**
          * @description A searchable passage of a document. int? ChunkResponse.Page is where it starts and IReadOnlyList&lt;RegionResponse&gt; ChunkResponse.Regions are
          *     the boxes of its lines, in PDF points from the page's top-left corner (null and empty without pages).
@@ -178,6 +226,21 @@ export interface components {
             regions: components["schemas"]["RegionResponse"][];
             /** Format: int32 */
             embeddingDimensions: number | string;
+        };
+        /**
+         * @description The passage behind `[Number]`: its document, the page it starts on and the boxes of its lines
+         *     (PDF points from the page's top-left corner), so the viewer can open it there and highlight it (F4).
+         */
+        CitationResponse: {
+            /** Format: int32 */
+            number: number | string;
+            /** Format: uuid */
+            documentId: string;
+            documentName: string;
+            /** Format: int32 */
+            page: null | number | string;
+            heading: null | string;
+            regions: components["schemas"]["RegionResponse"][];
         };
         /** @description Who is using the app: a visitor, or the logged-in admin. */
         CurrentUserResponse: {
@@ -282,6 +345,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SystemStatusResponse"];
+                };
+            };
+        };
+    };
+    AskQuestion: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AskQuestionRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/event-stream": components["schemas"]["AnswerStreamEvents"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
         };

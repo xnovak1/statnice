@@ -5,7 +5,8 @@ Upload your school coursework and chat with an assistant that answers **based on
 your documents**, using Retrieval-Augmented Generation (RAG).
 
 > 🚧 **Status:** in development. The admin can log in and upload PDFs, which are processed for
-> search; everyone can list and download them. The chatbot and the other features in
+> search; everyone can list and download them, and ask a question on the chat page (`/chat`) to get
+> a streamed answer with citations. Follow-up questions and the other features in
 > [`features.md`](./features.md) come next.
 
 ## Features (planned)
@@ -65,7 +66,7 @@ libraries and [`docs/adr/`](./docs/adr/) for the reasoning behind the key decisi
 cd frontend && npm install && cd ..            # first time only
 # first time only: the admin password (at least 12 characters); the user name defaults to "admin"
 dotnet user-secrets set Parameters:admin-password "<password>" --project backend/src/Statnice.AppHost
-# first time only: the OpenRouter API key, used for embeddings
+# first time only: the OpenRouter API key, used for embeddings and answers
 dotnet user-secrets set Parameters:openrouter-api-key "<key>" --project backend/src/Statnice.AppHost
 dotnet run --project backend/src/Statnice.AppHost
 ```
@@ -74,7 +75,7 @@ and prints a link to its dashboard. Open the app at <http://localhost:5173>; the
 shows the database status read from `GET /api/status`. The API applies EF Core migrations on
 startup and creates the admin account from the configured credentials if it does not exist;
 log in at <http://localhost:5173/login> to reach the admin area (`/admin`), where PDFs are
-uploaded; the public list is at `/documents`. There is no registration. All configuration keys are listed in [`.env.example`](./.env.example).
+uploaded; the public list is at `/documents` and the chat at `/chat`. There is no registration. All configuration keys are listed in [`.env.example`](./.env.example).
 
 ### Test
 ```bash

@@ -5,13 +5,15 @@ using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Logging;
 using Statnice.Infrastructure.Persistence;
 
 namespace Statnice.Api.Tests;
 
 /// <summary>
 /// Runs the real API in memory with the given database connection string and admin credentials.
-/// Only the AI provider is faked: <see cref="Embeddings"/> replaces OpenRouter at the embedding port.
+/// Only the AI provider is faked: <see cref="Embeddings"/> and <see cref="Chat"/> replace OpenRouter at the
+/// embedding and chat ports. <see cref="Logs"/> holds every message the app logs.
 /// Word conversion goes to <see cref="UnreachableGotenberg"/> unless a test sets <c>Gotenberg:BaseUrl</c>
 /// to a <see cref="GotenbergFixture"/>.
 /// </summary>
@@ -28,6 +30,8 @@ public sealed class ApiFactory(
 
     public const string EmbeddingModel = "test/embedding-model";
 
+    public const string ChatModel = "test/chat-model";
+
     /// <summary>A Gotenberg address nothing listens on (port 9 is the discard service).</summary>
     public const string UnreachableGotenberg = "http://127.0.0.1:9";
 
@@ -37,6 +41,10 @@ public sealed class ApiFactory(
     public Dictionary<string, string?> Settings { get; } = [];
 
     public FakeEmbeddingGenerator Embeddings { get; } = new(EmbeddingModel);
+
+    public FakeChatClient Chat { get; } = new(ChatModel);
+
+    public CapturingLoggerProvider Logs { get; } = new();
 
     /// <summary>Runs against a fresh database of its own, so tests running in parallel share no state.</summary>
     public ApiFactory(PostgresFixture postgres)
@@ -68,6 +76,7 @@ public sealed class ApiFactory(
         builder.UseSetting("Admin:Password", adminPassword);
         builder.UseSetting("OpenRouter:ApiKey", "test-api-key");
         builder.UseSetting("OpenRouter:EmbeddingModel", EmbeddingModel);
+        builder.UseSetting("OpenRouter:ChatModel", ChatModel);
         builder.UseSetting("Storage:Path", _storagePath);
         builder.UseSetting("Gotenberg:BaseUrl", UnreachableGotenberg);
         foreach (var (key, value) in Settings)
@@ -80,7 +89,12 @@ public sealed class ApiFactory(
             services.AddTransient<IStartupFilter, ArriveThroughNginx>();
             services.RemoveAll<IEmbeddingGenerator<string, Embedding<float>>>();
             services.AddSingleton<IEmbeddingGenerator<string, Embedding<float>>>(Embeddings);
+            services.RemoveAll<IChatClient>();
+            services.AddSingleton<IChatClient>(Chat);
         });
+        builder.ConfigureLogging(logging => logging
+            .AddProvider(Logs)
+            .AddFilter<CapturingLoggerProvider>(null, LogLevel.Trace));
     }
 
     public override async ValueTask DisposeAsync()

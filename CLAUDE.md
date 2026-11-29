@@ -8,10 +8,11 @@ Guidance for Claude Code (and other AI assistants) working in this repository.
 It is a single-page web application with an AI chatbot that answers questions **only on
 the basis of uploaded school coursework**, using Retrieval-Augmented Generation (RAG).
 
-> Status: walking skeleton (issue #7), admin login (issue #9), PDF upload (issue #10) and Word upload
-> (issue #12): the admin uploads PDFs and Word files (converted to PDF by Gotenberg), which are
-> extracted, chunked and embedded synchronously; visitors list and download them. Asking questions
-> comes next.
+> Status: walking skeleton (issue #7), admin login (issue #9), PDF upload (issue #10), asking a
+> question (issue #11) and Word upload (issue #12): the admin uploads PDFs and Word files (converted to
+> PDF by Gotenberg), which are extracted, chunked and embedded synchronously; visitors list and
+> download them, and ask one question per conversation on `/chat`, answered over SSE with citations.
+> Follow-up questions come next.
 
 ### Core features
 The full list of use cases and features, with acceptance criteria, is in
@@ -167,8 +168,21 @@ Notes for working in the skeleton:
   `Statnice.AppHost`) and build `.docx` files with `TestWordDocuments`; the `.doc` fixture in
   `TestData/` was made with that image's LibreOffice. Other tests point Gotenberg at an unreachable
   address (`ApiFactory.UnreachableGotenberg`).
+- Chat (F1, F4, F5): `POST /api/chat` validates the question (`AskQuestionHandler.Check`, 400 problem
+  with a `code`), then streams SSE `delta`* → `citations` → `done`, or `error` (`providerError`) and
+  nothing after. `AskQuestionHandler` embeds the question, takes `Retrieval:TopK` chunks from
+  `IPassageSearch` (raw SQL `ORDER BY "Embedding" <=> …`, HNSW), builds the prompt with `PromptBuilder`
+  (fixed system instructions; passages numbered `[1]…[n]` in escaped `<source>` tags) and passes the
+  streamed answer through `CitationFilter`, which drops numbers that were not in the prompt from the
+  text itself, so they never reach the client (ADR-0003). The OpenAPI document describes the stream
+  with `AnswerStreamEvents` (one property per event type) so the frontend's types are generated; the
+  frontend reads it with `fetch` in `features/chat/answerStream.ts` (EventSource cannot POST) and
+  turns markers into chips with `remarkCitations`. Never log question or answer text: provider
+  failures log only the exception type. API tests fake the chat model with `FakeChatClient`
+  (`ApiFactory.Chat`, records prompts) and capture all logs in `ApiFactory.Logs`.
 - Running the stack without an OpenRouter key: point `OpenRouter:BaseUrl` at any
-  OpenAI-compatible `/embeddings` endpoint that returns 1536-dimensional vectors.
+  OpenAI-compatible endpoint with `/embeddings` (1536-dimensional vectors) and streaming
+  `/chat/completions`.
 - Each `ApiFactory(postgres)` in the API tests gets a fresh database, so tests share no state.
 - CI fails when the committed OpenAPI document or `frontend/src/api/schema.d.ts` is out of
   date with the backend.

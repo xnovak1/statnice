@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
 using Statnice.Application.Admin;
+using Statnice.Application.Chat;
 using Statnice.Application.Documents;
 using Statnice.Application.Documents.Processing;
 using Statnice.Application.SystemStatus;
@@ -40,6 +41,7 @@ internal static class StatniceRegistration
         builder.Services.AddSingleton<LogInThrottle>();
         builder.Services.AddScoped<LogOutHandler>();
         builder.AddDocumentUseCases();
+        builder.AddChatUseCases();
 
         // The build-time OpenAPI generator starts the app without a database; adapters are not needed for it.
         if (!IsGeneratingOpenApiDocument())
@@ -66,6 +68,16 @@ internal static class StatniceRegistration
         builder.Services.AddScoped<ListDocumentsHandler>();
         builder.Services.AddScoped<ListChunksHandler>();
         builder.Services.AddScoped<GetDocumentFileHandler>();
+    }
+
+    private static void AddChatUseCases(this WebApplicationBuilder builder)
+    {
+        builder.Services.AddOptions<RetrievalOptions>()
+            .Bind(builder.Configuration.GetSection(RetrievalOptions.SectionName))
+            .ValidateOnStart();
+        builder.Services.AddSingleton<IValidateOptions<RetrievalOptions>, RetrievalOptionsValidator>();
+
+        builder.Services.AddScoped<AskQuestionHandler>();
     }
 
     /// <summary>Cookie authentication for the single admin (F7); Identity itself is registered by Infrastructure.</summary>

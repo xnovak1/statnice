@@ -4,6 +4,7 @@ export const strings = {
   tagline: 'Studijní asistent ke státnicím',
   nav: {
     label: 'Hlavní navigace',
+    chat: 'Chat',
     documents: 'Dokumenty',
     admin: 'Správa',
   },
@@ -20,6 +21,27 @@ export const strings = {
     formats: { pdf: 'PDF', word: 'Word' },
     converted: (original: string, stored: string) => `${original} (převedeno do ${stored})`,
     statuses: { processing: 'Zpracovává se', ready: 'Připraveno', failed: 'Chyba zpracování' },
+  },
+  chat: {
+    heading: 'Zeptejte se na státnice',
+    intro:
+      'Asistent odpovídá jen z nahraných studijních materiálů a u odpovědi uvádí, odkud čerpá. Ptejte se česky nebo anglicky.',
+    question: 'Vaše otázka',
+    placeholder: 'Např. Jaký je rozdíl mezi maticí a determinantem?',
+    ask: 'Zeptat se',
+    you: 'Vy',
+    answer: 'Odpověď',
+    typing: 'Asistent píše odpověď…',
+    citation: (documentName: string, page: number | null) =>
+      page === null ? documentName : `${documentName}, s. ${page}`,
+    errors: {
+      providerError:
+        'Asistent teď nemůže odpovědět, protože selhal poskytovatel AI. Zkuste to prosím za chvíli znovu.',
+      emptyQuestion: 'Napište prosím otázku.',
+      questionTooLong: (maxLength: number) =>
+        `Otázka je příliš dlouhá. Zkraťte ji prosím na nejvýše ${maxLength} znaků.`,
+      failed: 'Odpověď se nepodařilo načíst. Zkuste to prosím znovu.',
+    },
   },
   status: {
     heading: 'Stav systému',
