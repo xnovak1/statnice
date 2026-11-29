@@ -1,0 +1,67 @@
+using Statnice.Api.Endpoints.Documents;
+using Statnice.Application.Chat;
+
+namespace Statnice.Api.Endpoints.Chat;
+
+/// <summary>A question to answer from the documents, in Czech or English.</summary>
+public sealed record AskQuestionRequest(string? Question);
+
+/// <summary>SSE event <c>delta</c>: the next piece of the answer's Markdown.</summary>
+public sealed record AnswerDeltaEvent(string Text);
+
+/// <summary>SSE event <c>citations</c>: what each <c>[n]</c> left in the answer points to, once it is complete.</summary>
+public sealed record AnswerCitationsEvent(IReadOnlyList<CitationResponse> Citations);
+
+/// <summary>
+/// The passage behind <c>[Number]</c>: its document, the page it starts on and the boxes of its lines
+/// (PDF points from the page's top-left corner), so the viewer can open it there and highlight it (F4).
+/// </summary>
+public sealed record CitationResponse(
+    int Number, Guid DocumentId, string DocumentName, int? Page, string? Heading, IReadOnlyList<RegionResponse> Regions);
+
+/// <summary>SSE event <c>done</c>: the answer is complete.</summary>
+public sealed record AnswerDoneEvent;
+
+/// <summary>SSE event <c>error</c>: the answer failed; <see cref="Code"/> is one of <see cref="AnswerErrorCodes"/>.</summary>
+public sealed record AnswerErrorEvent(string Code);
+
+/// <summary>
+/// Describes the answer stream in the OpenAPI document, so the frontend's types are generated: each
+/// property is the data of the SSE event of that name. It is never sent as a whole.
+/// </summary>
+public sealed record AnswerStreamEvents(
+    AnswerDeltaEvent Delta, AnswerCitationsEvent Citations, AnswerDoneEvent Done, AnswerErrorEvent Error);
+
+/// <summary>The event types of the answer stream, in the order they arrive.</summary>
+public static class AnswerEventTypes
+{
+    public const string Delta = "delta";
+    public const string Citations = "citations";
+    public const string Done = "done";
+    public const string Error = "error";
+}
+
+/// <summary>Machine-readable codes of a failed answer; the frontend shows a Czech message for each.</summary>
+public static class AnswerErrorCodes
+{
+    public const string ProviderError = "providerError";
+}
+
+/// <summary>The machine-readable <c>code</c> of a rejected question's problem response.</summary>
+public static class QuestionRejectionCodes
+{
+    public const string EmptyQuestion = "emptyQuestion";
+    public const string QuestionTooLong = "questionTooLong";
+}
+
+internal static class ChatContractMapping
+{
+    public static CitationResponse ToResponse(this Citation citation) =>
+        new(
+            citation.Number,
+            citation.DocumentId,
+            citation.DocumentName,
+            citation.Location.Page,
+            citation.Location.Heading,
+            [.. citation.Location.Regions.Select(r => r.ToResponse())]);
+}

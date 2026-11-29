@@ -26,6 +26,48 @@
         }
       }
     },
+    "/api/chat": {
+      "post": {
+        "tags": [
+          "Chat"
+        ],
+        "summary": "Answers a question from the documents as Server-Sent Events.",
+        "description": "Streams `delta` events with the answer's Markdown, then `citations` for the [n] markers left in it, then `done`. On failure it sends `error` instead, e.g. code `providerError`, and nothing follows. The response schema lists the data of each event type by its name.",
+        "operationId": "AskQuestion",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AskQuestionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnswerStreamEvents"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/auth/login": {
       "post": {
         "tags": [
@@ -352,6 +394,88 @@
         },
         "description": "A document as the admin sees it: DocumentFailureResponse? AdminDocumentResponse.Failure says why processing failed, when the status is\n`failed`, and ProcessingSettingsResponse? AdminDocumentResponse.ProcessedWith the settings its chunks were made with once it is ready (ADR-0002)."
       },
+      "AnswerCitationsEvent": {
+        "required": [
+          "citations"
+        ],
+        "type": "object",
+        "properties": {
+          "citations": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CitationResponse"
+            }
+          }
+        },
+        "description": "SSE event `citations`: what each `[n]` left in the answer points to, once it is complete."
+      },
+      "AnswerDeltaEvent": {
+        "required": [
+          "text"
+        ],
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string"
+          }
+        },
+        "description": "SSE event `delta`: the next piece of the answer's Markdown."
+      },
+      "AnswerDoneEvent": {
+        "type": "object",
+        "description": "SSE event `done`: the answer is complete."
+      },
+      "AnswerErrorEvent": {
+        "required": [
+          "code"
+        ],
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string"
+          }
+        },
+        "description": "SSE event `error`: the answer failed; string AnswerErrorEvent.Code is one of AnswerErrorCodes."
+      },
+      "AnswerStreamEvents": {
+        "required": [
+          "delta",
+          "citations",
+          "done",
+          "error"
+        ],
+        "type": "object",
+        "properties": {
+          "delta": {
+            "$ref": "#/components/schemas/AnswerDeltaEvent"
+          },
+          "citations": {
+            "$ref": "#/components/schemas/AnswerCitationsEvent"
+          },
+          "done": {
+            "$ref": "#/components/schemas/AnswerDoneEvent"
+          },
+          "error": {
+            "$ref": "#/components/schemas/AnswerErrorEvent"
+          }
+        },
+        "description": "Describes the answer stream in the OpenAPI document, so the frontend's types are generated: each\nproperty is the data of the SSE event of that name. It is never sent as a whole."
+      },
+      "AskQuestionRequest": {
+        "required": [
+          "question"
+        ],
+        "type": "object",
+        "properties": {
+          "question": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "description": "A question to answer from the documents, in Czech or English."
+      },
       "ChunkResponse": {
         "required": [
           "index",
@@ -405,6 +529,56 @@
           }
         },
         "description": "A searchable passage of a document. int? ChunkResponse.Page is where it starts and IReadOnlyList&lt;RegionResponse&gt; ChunkResponse.Regions are\nthe boxes of its lines, in PDF points from the page's top-left corner (null and empty without pages)."
+      },
+      "CitationResponse": {
+        "required": [
+          "number",
+          "documentId",
+          "documentName",
+          "page",
+          "heading",
+          "regions"
+        ],
+        "type": "object",
+        "properties": {
+          "number": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "documentId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "documentName": {
+            "type": "string"
+          },
+          "page": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "heading": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "regions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RegionResponse"
+            }
+          }
+        },
+        "description": "The passage behind `[Number]`: its document, the page it starts on and the boxes of its lines\n(PDF points from the page's top-left corner), so the viewer can open it there and highlight it (F4)."
       },
       "CurrentUserResponse": {
         "required": [
@@ -681,6 +855,9 @@
   "tags": [
     {
       "name": "System"
+    },
+    {
+      "name": "Chat"
     },
     {
       "name": "Auth"

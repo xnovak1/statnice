@@ -14,6 +14,9 @@ public sealed class OpenRouterOptions
     /// <summary>The OpenRouter model id used for embeddings, e.g. <c>openai/text-embedding-3-small</c>.</summary>
     public string? EmbeddingModel { get; set; }
 
+    /// <summary>The OpenRouter model id that answers questions, e.g. <c>openai/gpt-4.1-mini</c>.</summary>
+    public string? ChatModel { get; set; }
+
     /// <summary>OpenRouter's OpenAI-compatible API.</summary>
     public Uri BaseUrl { get; set; } = DefaultBaseUrl;
 }
@@ -31,6 +34,11 @@ internal sealed class OpenRouterOptionsValidator : IValidateOptions<OpenRouterOp
         if (string.IsNullOrWhiteSpace(options.EmbeddingModel))
         {
             failures.Add(Required(nameof(OpenRouterOptions.EmbeddingModel)));
+        }
+
+        if (string.IsNullOrWhiteSpace(options.ChatModel))
+        {
+            failures.Add(Required(nameof(OpenRouterOptions.ChatModel)));
         }
 
         if (options.BaseUrl is not { IsAbsoluteUri: true })

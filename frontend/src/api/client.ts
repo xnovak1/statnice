@@ -18,6 +18,10 @@ export type Document = components['schemas']['DocumentResponse']
 export type AdminDocument = components['schemas']['AdminDocumentResponse']
 export type DocumentStatus = components['schemas']['DocumentStatusResponse']
 export type DocumentFailure = components['schemas']['DocumentFailureResponse']
+export type Citation = components['schemas']['CitationResponse']
+export type AnswerDelta = components['schemas']['AnswerDeltaEvent']
+export type AnswerCitations = components['schemas']['AnswerCitationsEvent']
+export type AnswerError = components['schemas']['AnswerErrorEvent']
 
 /** Where a document's file is downloaded from; a plain link, so the browser handles the download. */
 export const documentFileUrl = (id: string) => `/api/documents/${id}/file`

@@ -5,13 +5,15 @@ using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Logging;
 using Statnice.Infrastructure.Persistence;
 
 namespace Statnice.Api.Tests;
 
 /// <summary>
 /// Runs the real API in memory with the given database connection string and admin credentials.
-/// Only the AI provider is faked: <see cref="Embeddings"/> replaces OpenRouter at the embedding port.
+/// Only the AI provider is faked: <see cref="Embeddings"/> and <see cref="Chat"/> replace OpenRouter at the
+/// embedding and chat ports. <see cref="Logs"/> holds every message the app logs.
 /// </summary>
 public sealed class ApiFactory(
     string? connectionString,
@@ -26,12 +28,18 @@ public sealed class ApiFactory(
 
     public const string EmbeddingModel = "test/embedding-model";
 
+    public const string ChatModel = "test/chat-model";
+
     private readonly string _storagePath = Path.Combine(Path.GetTempPath(), $"statnice-test-{Guid.NewGuid():N}");
 
     /// <summary>Configuration on top of the valid defaults; a <c>null</c> value removes a setting.</summary>
     public Dictionary<string, string?> Settings { get; } = [];
 
     public FakeEmbeddingGenerator Embeddings { get; } = new(EmbeddingModel);
+
+    public FakeChatClient Chat { get; } = new(ChatModel);
+
+    public CapturingLoggerProvider Logs { get; } = new();
 
     /// <summary>Runs against a fresh database of its own, so tests running in parallel share no state.</summary>
     public ApiFactory(PostgresFixture postgres)
@@ -63,6 +71,7 @@ public sealed class ApiFactory(
         builder.UseSetting("Admin:Password", adminPassword);
         builder.UseSetting("OpenRouter:ApiKey", "test-api-key");
         builder.UseSetting("OpenRouter:EmbeddingModel", EmbeddingModel);
+        builder.UseSetting("OpenRouter:ChatModel", ChatModel);
         builder.UseSetting("Storage:Path", _storagePath);
         foreach (var (key, value) in Settings)
         {
@@ -74,7 +83,12 @@ public sealed class ApiFactory(
             services.AddTransient<IStartupFilter, ArriveThroughNginx>();
             services.RemoveAll<IEmbeddingGenerator<string, Embedding<float>>>();
             services.AddSingleton<IEmbeddingGenerator<string, Embedding<float>>>(Embeddings);
+            services.RemoveAll<IChatClient>();
+            services.AddSingleton<IChatClient>(Chat);
         });
+        builder.ConfigureLogging(logging => logging
+            .AddProvider(Logs)
+            .AddFilter<CapturingLoggerProvider>(null, LogLevel.Trace));
     }
 
     public override async ValueTask DisposeAsync()

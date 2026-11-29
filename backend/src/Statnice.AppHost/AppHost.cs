@@ -17,7 +17,7 @@ builder.AddContainer("gotenberg", "gotenberg/gotenberg", "9.10.3")
 var adminUserName = builder.AddParameter("admin-username", "admin");
 var adminPassword = builder.AddParameter("admin-password", secret: true);
 
-// OpenRouter (ADR-0001), used for embeddings. Set the key once with
+// OpenRouter (ADR-0001), used for embeddings and answers. Set the key once with
 // `dotnet user-secrets set Parameters:openrouter-api-key "<key>" --project backend/src/Statnice.AppHost`.
 var openRouterApiKey = builder.AddParameter("openrouter-api-key", secret: true);
 
