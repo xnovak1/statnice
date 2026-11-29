@@ -29,7 +29,7 @@ export function DocumentPage() {
       )}
       {document.isSuccess && document.data === null && (
         <p role="alert" className="rounded-md bg-red-50 p-3 text-red-800">
-          {strings.viewer.notFound}
+          {strings.viewer.deleted}
         </p>
       )}
       {document.isSuccess && document.data !== null && (

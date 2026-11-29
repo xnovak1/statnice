@@ -10,11 +10,13 @@ the basis of uploaded school coursework**, using Retrieval-Augmented Generation 
 
 > Status: walking skeleton (issue #7), admin login (issue #9), PDF upload (issue #10), asking a
 > question (issue #11), Word upload (issue #12), exam topics (issue #13) and the chat's topic filter
-> (issue #16), the citation viewer (issue #15) and follow-ups with browser chat history (issue #17): the admin manages exam topics and
-> uploads PDFs and Word files (converted to PDF by Gotenberg) with their topics, which are extracted, chunked and embedded synchronously;
-> visitors list them, filter the list by one topic, open them in the PDF viewer and download them, and chat on `/chat`, optionally limited
-> to one exam topic, with follow-up questions answered over SSE with citations that open the cited passage highlighted; conversations are
-> kept only in the browser, listed in a history sidebar. The production stack (issue #20) is `deploy/docker-compose.yml` for Coolify.
+> (issue #16), the citation viewer (issue #15), deleting a document (issue #22), re-indexing outdated documents (issue #14) and
+> follow-ups with browser chat history (issue #17): the admin manages exam topics, uploads PDFs and Word files (converted to PDF by
+> Gotenberg) with their topics, deletes documents after confirming and re-indexes those processed with old settings, which are extracted,
+> chunked and embedded synchronously; visitors list them, filter the list by one topic, open them in the PDF viewer and download them, and
+> chat on `/chat`, optionally limited to one exam topic, with follow-up questions answered over SSE with citations that open the cited
+> passage highlighted; conversations are kept only in the browser, listed in a history sidebar. The production stack (issue #20) is
+> `deploy/docker-compose.yml` for Coolify.
 
 ### Core features
 The full list of use cases and features, with acceptance criteria, is in
@@ -173,6 +175,23 @@ Notes for working in the skeleton:
   `Statnice.AppHost`) and build `.docx` files with `TestWordDocuments`; the `.doc` fixture in
   `TestData/` was made with that image's LibreOffice. Other tests point Gotenberg at an unreachable
   address (`ApiFactory.UnreachableGotenberg`).
+- Re-indexing (ADR-0002): extraction, chunking and embedding of a stored file live in `DocumentIndexer`
+  (`Extract` by stored format, `IndexAsync`, `CurrentSettings`), shared by upload and
+  `ReindexDocumentsHandler`, so a new format only needs a branch in `Extract`. `Document.IsOutdated(current)`
+  is true for a ready document whose `ProcessedWith` differs from the current embedding model, chunk length
+  or overlap; the admin list returns it as `outdated`. `POST /api/admin/documents/reindex` rebuilds each
+  outdated document from its stored file (`StartReindexing`, then `SaveReindexedAsync` replaces its chunks in
+  one transaction) and returns `{ reindexed, failed }`; a missing or unreadable file ends it `failed` with
+  `fileUnavailable`, without chunks. `OutdatedDocumentsWarning` (hosted service after the migrator) logs a
+  warning with the count at startup. A change of embedding dimension still needs a migration. API tests
+  in `ReindexTests` run the app twice over one database and storage folder; `ApiFactory.Embeddings` can be
+  replaced to change the model, and `ApiFactory.Logs` messages start with the log level.
+- Deleting (F2): `DELETE /api/admin/documents/{id}` (`DeleteDocumentHandler`) deletes the row, which
+  the database cascades to its chunks and topic links, then the stored file (`IFileStorage.DeleteAsync`).
+  A missing document is a 404 problem with `code` `documentNotFound`, also from `GET /api/documents/{id}`
+  and `/file`; the frontend shows `strings.viewer.deleted` on `DocumentPage` and in `CitationViewer`
+  (which checks the document's details before loading the PDF). The admin page confirms in a Radix
+  Dialog with `role="alertdialog"`. API tests check the stored files with `ApiFactory.StoredFiles()`.
 - Chat (F1, F4, F5): `POST /api/chat` validates the question (`AskQuestionHandler.Check`, 400 problem
   with a `code`), then streams SSE `delta`* → `citations` → `done`, or `error` (`providerError`) and
   nothing after. `AskQuestionHandler` embeds the question, takes `Retrieval:TopK` chunks from

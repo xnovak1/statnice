@@ -181,6 +181,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/admin/documents/reindex": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Re-indexes the outdated documents: rebuilds their chunks and embeddings with the current settings.
+         * @description A document is outdated when the embedding model, chunk length or chunk overlap it was processed with no longer match the configuration (ADR-0002). One that fails ends failed with the reason; the others are still re-indexed. A change of embedding dimension needs a migration instead.
+         */
+        post: operations["ReindexDocuments"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/admin/documents/{id}/topics": {
         parameters: {
             query?: never;
@@ -193,6 +213,23 @@ export interface paths {
         put: operations["SetDocumentTopics"];
         post?: never;
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/documents/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Deletes a document with its file, chunks and embeddings, so answers never use or cite it again. */
+        delete: operations["DeleteDocument"];
         options?: never;
         head?: never;
         patch?: never;
@@ -257,7 +294,8 @@ export interface components {
         /**
          * @description A document as the admin sees it: DocumentFailureResponse? AdminDocumentResponse.Failure says why processing failed, when the status is
          *     `failed`, and ProcessingSettingsResponse? AdminDocumentResponse.ProcessedWith the settings its chunks were made with once it is ready (ADR-0002).
-         *     long AdminDocumentResponse.SizeBytes is the size of the stored file.
+         *     long AdminDocumentResponse.SizeBytes is the size of the stored file. bool AdminDocumentResponse.Outdated is true when those settings no
+         *     longer match the current configuration, so the document should be re-indexed.
          */
         AdminDocumentResponse: {
             /** Format: uuid */
@@ -273,6 +311,7 @@ export interface components {
             sizeBytes: number | string;
             failure: null | components["schemas"]["DocumentFailureResponse"];
             processedWith: null | components["schemas"]["ProcessingSettingsResponse"];
+            outdated: boolean;
         };
         /** @description SSE event `citations`: what each `[n]` left in the answer points to, once it is complete. */
         AnswerCitationsEvent: {
@@ -361,7 +400,7 @@ export interface components {
             pgvectorVersion: null | string;
         };
         /** @enum {unknown} */
-        DocumentFailureResponse: "noExtractableText" | "embeddingFailed" | null;
+        DocumentFailureResponse: "noExtractableText" | "embeddingFailed" | "fileUnavailable" | null;
         /** @enum {unknown} */
         DocumentFormatResponse: "pdf" | "word";
         /**
@@ -415,6 +454,13 @@ export interface components {
             width: number | string;
             /** Format: double */
             height: number | string;
+        };
+        /** @description How many outdated documents were re-indexed, and how many failed and are now `failed`. */
+        ReindexResponse: {
+            /** Format: int32 */
+            reindexed: number | string;
+            /** Format: int32 */
+            failed: number | string;
         };
         /** @description The exam topics a document belongs to from now on; an empty list removes them all. */
         SetDocumentTopicsRequest: {
@@ -641,7 +687,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
             };
         };
     };
@@ -675,7 +723,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
             };
         };
     };
@@ -768,6 +818,35 @@ export interface operations {
             };
         };
     };
+    ReindexDocuments: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReindexResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
     SetDocumentTopics: {
         parameters: {
             query?: never;
@@ -816,6 +895,44 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    DeleteDocument: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
             };
         };
     };

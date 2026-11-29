@@ -225,7 +225,14 @@
             }
           },
           "404": {
-            "description": "Not Found"
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
           }
         }
       }
@@ -250,14 +257,21 @@
           }
         ],
         "responses": {
-          "404": {
-            "description": "Not Found"
-          },
           "200": {
             "description": "OK"
           },
           "206": {
             "description": "Partial Content"
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
           }
         }
       }
@@ -365,6 +379,38 @@
         }
       }
     },
+    "/api/admin/documents/reindex": {
+      "post": {
+        "tags": [
+          "Admin"
+        ],
+        "summary": "Re-indexes the outdated documents: rebuilds their chunks and embeddings with the current settings.",
+        "description": "A document is outdated when the embedding model, chunk length or chunk overlap it was processed with no longer match the configuration (ADR-0002). One that fails ends failed with the reason; the others are still re-indexed. A change of embedding dimension needs a migration instead.",
+        "operationId": "ReindexDocuments",
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReindexResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/admin/documents/{id}/topics": {
       "put": {
         "tags": [
@@ -419,6 +465,51 @@
           },
           "400": {
             "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/admin/documents/{id}": {
+      "delete": {
+        "tags": [
+          "Admin"
+        ],
+        "summary": "Deletes a document with its file, chunks and embeddings, so answers never use or cite it again.",
+        "operationId": "DeleteDocument",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "204": {
+            "description": "No Content"
+          },
+          "404": {
+            "description": "Not Found",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -664,7 +755,8 @@
           "topics",
           "sizeBytes",
           "failure",
-          "processedWith"
+          "processedWith",
+          "outdated"
         ],
         "type": "object",
         "properties": {
@@ -721,9 +813,12 @@
                 "$ref": "#/components/schemas/ProcessingSettingsResponse"
               }
             ]
+          },
+          "outdated": {
+            "type": "boolean"
           }
         },
-        "description": "A document as the admin sees it: DocumentFailureResponse? AdminDocumentResponse.Failure says why processing failed, when the status is\n`failed`, and ProcessingSettingsResponse? AdminDocumentResponse.ProcessedWith the settings its chunks were made with once it is ready (ADR-0002).\nlong AdminDocumentResponse.SizeBytes is the size of the stored file."
+        "description": "A document as the admin sees it: DocumentFailureResponse? AdminDocumentResponse.Failure says why processing failed, when the status is\n`failed`, and ProcessingSettingsResponse? AdminDocumentResponse.ProcessedWith the settings its chunks were made with once it is ready (ADR-0002).\nlong AdminDocumentResponse.SizeBytes is the size of the stored file. bool AdminDocumentResponse.Outdated is true when those settings no\nlonger match the current configuration, so the document should be re-indexed."
       },
       "AnswerCitationsEvent": {
         "required": [
@@ -1001,6 +1096,7 @@
         "enum": [
           "noExtractableText",
           "embeddingFailed",
+          "fileUnavailable",
           null
         ]
       },
@@ -1202,6 +1298,32 @@
             "format": "double"
           }
         }
+      },
+      "ReindexResponse": {
+        "required": [
+          "reindexed",
+          "failed"
+        ],
+        "type": "object",
+        "properties": {
+          "reindexed": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "failed": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        },
+        "description": "How many outdated documents were re-indexed, and how many failed and are now `failed`."
       },
       "SetDocumentTopicsRequest": {
         "required": [

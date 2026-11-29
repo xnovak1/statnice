@@ -66,12 +66,16 @@ internal static class StatniceRegistration
         builder.Services.AddSingleton<IValidateOptions<UploadOptions>, UploadOptionsValidator>();
 
         builder.Services.AddSingleton<Chunker>();
+        builder.Services.AddScoped<DocumentIndexer>();
         builder.Services.AddScoped<UploadDocumentHandler>();
         builder.Services.AddScoped<ListDocumentsHandler>();
         builder.Services.AddScoped<GetDocumentHandler>();
         builder.Services.AddScoped<SetDocumentTopicsHandler>();
         builder.Services.AddScoped<ListChunksHandler>();
         builder.Services.AddScoped<GetDocumentFileHandler>();
+        builder.Services.AddScoped<DeleteDocumentHandler>();
+        builder.Services.AddScoped<WarnAboutOutdatedDocumentsHandler>();
+        builder.Services.AddScoped<ReindexDocumentsHandler>();
     }
 
     private static void AddTopicUseCases(this WebApplicationBuilder builder)

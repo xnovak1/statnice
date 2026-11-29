@@ -1,3 +1,4 @@
+import * as Dialog from '@radix-ui/react-dialog'
 import { type FormEvent, useState } from 'react'
 import { Link } from 'react-router'
 import type { AdminDocument } from '../../api/client'
@@ -12,6 +13,8 @@ import {
   type UploadRejection,
   UploadRejectedError,
   useAdminDocuments,
+  useDeleteDocument,
+  useReindexDocuments,
   useSetDocumentTopics,
   useUploadDocument,
 } from './useAdminDocuments'
@@ -20,13 +23,15 @@ const dateFormat = new Intl.DateTimeFormat('cs-CZ', { dateStyle: 'medium', timeS
 
 /**
  * The admin's documents (F2): upload a PDF or Word file with its exam topics (F6), see each document's
- * status and why it failed, and change its topics.
+ * status and why it failed, change its topics, and delete it after confirming. Documents processed with
+ * other settings than the current ones are marked outdated and re-indexed with one button (ADR-0002).
  */
 export function AdminDocumentsPage() {
   return (
     <main className="mx-auto flex max-w-5xl flex-col gap-8 px-4 py-12">
       <h1 className="text-3xl font-bold tracking-tight text-slate-900">{strings.admin.heading}</h1>
       <UploadForm />
+      <Reindex />
       <DocumentTable />
     </main>
   )
@@ -172,8 +177,61 @@ function describeRejection(rejection: UploadRejection): string {
   }
 }
 
+/** When documents are outdated, says so and re-indexes them; then reports how it went. */
+function Reindex() {
+  const documents = useAdminDocuments()
+  const reindex = useReindexDocuments()
+  const s = strings.admin.reindex
+  const outdated = documents.data?.filter((d) => d.outdated).length ?? 0
+
+  if (outdated === 0 && reindex.isIdle) {
+    return null
+  }
+  return (
+    <div className="flex flex-col gap-4">
+      {outdated > 0 && (
+        <section
+          aria-labelledby="reindex-heading"
+          className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-amber-300 bg-amber-50 p-6"
+        >
+          <div className="flex max-w-2xl flex-col gap-1">
+            <h2 id="reindex-heading" className="text-lg font-semibold text-amber-900">
+              {s.heading}
+            </h2>
+            <p className="text-sm text-amber-900">{s.description(outdated)}</p>
+          </div>
+          <button
+            type="button"
+            disabled={reindex.isPending}
+            onClick={() => reindex.mutate()}
+            className="rounded-md bg-amber-700 px-4 py-2 font-medium text-white hover:bg-amber-800 disabled:opacity-60"
+          >
+            {reindex.isPending ? s.running : s.button}
+          </button>
+        </section>
+      )}
+      {reindex.isError && (
+        <p role="alert" className="rounded-md bg-red-50 p-3 text-sm text-red-800">
+          {s.failed}
+        </p>
+      )}
+      {reindex.isSuccess && (
+        <p
+          role="status"
+          className={`rounded-md p-3 text-sm ${
+            reindex.data.failed > 0 ? 'bg-amber-50 text-amber-900' : 'bg-green-50 text-green-800'
+          }`}
+        >
+          {s.done(reindex.data.reindexed, reindex.data.failed)}
+        </p>
+      )}
+    </div>
+  )
+}
+
 function DocumentTable() {
   const documents = useAdminDocuments()
+  const [deletedName, setDeletedName] = useState<string | null>(null)
 
   if (documents.isPending) {
     return <p className="text-slate-500">{strings.documents.loading}</p>
@@ -185,43 +243,136 @@ function DocumentTable() {
       </p>
     )
   }
+  const deletedStatus = deletedName !== null && (
+    <p role="status" className="rounded-md bg-green-50 p-3 text-sm text-green-800">
+      {strings.admin.deleteDocument.deleted(deletedName)}
+    </p>
+  )
   if (documents.data.length === 0) {
-    return <p className="text-slate-600">{strings.documents.empty}</p>
+    return (
+      <>
+        {deletedStatus}
+        <p className="text-slate-600">{strings.documents.empty}</p>
+      </>
+    )
   }
 
   return (
-    <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white shadow-sm">
-      <table className="w-full text-left text-sm">
-        <thead className="border-b border-slate-200 text-slate-500">
-          <tr>
-            <th className="px-4 py-3 font-medium">{strings.documents.name}</th>
-            <th className="px-4 py-3 font-medium">{strings.documents.topics}</th>
-            <th className="px-4 py-3 font-medium">{strings.documents.statusColumn}</th>
-            <th className="px-4 py-3 font-medium">{strings.admin.details}</th>
-            <th className="px-4 py-3 font-medium">{strings.admin.uploadedAt}</th>
-          </tr>
-        </thead>
-        <tbody className="divide-y divide-slate-100">
-          {documents.data.map((document) => (
-            <tr key={document.id} className="align-top">
-              <td className="px-4 py-3 font-medium text-slate-900">{document.name}</td>
-              <td className="px-4 py-3">
-                <DocumentTopics document={document} />
-              </td>
-              <td className="px-4 py-3 whitespace-nowrap">
-                <DocumentStatusBadge status={document.status} />
-              </td>
-              <td className="px-4 py-3">
-                <Details document={document} />
-              </td>
-              <td className="px-4 py-3 whitespace-nowrap text-slate-600">
-                {dateFormat.format(new Date(document.uploadedAt))}
-              </td>
+    <div className="flex flex-col gap-4">
+      {deletedStatus}
+      <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white shadow-sm">
+        <table className="w-full text-left text-sm">
+          <thead className="border-b border-slate-200 text-slate-500">
+            <tr>
+              <th className="px-4 py-3 font-medium">{strings.documents.name}</th>
+              <th className="px-4 py-3 font-medium">{strings.documents.topics}</th>
+              <th className="px-4 py-3 font-medium">{strings.documents.statusColumn}</th>
+              <th className="px-4 py-3 font-medium">{strings.admin.details}</th>
+              <th className="px-4 py-3 font-medium">{strings.admin.uploadedAt}</th>
+              <th className="px-4 py-3 font-medium">
+                <span className="sr-only">{strings.admin.actions}</span>
+              </th>
             </tr>
-          ))}
-        </tbody>
-      </table>
+          </thead>
+          <tbody className="divide-y divide-slate-100">
+            {documents.data.map((document) => (
+              <tr key={document.id} className="align-top">
+                <td className="px-4 py-3 font-medium text-slate-900">{document.name}</td>
+                <td className="px-4 py-3">
+                  <DocumentTopics document={document} />
+                </td>
+                <td className="px-4 py-3 whitespace-nowrap">
+                  <DocumentStatusBadge status={document.status} />
+                </td>
+                <td className="px-4 py-3">
+                  <Details document={document} />
+                </td>
+                <td className="px-4 py-3 whitespace-nowrap text-slate-600">
+                  {dateFormat.format(new Date(document.uploadedAt))}
+                </td>
+                <td className="px-4 py-3 text-right">
+                  <DeleteDocument
+                    document={document}
+                    onDeleted={() => setDeletedName(document.name)}
+                  />
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
     </div>
+  )
+}
+
+/** Deletes a document after the admin confirms in a dialog: the chatbot never uses or cites it again. */
+function DeleteDocument({
+  document,
+  onDeleted,
+}: {
+  document: AdminDocument
+  onDeleted: () => void
+}) {
+  const [open, setOpen] = useState(false)
+  const remove = useDeleteDocument()
+  const s = strings.admin.deleteDocument
+
+  return (
+    <Dialog.Root
+      open={open}
+      onOpenChange={(next) => {
+        if (remove.isPending) return
+        if (next) remove.reset()
+        setOpen(next)
+      }}
+    >
+      <Dialog.Trigger
+        aria-label={s.label(document.name)}
+        className="rounded-md border border-red-200 bg-white px-3 py-1.5 text-xs font-medium text-red-700 hover:bg-red-50"
+      >
+        {s.button}
+      </Dialog.Trigger>
+      <Dialog.Portal>
+        <Dialog.Overlay className="fixed inset-0 z-40 bg-slate-900/50" />
+        <Dialog.Content
+          role="alertdialog"
+          className="fixed top-1/2 left-1/2 z-50 flex w-[calc(100vw-2rem)] max-w-md -translate-x-1/2 -translate-y-1/2 flex-col gap-4 rounded-xl bg-white p-6 shadow-xl"
+        >
+          <Dialog.Title className="text-lg font-semibold text-slate-900">{s.title}</Dialog.Title>
+          <Dialog.Description className="text-sm text-slate-700">
+            {s.description(document.name)}
+          </Dialog.Description>
+          {remove.isError && (
+            <p role="alert" className="rounded-md bg-red-50 p-3 text-sm text-red-800">
+              {s.failed}
+            </p>
+          )}
+          <div className="flex justify-end gap-2">
+            <Dialog.Close
+              disabled={remove.isPending}
+              className="rounded-md border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-60"
+            >
+              {s.cancel}
+            </Dialog.Close>
+            <button
+              type="button"
+              disabled={remove.isPending}
+              onClick={() =>
+                remove.mutate(document, {
+                  onSuccess: () => {
+                    setOpen(false)
+                    onDeleted()
+                  },
+                })
+              }
+              className="rounded-md bg-red-700 px-4 py-2 text-sm font-medium text-white hover:bg-red-800 disabled:opacity-60"
+            >
+              {remove.isPending ? s.deleting : s.confirm}
+            </button>
+          </div>
+        </Dialog.Content>
+      </Dialog.Portal>
+    </Dialog.Root>
   )
 }
 
@@ -305,9 +456,19 @@ function Details({ document }: { document: AdminDocument }) {
   if (document.processedWith) {
     const { embeddingModel, chunkLength, chunkOverlap } = document.processedWith
     return (
-      <span className="text-slate-600">
-        {strings.admin.processedWith(embeddingModel, chunkLength, chunkOverlap)}
-      </span>
+      <div className="flex flex-col items-start gap-1">
+        {document.outdated && (
+          <span
+            title={strings.admin.outdatedTitle}
+            className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-900"
+          >
+            {strings.admin.outdated}
+          </span>
+        )}
+        <span className="text-slate-600">
+          {strings.admin.processedWith(embeddingModel, chunkLength, chunkOverlap)}
+        </span>
+      </div>
     )
   }
   return null

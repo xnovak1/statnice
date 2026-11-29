@@ -10,6 +10,12 @@ public interface IDocumentRepository
     /// <summary>Saves a document's changed status together with the chunks it was split into.</summary>
     Task SaveProcessedAsync(Document document, IReadOnlyCollection<Chunk> chunks, CancellationToken cancellationToken);
 
+    /// <summary>
+    /// Saves a re-indexed document's changed status and replaces its chunks with the given ones (none
+    /// when it failed), at once, so a search never sees a mix of old and new chunks.
+    /// </summary>
+    Task SaveReindexedAsync(Document document, IReadOnlyCollection<Chunk> chunks, CancellationToken cancellationToken);
+
     /// <summary>All documents with their topics, newest first; only those of one topic when it is given.</summary>
     Task<IReadOnlyList<Document>> ListAsync(Guid? topicId, CancellationToken cancellationToken);
 
@@ -21,6 +27,10 @@ public interface IDocumentRepository
 
     /// <summary>Stores the changes to documents found with <see cref="FindForUpdateAsync"/>.</summary>
     Task SaveAsync(CancellationToken cancellationToken);
+
+    /// <summary>Deletes a document with its chunks and topic links.</summary>
+    /// <returns>Whether there was such a document.</returns>
+    Task<bool> DeleteAsync(Guid id, CancellationToken cancellationToken);
 
     /// <summary>A document's chunks in order.</summary>
     Task<IReadOnlyList<Chunk>> ListChunksAsync(Guid documentId, CancellationToken cancellationToken);

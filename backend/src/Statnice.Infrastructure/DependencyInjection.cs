@@ -60,6 +60,7 @@ public static class DependencyInjection
         services.AddSingleton<IPdfTextExtractor, PdfPigTextExtractor>();
         services.AddSingleton<ITokenCounter, TiktokenTokenCounter>();
         services.AddScoped<IPassageSearch, PassageSearch>();
+        services.AddHostedService<OutdatedDocumentsWarning>();
         services.AddGotenberg(configuration);
     }
 
