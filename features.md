@@ -51,8 +51,10 @@ The admin can upload new documents and delete existing ones.
 **Acceptance criteria**
 - Only the authenticated admin can upload or delete; other users cannot, both in the UI
   and on the API.
-- Supported formats: **PDF**, **HTML**, and **Microsoft Word** (`.doc`, `.docx`).
-  Word files are converted to PDF on upload, and the PDF is the stored document.
+- Supported formats: **PDF**, **HTML** (`.html`, `.htm`), and **Microsoft Word** (`.doc`, `.docx`).
+  Word files are converted to PDF on upload, and the PDF is the stored document. HTML files are
+  sanitized on upload (scripts, event handlers and other active content removed), and only the
+  sanitized file is stored and served.
 - An uploaded document is processed (text extraction, chunking, embedding) and becomes
   searchable by the chatbot.
 - **Processing status:** each document shows its status – *processing*, *ready*, or
@@ -80,7 +82,8 @@ Every user can browse the uploaded documents, open them in the app, and download
 **Acceptance criteria**
 - The document list and document viewer are available without logging in.
 - The document list can be filtered by exam topic (see F6).
-- Each document can be opened in the app (PDF and HTML viewer).
+- Each document can be opened in the app (PDF and HTML viewer). HTML documents are shown in a
+  sandboxed frame where scripts cannot run.
 - Each document can be downloaded (Word documents are downloaded as the converted PDF).
 
 ## F4 – Answers always cite their sources; citations are clickable
@@ -92,7 +95,8 @@ cited document and takes the user to the exact cited place.
 
 **Acceptance criteria**
 - Every answer that uses the documents includes at least one citation.
-- A citation identifies the document and the location within it (e.g. page / section).
+- A citation identifies the document and the location within it: the page for PDFs, the section
+  heading for HTML documents.
 - Clicking a citation opens the document in the viewer, scrolled to the cited place, with
   the cited passage highlighted.
 - Citations only refer to passages that were actually retrieved for the answer.

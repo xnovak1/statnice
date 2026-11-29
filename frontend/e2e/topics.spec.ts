@@ -50,7 +50,7 @@ test('the admin manages topics and assigns them to documents, and visitors filte
       await uploadTopics.getByLabel(topic).check()
     }
     await page
-      .getByLabel('Soubor PDF nebo Word')
+      .getByLabel('Soubor PDF, HTML nebo Word')
       .setInputFiles({ name, mimeType: 'application/pdf', buffer: pdfWithText([name, text]) })
     await page.getByRole('button', { name: 'Nahrát' }).click()
     await expect(page.getByRole('status')).toContainText(`Dokument ${name} byl nahrán`)

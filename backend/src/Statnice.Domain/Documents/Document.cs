@@ -134,6 +134,9 @@ public enum DocumentFormat
 
     /// <summary>Microsoft Word, <c>.doc</c> or <c>.docx</c>; only ever an original format.</summary>
     Word,
+
+    /// <summary>A web page, <c>.html</c> or <c>.htm</c>; stored sanitized, with an anchor on each block of text.</summary>
+    Html,
 }
 
 public enum DocumentStatus

@@ -3,13 +3,17 @@ import { documentFileUrl } from '../../api/client'
 import { paths } from '../../paths'
 import { strings } from '../../strings'
 import { DownloadLink } from './DownloadLink'
+import { HtmlViewer } from './HtmlViewer'
 import { LazyPdfViewer } from './LazyPdfViewer'
 import { useDocument } from './useDocument'
 
 /** The address parameter with the page to open the document at. */
 const pageParam = 'page'
 
-/** A document in the in-app viewer, open to everyone (F3); `?page=n` opens it at that page. */
+/**
+ * A document in the in-app viewer, open to everyone (F3): a PDF, where `?page=n` opens it at that page,
+ * or an HTML document in a sandboxed frame.
+ */
 export function DocumentPage() {
   const { id = '' } = useParams()
   const [searchParams] = useSearchParams()
@@ -41,10 +45,14 @@ export function DocumentPage() {
             <DownloadLink id={document.data.id} name={document.data.name} />
           </div>
           <div className="min-h-0 flex-1 overflow-hidden rounded-xl border border-slate-200">
-            <LazyPdfViewer
-              file={documentFileUrl(document.data.id)}
-              page={Number.isInteger(page) && page > 0 ? page : undefined}
-            />
+            {document.data.format === 'html' ? (
+              <HtmlViewer documentId={document.data.id} title={document.data.name} />
+            ) : (
+              <LazyPdfViewer
+                file={documentFileUrl(document.data.id)}
+                page={Number.isInteger(page) && page > 0 ? page : undefined}
+              />
+            )}
           </div>
         </>
       )}

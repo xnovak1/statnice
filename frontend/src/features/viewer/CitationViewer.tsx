@@ -2,13 +2,15 @@ import * as Dialog from '@radix-ui/react-dialog'
 import { type Citation, documentFileUrl } from '../../api/client'
 import { strings } from '../../strings'
 import { DownloadLink } from './DownloadLink'
+import { HtmlViewer } from './HtmlViewer'
 import { LazyPdfViewer } from './LazyPdfViewer'
 import { useDocument } from './useDocument'
 
 /**
- * The cited document in a dialog over the chat, scrolled to the cited passage with its lines
- * highlighted (F4). The chat stays as it is underneath; `citation` null closes it. A document the
- * admin has since deleted (an old answer) gets a message instead of a viewer that cannot load it.
+ * The cited document in a dialog over the chat, scrolled to the cited passage with it highlighted
+ * (F4): the lines of a PDF, or the cited elements of an HTML document. The chat stays as it is
+ * underneath; `citation` null closes it. A document the admin has since deleted (an old answer) gets
+ * a message instead of a viewer that cannot load it.
  */
 export function CitationViewer({
   citation,
@@ -54,6 +56,12 @@ export function CitationViewer({
                   <p role="alert" className="m-4 rounded-md bg-red-50 p-3 text-red-800">
                     {strings.viewer.deleted}
                   </p>
+                ) : citation.documentFormat === 'html' ? (
+                  <HtmlViewer
+                    documentId={citation.documentId}
+                    title={citation.documentName}
+                    anchors={citation.anchors}
+                  />
                 ) : (
                   <LazyPdfViewer
                     file={documentFileUrl(citation.documentId)}

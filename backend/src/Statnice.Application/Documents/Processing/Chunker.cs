@@ -130,7 +130,8 @@ public sealed class Chunker(ITokenCounter tokenCounter)
                 "\n\n",
                 _entries.GroupAdjacent(e => e.BlockIndex).Select(block => string.Join(' ', block.Select(e => e.Word.Text))));
             var regions = MergeLines(_entries.Select(e => e.Word.Region).OfType<Region>());
-            return new ChunkDraft(text, new ChunkLocation(regions.FirstOrDefault()?.Page, heading, regions));
+            var anchors = _entries.Select(e => e.Word.Anchor).OfType<string>().Distinct().ToList();
+            return new ChunkDraft(text, new ChunkLocation(regions.FirstOrDefault()?.Page, heading, regions, anchors));
         }
 
         /// <summary>Joins the boxes of consecutive words on the same line into one box per line.</summary>

@@ -22,7 +22,7 @@ export const strings = {
     statusColumn: 'Stav',
     download: 'Stáhnout',
     downloadLabel: (name: string) => `Stáhnout ${name}`,
-    formats: { pdf: 'PDF', word: 'Word' },
+    formats: { pdf: 'PDF', word: 'Word', html: 'HTML' },
     converted: (original: string, stored: string) => `${original} (převedeno do ${stored})`,
     statuses: { processing: 'Zpracovává se', ready: 'Připraveno', failed: 'Chyba zpracování' },
   },
@@ -41,8 +41,13 @@ export const strings = {
     newConversation: 'Nová konverzace',
     clearHistory: 'Vymazat historii',
     historyNote: 'Konverzace se ukládají jen v tomto prohlížeči.',
-    citation: (documentName: string, page: number | null) =>
-      page === null ? documentName : `${documentName}, s. ${page}`,
+    /** A citation names the page of a PDF, or the section of an HTML document. */
+    citation: (documentName: string, page: number | null, section: string | null) =>
+      page !== null
+        ? `${documentName}, s. ${page}`
+        : section !== null
+          ? `${documentName}, oddíl ${section}`
+          : documentName,
     errors: {
       providerError:
         'Asistent teď nemůže odpovědět, protože selhal poskytovatel AI. Zkuste to prosím za chvíli znovu.',
@@ -147,7 +152,7 @@ export const strings = {
     heading: 'Správa dokumentů',
     upload: {
       heading: 'Nahrát dokument',
-      file: 'Soubor PDF nebo Word',
+      file: 'Soubor PDF, HTML nebo Word',
       submit: 'Nahrát',
       submitting: 'Nahrávám a zpracovávám…',
       uploaded: (name: string) => `Dokument ${name} byl nahrán.`,
@@ -155,8 +160,10 @@ export const strings = {
         `Dokument ${name} byl nahrán, ale jeho zpracování selhalo.`,
       missingFile: 'Vyberte soubor k nahrání.',
       unsupportedFileType:
-        'Tento typ souboru není podporován. Nahrajte soubor PDF nebo Word (.doc, .docx).',
+        'Tento typ souboru není podporován. Nahrajte soubor PDF, HTML (.html, .htm) nebo Word (.doc, .docx).',
       invalidPdf: 'Soubor není platné PDF.',
+      invalidHtml:
+        'Soubor není platná webová stránka HTML. Uložte ji z prohlížeče jako HTML a nahrajte ji znovu.',
       invalidWord:
         'Soubor není platný dokument Word, nebo je poškozený. Uložte ho ve Wordu znovu a nahrajte ho.',
       conversionFailed:
@@ -203,6 +210,7 @@ export const strings = {
     failures: {
       noExtractableText:
         'PDF neobsahuje text, který by šlo přečíst (např. sken). Nahrajte PDF s textovou vrstvou.',
+      noExtractableTextHtml: 'Stránka HTML neobsahuje žádný text. Nahrajte stránku s textem.',
       embeddingFailed:
         'Nepodařilo se připravit dokument pro vyhledávání (chyba poskytovatele AI). Nahrajte ho prosím znovu později.',
       fileUnavailable:

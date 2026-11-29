@@ -4,12 +4,13 @@ An AI study assistant for preparing for the final master's degree exam (*státni
 Upload your school coursework and chat with an assistant that answers **based only on
 your documents**, using Retrieval-Augmented Generation (RAG).
 
-> 🚧 **Status:** in development. The admin can log in, manage exam topics, upload PDFs and Word
-> files with their topics, which are processed for search, delete them again and re-index them after a
-> change of the embedding model or chunk settings; everyone can list (and filter by topic),
-> open in the in-app PDF viewer and download them, and ask a question on the chat page (`/chat`),
-> optionally limited to one exam topic, to get a streamed answer with citations; clicking a citation
-> opens the PDF at the cited passage, highlighted. Follow-up questions are answered in the context of
+> 🚧 **Status:** in development. The admin can log in, manage exam topics, upload PDFs, HTML pages
+> (sanitized) and Word files with their topics, which are processed for search, delete them again and
+> re-index them after a change of the embedding model or chunk settings; everyone can list (and filter
+> by topic), open in the in-app viewer (PDF, or HTML in a sandboxed frame) and download them, and ask a
+> question on the chat page (`/chat`), optionally limited to one exam topic, to get a streamed answer
+> with citations; clicking a citation opens the document at the cited passage (a PDF's lines, an HTML
+> document's section), highlighted. Follow-up questions are answered in the context of
 > the conversation, and conversations are kept only in the browser (`localStorage`), listed in a
 > history sidebar and can be cleared. It deploys to Coolify with Docker Compose (see
 > [Deploy to Coolify](#deploy-to-coolify)). The other features in [`features.md`](./features.md) come next.
@@ -52,7 +53,7 @@ See the **Tech stack** section in [`CLAUDE.md`](./CLAUDE.md) for the full list o
 libraries and [`docs/adr/`](./docs/adr/) for the reasoning behind the key decisions.
 
 ### RAG flow
-1. Upload → validate → (Word → PDF conversion)
+1. Upload → validate → (Word → PDF conversion, HTML sanitizing)
 2. Extract text (with page/section metadata)
 3. Split into chunks
 4. Embed chunks and store them in pgvector
@@ -79,7 +80,7 @@ Aspire starts PostgreSQL (`pgvector/pgvector`), Gotenberg, the API and the Vite 
 and prints a link to its dashboard. Open the app at <http://localhost:5173>; the home page
 shows the database status read from `GET /api/status`. The API applies EF Core migrations on
 startup and creates the admin account from the configured credentials if it does not exist;
-log in at <http://localhost:5173/login> to reach the admin area (`/admin`), where PDFs are
+log in at <http://localhost:5173/login> to reach the admin area (`/admin`), where PDF, HTML and Word files are
 uploaded, deleted and re-indexed after a settings change (the API also logs a warning at startup when
 documents are outdated); the public list is at `/documents` (each document opens in the viewer at
 `/documents/<id>`, `?page=n` for a page) and the chat at `/chat`. There is no registration. All configuration keys are listed in [`.env.example`](./.env.example).

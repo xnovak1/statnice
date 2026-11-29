@@ -22,11 +22,20 @@ public sealed record AnswerDeltaEvent(string Text);
 public sealed record AnswerCitationsEvent(IReadOnlyList<CitationResponse> Citations);
 
 /// <summary>
-/// The passage behind <c>[Number]</c>: its document, the page it starts on and the boxes of its lines
-/// (PDF points from the page's top-left corner), so the viewer can open it there and highlight it (F4).
+/// The passage behind <c>[Number]</c>: its document and the format the viewer shows it in, and where it is,
+/// so the viewer can open it there and highlight it (F4). For a PDF, the page it starts on and the boxes of its
+/// lines (PDF points from the page's top-left corner); for HTML, the section <see cref="Heading"/> and the
+/// <see cref="Anchors"/> of the cited elements (their <c>data-anchor</c>), with no page or regions.
 /// </summary>
 public sealed record CitationResponse(
-    int Number, Guid DocumentId, string DocumentName, int? Page, string? Heading, IReadOnlyList<RegionResponse> Regions);
+    int Number,
+    Guid DocumentId,
+    string DocumentName,
+    DocumentFormatResponse DocumentFormat,
+    int? Page,
+    string? Heading,
+    IReadOnlyList<RegionResponse> Regions,
+    IReadOnlyList<string> Anchors);
 
 /// <summary>SSE event <c>done</c>: the answer is complete.</summary>
 public sealed record AnswerDoneEvent;
@@ -77,7 +86,9 @@ internal static class ChatContractMapping
             citation.Number,
             citation.DocumentId,
             citation.DocumentName,
+            citation.DocumentFormat.ToResponse(),
             citation.Location.Page,
             citation.Location.Heading,
-            [.. citation.Location.Regions.Select(r => r.ToResponse())]);
+            [.. citation.Location.Regions.Select(r => r.ToResponse())],
+            citation.Location.Anchors);
 }
