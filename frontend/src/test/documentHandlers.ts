@@ -5,6 +5,7 @@ import { server } from './server'
 export const readyDocument: AdminDocument = {
   id: '0198c3a4-0000-7000-8000-000000000001',
   name: 'Lineární algebra.pdf',
+  originalFormat: 'pdf',
   format: 'pdf',
   status: 'ready',
   uploadedAt: '2026-11-28T10:00:00+00:00',
@@ -17,9 +18,18 @@ export const readyDocument: AdminDocument = {
   },
 }
 
+export const wordDocument: AdminDocument = {
+  ...readyDocument,
+  id: '0198c3a4-0000-7000-8000-000000000003',
+  name: 'Grafy.docx',
+  originalFormat: 'word',
+  format: 'pdf',
+}
+
 export const failedDocument: AdminDocument = {
   id: '0198c3a4-0000-7000-8000-000000000002',
   name: 'Sken přednášky.pdf',
+  originalFormat: 'pdf',
   format: 'pdf',
   status: 'failed',
   uploadedAt: '2026-11-28T11:00:00+00:00',
@@ -33,9 +43,10 @@ export function stubDocuments(documents: AdminDocument[]) {
   server.use(
     http.get('/api/documents', () =>
       HttpResponse.json(
-        documents.map(({ id, name, format, status, uploadedAt }) => ({
+        documents.map(({ id, name, originalFormat, format, status, uploadedAt }) => ({
           id,
           name,
+          originalFormat,
           format,
           status,
           uploadedAt,

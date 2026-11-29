@@ -7,13 +7,15 @@ using Statnice.Domain.Documents;
 namespace Statnice.Application.Documents;
 
 /// <summary>
-/// Use case: the admin uploads a document. Processing is synchronous in v1: the file is stored, its
-/// text extracted, chunked and embedded, and the document ends ready or failed before this returns.
+/// Use case: the admin uploads a document. Processing is synchronous in v1: a Word file is converted
+/// to PDF, the PDF is stored, its text extracted, chunked and embedded, and the document ends ready or
+/// failed before this returns.
 /// </summary>
 public sealed partial class UploadDocumentHandler(
     IDocumentRepository documents,
     IFileStorage files,
     IPdfTextExtractor pdfTextExtractor,
+    IPdfConverter pdfConverter,
     Chunker chunker,
     IEmbeddingGenerator<string, Embedding<float>> embeddingGenerator,
     IOptions<ChunkingOptions> chunkingOptions,
@@ -32,7 +34,8 @@ public sealed partial class UploadDocumentHandler(
             return new UploadResult.Rejected(UploadRejection.FileTooLarge);
         }
 
-        if (!string.Equals(Path.GetExtension(file.FileName), ".pdf", StringComparison.OrdinalIgnoreCase))
+        var originalFormat = DocumentFiles.FormatOf(file.FileName);
+        if (originalFormat is null)
         {
             return new UploadResult.Rejected(UploadRejection.UnsupportedFileType);
         }
@@ -43,17 +46,29 @@ public sealed partial class UploadDocumentHandler(
             return new UploadResult.Rejected(UploadRejection.FileTooLarge);
         }
 
+        var invalid = originalFormat == DocumentFormat.Word ? UploadRejection.InvalidWord : UploadRejection.InvalidPdf;
         IReadOnlyList<TextBlock> blocks;
         try
         {
+            if (originalFormat == DocumentFormat.Word)
+            {
+                content = await pdfConverter.ConvertAsync(content, Path.GetFileName(file.FileName), cancellationToken);
+            }
+
             blocks = pdfTextExtractor.Extract(content);
         }
         catch (UnreadableDocumentException)
         {
-            return new UploadResult.Rejected(UploadRejection.InvalidPdf);
+            return new UploadResult.Rejected(invalid);
+        }
+        catch (PdfConversionException exception)
+        {
+            LogConversionFailed(exception);
+            return new UploadResult.Rejected(UploadRejection.ConversionFailed);
         }
 
-        var document = Document.Upload(Path.GetFileName(file.FileName), DocumentFormat.Pdf, content.Length, clock.GetUtcNow());
+        var document = Document.Upload(
+            Path.GetFileName(file.FileName), originalFormat.Value, DocumentFormat.Pdf, content.Length, clock.GetUtcNow());
         using (var stream = new MemoryStream(content, writable: false))
         {
             await files.SaveAsync(DocumentFiles.StorageKey(document), stream, cancellationToken);
@@ -114,6 +129,9 @@ public sealed partial class UploadDocumentHandler(
     [LoggerMessage(LogLevel.Information, "Processed document {DocumentId}: {Status} with {ChunkCount} chunks")]
     private partial void LogProcessed(Guid documentId, DocumentStatus status, int chunkCount);
 
+    [LoggerMessage(LogLevel.Error, "Converting an uploaded file to PDF failed")]
+    private partial void LogConversionFailed(Exception exception);
+
     [LoggerMessage(LogLevel.Error, "Embedding the chunks of document {DocumentId} failed")]
     private partial void LogEmbeddingFailed(Exception exception, Guid documentId);
 
@@ -160,6 +178,12 @@ public enum UploadRejection
 
     /// <summary>Named as a PDF, but not a PDF that can be read.</summary>
     InvalidPdf,
+
+    /// <summary>Named as a Word file, but not one the converter can read.</summary>
+    InvalidWord,
+
+    /// <summary>The Word file could not be converted to PDF for another reason, e.g. the converter is down.</summary>
+    ConversionFailed,
 
     /// <summary>Larger than <see cref="UploadOptions.MaxFileSizeMegabytes"/>.</summary>
     FileTooLarge,

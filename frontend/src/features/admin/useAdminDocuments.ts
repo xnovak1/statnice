@@ -20,7 +20,10 @@ export function useAdminDocuments() {
 
 /** Why the backend rejected an upload: its machine-readable `code` (see the API's problem responses). */
 export type UploadRejection =
-  | { code: 'missingFile' | 'unsupportedFileType' | 'invalidPdf' }
+  | {
+      code:
+        'missingFile' | 'unsupportedFileType' | 'invalidPdf' | 'invalidWord' | 'conversionFailed'
+    }
   | { code: 'fileTooLarge'; maxFileSizeBytes: number | null }
 
 export class UploadRejectedError extends Error {
@@ -32,7 +35,14 @@ export class UploadRejectedError extends Error {
   }
 }
 
-const knownCodes = new Set(['missingFile', 'unsupportedFileType', 'invalidPdf', 'fileTooLarge'])
+const knownCodes = new Set([
+  'missingFile',
+  'unsupportedFileType',
+  'invalidPdf',
+  'invalidWord',
+  'conversionFailed',
+  'fileTooLarge',
+])
 
 /** Uploads a document; processing is synchronous, so it resolves with the ready or failed document. */
 export function useUploadDocument() {

@@ -1,16 +1,11 @@
 using System.Net;
-using System.Net.Http.Headers;
 using System.Net.Http.Json;
+using static Statnice.Api.Tests.DocumentApi;
 
 namespace Statnice.Api.Tests;
 
 public sealed class DocumentsTests(PostgresFixture postgres)
 {
-    private static readonly Uri AdminDocumentsUri = new("/api/admin/documents", UriKind.Relative);
-    private static readonly Uri DocumentsUri = new("/api/documents", UriKind.Relative);
-
-    private static CancellationToken Ct => TestContext.Current.CancellationToken;
-
     [Fact]
     public async Task An_uploaded_pdf_with_text_ends_ready_with_the_settings_it_was_processed_with_and_is_listed_for_visitors()
     {
@@ -26,14 +21,14 @@ public sealed class DocumentsTests(PostgresFixture postgres)
         var document = await upload.Content.ReadFromJsonAsync<AdminDocumentBody>(Ct);
         Assert.NotNull(document);
         Assert.Equal("Lineární algebra.pdf", document.Name);
-        Assert.Equal("pdf", document.Format);
+        Assert.Equal(("pdf", "pdf"), (document.OriginalFormat, document.Format));
         Assert.Equal("ready", document.Status);
         Assert.Null(document.Failure);
         Assert.Equal(new ProcessingSettingsBody(ApiFactory.EmbeddingModel, 300, 30), document.ProcessedWith);
 
         using var visitor = factory.CreateBrowserClient();
         var listed = await visitor.GetFromJsonAsync<List<DocumentBody>>(DocumentsUri, Ct);
-        Assert.Equal([new DocumentBody(document.Id, "Lineární algebra.pdf", "pdf", "ready")], listed);
+        Assert.Equal([new DocumentBody(document.Id, "Lineární algebra.pdf", "pdf", "pdf", "ready")], listed);
     }
 
     [Fact]
@@ -146,7 +141,7 @@ public sealed class DocumentsTests(PostgresFixture postgres)
 
     [Theory]
     [InlineData("notes.txt", "plain text, not a PDF")]
-    [InlineData("notes.docx", "PK\u0003\u0004 a Word file")]
+    [InlineData("notes.odt", "PK\u0003\u0004 an OpenDocument file")]
     [InlineData("notes", "%PDF-1.7 no extension")]
     public async Task A_file_of_an_unsupported_type_is_rejected(string fileName, string content)
     {
@@ -211,47 +206,4 @@ public sealed class DocumentsTests(PostgresFixture postgres)
 
         await AssertRejectedAsync(upload, HttpStatusCode.BadRequest, "missingFile");
     }
-
-    private static async Task<ProblemBody> AssertRejectedAsync(HttpResponseMessage response, HttpStatusCode status, string code)
-    {
-        Assert.Equal(status, response.StatusCode);
-        Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
-        var problem = await response.Content.ReadFromJsonAsync<ProblemBody>(Ct);
-        Assert.Equal(code, problem?.Code);
-        return problem!;
-    }
-
-    private static async Task<HttpClient> LogInAsync(ApiFactory factory)
-    {
-        var client = factory.CreateBrowserClient();
-        var logIn = await client.PostAsJsonAsync(
-            new Uri("/api/auth/login", UriKind.Relative),
-            new { userName = ApiFactory.AdminUserName, password = ApiFactory.AdminPassword },
-            Ct);
-        Assert.Equal(HttpStatusCode.NoContent, logIn.StatusCode);
-        return client;
-    }
-
-    private static async Task<HttpResponseMessage> UploadAsync(HttpClient client, string fileName, byte[] content)
-    {
-        using var form = new MultipartFormDataContent();
-        var file = new ByteArrayContent(content);
-        file.Headers.ContentType = new MediaTypeHeaderValue("application/pdf");
-        form.Add(file, "file", fileName);
-        return await client.PostAsync(AdminDocumentsUri, form, Ct);
-    }
-
-    private sealed record DocumentBody(Guid Id, string Name, string Format, string Status);
-
-    private sealed record AdminDocumentBody(
-        Guid Id, string Name, string Format, string Status, string? Failure, ProcessingSettingsBody? ProcessedWith);
-
-    private sealed record ProblemBody(string? Code, long? MaxFileSizeBytes);
-
-    private sealed record ChunkBody(
-        int Index, string Text, int? Page, string? Heading, List<RegionBody> Regions, int EmbeddingDimensions);
-
-    private sealed record RegionBody(int Page, double X, double Y, double Width, double Height);
-
-    private sealed record ProcessingSettingsBody(string EmbeddingModel, int ChunkLength, int ChunkOverlap);
 }

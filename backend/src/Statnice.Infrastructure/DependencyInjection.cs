@@ -53,6 +53,36 @@ public static class DependencyInjection
         services.AddSingleton<IFileStorage, LocalFileStorage>();
         services.AddSingleton<IPdfTextExtractor, PdfPigTextExtractor>();
         services.AddSingleton<ITokenCounter, TiktokenTokenCounter>();
+        services.AddGotenberg(configuration);
+    }
+
+    /// <summary>Word → PDF conversion by the internal Gotenberg container.</summary>
+    private static void AddGotenberg(this IServiceCollection services, IConfiguration configuration)
+    {
+        services.AddOptions<GotenbergOptions>()
+            .Bind(configuration.GetSection(GotenbergOptions.SectionName))
+            .ValidateOnStart();
+        services.AddSingleton<IValidateOptions<GotenbergOptions>, GotenbergOptionsValidator>();
+
+        // Replacing the default resilience handler (from ServiceDefaults) is still marked experimental.
+#pragma warning disable EXTEXP0001
+        services.AddHttpClient<IPdfConverter, GotenbergPdfConverter>((provider, http) =>
+            {
+                http.BaseAddress = provider.GetRequiredService<IOptions<GotenbergOptions>>().Value.BaseUrl;
+                // The resilience handler below times out each attempt instead.
+                http.Timeout = Timeout.InfiniteTimeSpan;
+            })
+            // Converting a long document takes longer than the default 10 s per attempt; a failed
+            // conversion is retried once.
+            .RemoveAllResilienceHandlers()
+            .AddStandardResilienceHandler(options =>
+            {
+                options.AttemptTimeout.Timeout = TimeSpan.FromMinutes(2);
+                options.TotalRequestTimeout.Timeout = TimeSpan.FromMinutes(5);
+                options.CircuitBreaker.SamplingDuration = TimeSpan.FromMinutes(5);
+                options.Retry.MaxRetryAttempts = 1;
+            });
+#pragma warning restore EXTEXP0001
     }
 
     /// <summary>The AI provider (ADR-0001): the official OpenAI SDK pointed at OpenRouter, behind M.E.AI.</summary>

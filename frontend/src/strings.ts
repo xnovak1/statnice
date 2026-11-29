@@ -17,7 +17,8 @@ export const strings = {
     statusColumn: 'Stav',
     download: 'Stáhnout',
     downloadLabel: (name: string) => `Stáhnout ${name}`,
-    formats: { pdf: 'PDF' },
+    formats: { pdf: 'PDF', word: 'Word' },
+    converted: (original: string, stored: string) => `${original} (převedeno do ${stored})`,
     statuses: { processing: 'Zpracovává se', ready: 'Připraveno', failed: 'Chyba zpracování' },
   },
   status: {
@@ -47,15 +48,20 @@ export const strings = {
     heading: 'Správa dokumentů',
     upload: {
       heading: 'Nahrát dokument',
-      file: 'Soubor PDF',
+      file: 'Soubor PDF nebo Word',
       submit: 'Nahrát',
       submitting: 'Nahrávám a zpracovávám…',
       uploaded: (name: string) => `Dokument ${name} byl nahrán.`,
       uploadedButFailed: (name: string) =>
         `Dokument ${name} byl nahrán, ale jeho zpracování selhalo.`,
       missingFile: 'Vyberte soubor k nahrání.',
-      unsupportedFileType: 'Tento typ souboru není podporován. Nahrajte soubor PDF.',
+      unsupportedFileType:
+        'Tento typ souboru není podporován. Nahrajte soubor PDF nebo Word (.doc, .docx).',
       invalidPdf: 'Soubor není platné PDF.',
+      invalidWord:
+        'Soubor není platný dokument Word, nebo je poškozený. Uložte ho ve Wordu znovu a nahrajte ho.',
+      conversionFailed:
+        'Dokument Word se nepodařilo převést do PDF. Zkuste to prosím znovu později.',
       fileTooLarge: (maxMegabytes: number | null) =>
         maxMegabytes === null
           ? 'Soubor je příliš velký.'

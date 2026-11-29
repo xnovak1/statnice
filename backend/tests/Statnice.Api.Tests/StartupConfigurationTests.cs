@@ -46,6 +46,8 @@ public sealed class StartupConfigurationTests
     [InlineData("Chunking:Length", "8001", "'Chunking:Length' must be between 1 and 8000 tokens")]
     [InlineData("Chunking:Overlap", "-1", "'Chunking:Overlap' must be at least 0 and less than 'Chunking:Length'")]
     [InlineData("Chunking:Overlap", "512", "'Chunking:Overlap' must be at least 0 and less than 'Chunking:Length'")]
+    [InlineData("Gotenberg:BaseUrl", null, "'Gotenberg:BaseUrl' is required")]
+    [InlineData("Gotenberg:BaseUrl", "gotenberg:3000", "'Gotenberg:BaseUrl' must be an absolute http or https URL")]
     [InlineData("Uploads:MaxFileSizeMegabytes", "0", "'Uploads:MaxFileSizeMegabytes' must be a positive number of megabytes")]
     public void Startup_fails_with_a_clear_error_when_a_document_processing_setting_is_invalid(
         string key, string? value, string message)

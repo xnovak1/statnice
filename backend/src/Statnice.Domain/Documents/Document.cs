@@ -7,10 +7,12 @@ namespace Statnice.Domain.Documents;
 /// </summary>
 public sealed class Document
 {
-    private Document(Guid id, string name, DocumentFormat format, long sizeBytes, DateTimeOffset uploadedAt)
+    private Document(
+        Guid id, string name, DocumentFormat originalFormat, DocumentFormat format, long sizeBytes, DateTimeOffset uploadedAt)
     {
         Id = id;
         Name = name;
+        OriginalFormat = originalFormat;
         Format = format;
         SizeBytes = sizeBytes;
         UploadedAt = uploadedAt;
@@ -22,8 +24,16 @@ public sealed class Document
     /// <summary>The uploaded file's name, shown to users and used for downloads.</summary>
     public string Name { get; private set; }
 
+    /// <summary>The format the file was uploaded in.</summary>
+    public DocumentFormat OriginalFormat { get; private set; }
+
+    /// <summary>
+    /// The format of the stored file, which chunks point into and visitors download: Word files are
+    /// converted to PDF on upload and only the PDF is kept.
+    /// </summary>
     public DocumentFormat Format { get; private set; }
 
+    /// <summary>The size of the stored file.</summary>
     public long SizeBytes { get; private set; }
 
     public DateTimeOffset UploadedAt { get; private set; }
@@ -36,11 +46,26 @@ public sealed class Document
     /// <summary>The settings the chunks were made with (ADR-0002), once the document is ready.</summary>
     public ProcessingSettings? ProcessedWith { get; private set; }
 
-    public static Document Upload(string name, DocumentFormat format, long sizeBytes, DateTimeOffset uploadedAt)
+    /// <summary>
+    /// A newly uploaded document, stored in <paramref name="format"/>: as uploaded, or converted to PDF
+    /// when <paramref name="originalFormat"/> is Word.
+    /// </summary>
+    public static Document Upload(
+        string name, DocumentFormat originalFormat, DocumentFormat format, long sizeBytes, DateTimeOffset uploadedAt)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
         ArgumentOutOfRangeException.ThrowIfNegative(sizeBytes);
-        return new Document(Guid.CreateVersion7(uploadedAt), name.Trim(), format, sizeBytes, uploadedAt);
+        if (format == DocumentFormat.Word)
+        {
+            throw new ArgumentException("Word files are stored converted to PDF.", nameof(format));
+        }
+
+        if (originalFormat != format && originalFormat != DocumentFormat.Word)
+        {
+            throw new ArgumentException($"A {originalFormat} file is stored as it was uploaded, not as {format}.", nameof(format));
+        }
+
+        return new Document(Guid.CreateVersion7(uploadedAt), name.Trim(), originalFormat, format, sizeBytes, uploadedAt);
     }
 
     public void MarkReady(ProcessingSettings settings)
@@ -70,6 +95,9 @@ public sealed class Document
 public enum DocumentFormat
 {
     Pdf,
+
+    /// <summary>Microsoft Word, <c>.doc</c> or <c>.docx</c>; only ever an original format.</summary>
+    Word,
 }
 
 public enum DocumentStatus

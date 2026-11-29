@@ -12,6 +12,8 @@ namespace Statnice.Api.Tests;
 /// <summary>
 /// Runs the real API in memory with the given database connection string and admin credentials.
 /// Only the AI provider is faked: <see cref="Embeddings"/> replaces OpenRouter at the embedding port.
+/// Word conversion goes to <see cref="UnreachableGotenberg"/> unless a test sets <c>Gotenberg:BaseUrl</c>
+/// to a <see cref="GotenbergFixture"/>.
 /// </summary>
 public sealed class ApiFactory(
     string? connectionString,
@@ -25,6 +27,9 @@ public sealed class ApiFactory(
     public static readonly IPAddress NginxAddress = IPAddress.Parse("172.18.0.5");
 
     public const string EmbeddingModel = "test/embedding-model";
+
+    /// <summary>A Gotenberg address nothing listens on (port 9 is the discard service).</summary>
+    public const string UnreachableGotenberg = "http://127.0.0.1:9";
 
     private readonly string _storagePath = Path.Combine(Path.GetTempPath(), $"statnice-test-{Guid.NewGuid():N}");
 
@@ -64,6 +69,7 @@ public sealed class ApiFactory(
         builder.UseSetting("OpenRouter:ApiKey", "test-api-key");
         builder.UseSetting("OpenRouter:EmbeddingModel", EmbeddingModel);
         builder.UseSetting("Storage:Path", _storagePath);
+        builder.UseSetting("Gotenberg:BaseUrl", UnreachableGotenberg);
         foreach (var (key, value) in Settings)
         {
             builder.UseSetting(key, value);

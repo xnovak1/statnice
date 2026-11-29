@@ -11,7 +11,7 @@ import {
 
 const dateFormat = new Intl.DateTimeFormat('cs-CZ', { dateStyle: 'medium', timeStyle: 'short' })
 
-/** The admin's documents (F2): upload a PDF, and see each document's status and why it failed. */
+/** The admin's documents (F2): upload a PDF or Word file, and see each document's status and why it failed. */
 export function AdminDocumentsPage() {
   return (
     <main className="mx-auto flex max-w-5xl flex-col gap-8 px-4 py-12">
@@ -56,7 +56,7 @@ function UploadForm() {
             key={inputKey}
             type="file"
             name="file"
-            accept=".pdf,application/pdf"
+            accept={acceptedFiles}
             onChange={(event) => setFile(event.target.files?.[0] ?? null)}
             className="text-sm font-normal text-slate-900 file:mr-3 file:rounded-md file:border file:border-slate-300 file:bg-white file:px-3 file:py-1.5 file:text-slate-700"
           />
@@ -87,6 +87,16 @@ function UploadForm() {
   )
 }
 
+/** PDF and Word files (Word is converted to PDF by the backend), by extension and media type. */
+const acceptedFiles = [
+  '.pdf',
+  'application/pdf',
+  '.doc',
+  'application/msword',
+  '.docx',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+].join(',')
+
 function describeRejection(rejection: UploadRejection): string {
   switch (rejection.code) {
     case 'missingFile':
@@ -95,6 +105,10 @@ function describeRejection(rejection: UploadRejection): string {
       return strings.admin.upload.unsupportedFileType
     case 'invalidPdf':
       return strings.admin.upload.invalidPdf
+    case 'invalidWord':
+      return strings.admin.upload.invalidWord
+    case 'conversionFailed':
+      return strings.admin.upload.conversionFailed
     case 'fileTooLarge':
       return strings.admin.upload.fileTooLarge(
         rejection.maxFileSizeBytes === null

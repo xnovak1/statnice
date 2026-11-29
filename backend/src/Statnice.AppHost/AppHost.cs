@@ -7,9 +7,11 @@ var postgres = builder.AddPostgres("postgres")
     .WithDataVolume("statnice-postgres-data");
 var database = postgres.AddDatabase("statnice");
 
-// Word → PDF conversion (LibreOffice behind an HTTP API); used from the Word upload ticket on.
-builder.AddContainer("gotenberg", "gotenberg/gotenberg", "9.10.3")
-    .WithHttpEndpoint(targetPort: 3000, name: "http");
+// Word → PDF conversion (LibreOffice behind an HTTP API). Only the API calls it; it has no external
+// endpoint. Keep the image in sync with Statnice.Api.Tests (GotenbergFixture).
+var gotenberg = builder.AddContainer("gotenberg", "gotenberg/gotenberg", "9.10.3")
+    .WithHttpEndpoint(targetPort: 3000, name: "http")
+    .WithHttpHealthCheck("/health");
 
 // The single admin account (F7), created by the API at first start. Set the password once with
 // `dotnet user-secrets set Parameters:admin-password "<at least 12 characters>" --project backend/src/Statnice.AppHost`
@@ -31,7 +33,9 @@ var api = builder.AddDotnetProject("api", "../Statnice.Api/Statnice.Api.csproj")
     .WithEnvironment("Admin__Password", adminPassword)
     .WithEnvironment("OpenRouter__ApiKey", openRouterApiKey)
     .WithEnvironment("Storage__Path", storagePath)
+    .WithEnvironment("Gotenberg__BaseUrl", gotenberg.GetEndpoint("http"))
     .WaitFor(database)
+    .WaitFor(gotenberg)
     .WithHttpHealthCheck("/health");
 
 // The Vite dev server proxies /api to the backend, so the browser sees one origin like in production.
