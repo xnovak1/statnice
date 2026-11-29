@@ -28,7 +28,7 @@ test('a follow-up is answered in context, and the conversation is kept in the br
   await page.getByRole('button', { name: 'Zeptat se' }).click()
   const answers = page.getByRole('article', { name: 'Odpověď' })
   await expect(answers.first().getByRole('button', { name: `Otevřít ${name}, s. 1` })).toBeVisible()
-  await page.getByLabel('Vaše otázka').fill('And why does that hold?')
+  await page.getByLabel('Vaše otázka').fill('Proč?')
   await page.getByRole('button', { name: 'Zeptat se' }).click()
   await expect(answers).toHaveCount(2)
   await expect(answers.nth(1).getByRole('button', { name: `Otevřít ${name}, s. 1` })).toBeVisible()
