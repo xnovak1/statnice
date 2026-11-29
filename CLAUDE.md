@@ -10,9 +10,8 @@ the basis of uploaded school coursework**, using Retrieval-Augmented Generation 
 
 > Status: walking skeleton (issue #7), admin login (issue #9), PDF upload (issue #10), asking a
 > question (issue #11), Word upload (issue #12), exam topics (issue #13) and the chat's topic filter
-> (issue #16): the admin manages exam
-> topics and uploads PDFs and Word files (converted to PDF by Gotenberg) with their topics, which are
-> extracted, chunked and embedded synchronously; visitors list them, filter the list by one topic and
+> (issue #16): the admin manages exam topics and uploads PDFs and Word files (converted to PDF by
+> Gotenberg) with their topics, which are extracted, chunked and embedded synchronously; visitors list them, filter the list by one topic and
 > download them, and ask one question per conversation on `/chat`, optionally limited to one exam
 > topic, answered over SSE with citations. Follow-up questions come next.
 
@@ -179,12 +178,13 @@ Notes for working in the skeleton:
   text itself, so they never reach the client (ADR-0003). The OpenAPI document describes the stream
   with `AnswerStreamEvents` (one property per event type) so the frontend's types are generated; the
   frontend reads it with `fetch` in `features/chat/answerStream.ts` (EventSource cannot POST) and
-  turns markers into chips with `remarkCitations`. An optional `topicId` limits retrieval to that topic's
-  documents (`AskQuestionHandler.CheckAsync` rejects an unknown one as `unknownTopic`, 400); `PassageSearch`
-  filters through `DocumentTopics` with `SET LOCAL hnsw.iterative_scan = strict_order`, so the HNSW scan still
-  returns `TopK` chunks. Without a topic every document is searched, those with no topic included. The chat
-  page picks it with `TopicSelect` (Radix Select; jsdom polyfills for it are in `src/test/setup.ts`). Never log question or answer text: provider
-  failures log only the exception type. API tests fake the chat model with `FakeChatClient`
+  turns markers into chips with `remarkCitations`. An optional `topicId` limits retrieval to that
+  topic's documents (`AskQuestionHandler.CheckAsync` rejects an unknown one as `unknownTopic`, 400);
+  `PassageSearch` filters through `DocumentTopics` with `SET LOCAL hnsw.iterative_scan = strict_order`,
+  so the HNSW scan still returns `TopK` chunks. Without a topic every document is searched, those with
+  no topic included. The chat page picks it with `TopicSelect` (Radix Select; jsdom polyfills for it
+  are in `src/test/setup.ts`). Never log question or answer text: provider failures log only the
+  exception type. API tests fake the chat model with `FakeChatClient`
   (`ApiFactory.Chat`, records prompts) and capture all logs in `ApiFactory.Logs`.
 - Exam topics (F6): `ExamTopic` (Domain) has a unique name, trimmed with white space collapsed and
   compared ignoring case by the use cases (`TopicNames`; a unique index on `Name` is the backstop).

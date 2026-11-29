@@ -26,8 +26,9 @@ export class AnswerRequestError extends Error {
 export const maxQuestionLength = 2000
 
 /**
- * Asks a question, from the documents of `topicId` or of all topics when it is `null`, and calls `onEvent` for each Server-Sent Event of the answer. `EventSource` cannot
- * POST, so the stream is read with fetch. Rejects with an {@link AnswerRequestError} when no stream starts.
+ * Asks a question, from the documents of `topicId` or of all topics when it is `null`, and calls
+ * `onEvent` for each Server-Sent Event of the answer. `EventSource` cannot POST, so the stream is
+ * read with fetch. Rejects with an {@link AnswerRequestError} when no stream starts.
  */
 export async function streamAnswer(
   request: AskQuestionRequest,

@@ -5,7 +5,7 @@ namespace Statnice.Api.Endpoints.Chat;
 
 /// <summary>
 /// A question to answer from the documents, in Czech or English: only from those of the exam topic
-/// <see cref="TopicId"/>, or from every document when it is left out.
+/// <c>topicId</c>, or from every document when it is left out.
 /// </summary>
 public sealed record AskQuestionRequest(string? Question, Guid? TopicId = null);
 

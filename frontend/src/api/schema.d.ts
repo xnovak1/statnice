@@ -280,7 +280,7 @@ export interface components {
         };
         /**
          * @description A question to answer from the documents, in Czech or English: only from those of the exam topic
-         *     Guid? AskQuestionRequest.TopicId, or from every document when it is left out.
+         *     `topicId`, or from every document when it is left out.
          */
         AskQuestionRequest: {
             question: null | string;
