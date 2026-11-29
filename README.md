@@ -10,7 +10,8 @@ your documents**, using Retrieval-Augmented Generation (RAG).
 > optionally limited to one exam topic, to get a streamed answer with citations; clicking a citation
 > opens the PDF at the cited passage, highlighted. Follow-up questions are answered in the context of
 > the conversation, and conversations are kept only in the browser (`localStorage`), listed in a
-> history sidebar and can be cleared. The other features in [`features.md`](./features.md) come next.
+> history sidebar and can be cleared. It deploys to Coolify with Docker Compose (see
+> [Deploy to Coolify](#deploy-to-coolify)). The other features in [`features.md`](./features.md) come next.
 
 ## Features (planned)
 See [`features.md`](./features.md) for the detailed list of use cases and features.
@@ -123,6 +124,57 @@ on every build; the typed frontend client is generated from it:
 cd frontend && npm run generate:api
 ```
 Commit both the OpenAPI document and `frontend/src/api/schema.d.ts`.
+
+## Deploy to Coolify
+Production runs on a VPS with [Coolify](https://coolify.io/) from the hand-written
+[`deploy/docker-compose.yml`](./deploy/docker-compose.yml) ([ADR-0004](./docs/adr/0004-aspire-locally-handwritten-compose-for-coolify.md)).
+Deployment is manual for now.
+
+| Service    | Image / build                                   | Reachable from                              |
+|------------|-------------------------------------------------|---------------------------------------------|
+| `frontend` | [`frontend/Dockerfile`](./frontend/Dockerfile): Node builds the SPA, nginx serves it | the internet (the only published port) |
+| `backend`  | [`backend/Dockerfile`](./backend/Dockerfile): `Statnice.Api` on port 8080 | nginx only (`/api`)                         |
+| `postgres` | `pgvector/pgvector:0.8.7-pg17`, volume `postgres-data` | the backend only (network without internet access) |
+| `gotenberg`| `gotenberg/gotenberg:9.10.3`                    | the backend only (network without internet access) |
+
+nginx ([`frontend/nginx/default.conf.template`](./frontend/nginx/default.conf.template),
+[ADR-0005](./docs/adr/0005-nginx-frontend-proxies-api.md)) serves the SPA with a history fallback
+(unknown paths get `index.html`), proxies `/api` to the backend with `X-Forwarded-For`, and turns
+response buffering off for the SSE chat endpoint `/api/chat`, so answers stream. Uploaded files are
+kept in the `storage` volume. The backend applies EF Core migrations when it starts (before it takes
+requests; EF Core holds a migration lock while it does) and creates the admin account if it does not
+exist, so a deployment needs no separate migration step.
+
+1. In Coolify, create a resource from this Git repository with the **Docker Compose** build pack,
+   base directory `/` and Docker Compose location `/deploy/docker-compose.yml`.
+2. Set the environment variables. Every key is explained in [`.env.example`](./.env.example);
+   `POSTGRES_PASSWORD`, `Admin__Password` (at least 12 characters) and `OpenRouter__ApiKey` are
+   required, the rest have defaults. Set `POSTGRES_PASSWORD` before the first deployment: the
+   database keeps the password it was created with.
+3. Give the `frontend` service the domain (port 80 in the container); Coolify's proxy provides
+   HTTPS. The admin cookie is `Secure`, so the app must be opened over HTTPS. Do not give a domain or
+   a port to the other services.
+4. Deploy. Log in at `https://<domain>/login` with `Admin__UserName` / `Admin__Password`.
+5. Optionally check that answers stream through the proxies: `cd frontend && SMOKE_BASE_URL=https://<domain> npm run smoke:stream`
+   (asks one question, so it makes one paid OpenRouter request).
+
+To redeploy, deploy again in Coolify; the volumes keep the database and the uploaded files. There
+are no backups yet.
+
+Without Coolify, the same file runs with Docker Compose:
+`cp .env.example deploy/.env`, fill it in, then `docker compose -f deploy/docker-compose.yml up -d --build`;
+the app is on `http://localhost:${FRONTEND_PORT:-8080}`.
+
+### Smoke check of the Compose stack
+```bash
+deploy/smoke-check.sh
+```
+It builds and starts the Compose stack on port `SMOKE_PORT` (default 8088) with the fake OpenRouter
+in place of the real one ([`deploy/docker-compose.smoke.yml`](./deploy/docker-compose.smoke.yml),
+pausing 150 ms between pieces of the answer), checks that `/` and a client-side route serve the SPA,
+asks a question through nginx and fails unless the answer arrives as several `delta` events read
+at different times ([`frontend/e2e/stream-smoke-check.ts`](./frontend/e2e/stream-smoke-check.ts)),
+then removes the stack and its volumes. It needs Docker with Compose and Node.js.
 
 ## Working with AI assistants
 This repository is set up for [Claude Code](https://claude.com/claude-code):

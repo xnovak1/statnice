@@ -6,12 +6,16 @@
  * - `POST /embeddings` returns 1536-dimensional bag-of-words vectors (each word hashed to a dimension),
  *   so passages that share words with a question are retrieved for it.
  * - `POST /chat/completions` streams an answer that cites the numbered source sharing the most words with
- *   the question, quoting its last line, or says that the documents do not contain the answer.
+ *   the question, quoting its last line, or says that the documents do not contain the answer. With
+ *   `FAKE_OPENROUTER_CHUNK_DELAY_MS` it pauses that long between pieces, like a real model, so a proxy
+ *   that buffers the stream is caught (`deploy/smoke-check.sh`).
  */
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
+import { setTimeout as sleep } from 'node:timers/promises'
 
 const dimensions = 1536
 const port = Number(process.env.FAKE_OPENROUTER_PORT ?? 4010)
+const chunkDelayMs = Number(process.env.FAKE_OPENROUTER_CHUNK_DELAY_MS ?? 0)
 
 const words = (text: string) => text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []
 
@@ -98,7 +102,7 @@ function embeddings(body: Record<string, unknown>, response: ServerResponse) {
   )
 }
 
-function chat(body: Record<string, unknown>, response: ServerResponse) {
+async function chat(body: Record<string, unknown>, response: ServerResponse) {
   const messages = body.messages as { role: string; content: string | { text?: string }[] }[]
   const last = messages.findLast((m) => m.role === 'user')
   const prompt =
@@ -117,8 +121,10 @@ function chat(body: Record<string, unknown>, response: ServerResponse) {
 
   response.writeHead(200, { 'Content-Type': 'text/event-stream' })
   response.write(chunk({ role: 'assistant', content: '' }, null))
-  for (const piece of text.match(/.{1,12}/gsu) ?? [])
+  for (const piece of text.match(/.{1,12}/gsu) ?? []) {
+    if (chunkDelayMs > 0) await sleep(chunkDelayMs)
     response.write(chunk({ content: piece }, null))
+  }
   response.write(chunk({}, 'stop'))
   response.end('data: [DONE]\n\n')
 }
@@ -130,7 +136,7 @@ createServer(async (request, response) => {
       return embeddings(await readJson(request), response)
     }
     if (request.method === 'POST' && path.endsWith('/chat/completions')) {
-      return chat(await readJson(request), response)
+      return await chat(await readJson(request), response)
     }
     response.writeHead(404).end()
   } catch (error) {
