@@ -1,0 +1,96 @@
+# Production stack for Coolify (ADR-0004), written by hand; local development uses Aspire instead
+# (backend/src/Statnice.AppHost), so keep the two in sync. See README.md, "Deploy to Coolify".
+#
+# Only the frontend (nginx, ADR-0005) publishes a port; the backend, Postgres and Gotenberg are reachable
+# only from inside the stack. Every setting comes from the environment: each variable used below is
+# listed and explained in .env.example, and the ones marked :? are required.
+name: statnice
+
+services:
+  frontend:
+    build: ../frontend
+    restart: unless-stopped
+    depends_on:
+      - backend
+    ports:
+      - '${FRONTEND_PORT:-8080}:80'
+    environment:
+      CLIENT_MAX_BODY_SIZE: ${NGINX_CLIENT_MAX_BODY_SIZE:-55m}
+    networks:
+      - public
+    healthcheck:
+      test: ['CMD', 'wget', '-q', '--spider', 'http://127.0.0.1/']
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+  backend:
+    build: ../backend
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      gotenberg:
+        condition: service_healthy
+    environment:
+      ConnectionStrings__statnice: Host=postgres;Port=5432;Database=statnice;Username=statnice;Password=${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
+      Admin__UserName: ${Admin__UserName:-admin}
+      Admin__Password: ${Admin__Password:?Set Admin__Password (at least 12 characters)}
+      OpenRouter__ApiKey: ${OpenRouter__ApiKey:?Set OpenRouter__ApiKey}
+      OpenRouter__EmbeddingModel: ${OpenRouter__EmbeddingModel:-openai/text-embedding-3-small}
+      OpenRouter__ChatModel: ${OpenRouter__ChatModel:-openai/gpt-4.1-mini}
+      OpenRouter__BaseUrl: ${OpenRouter__BaseUrl:-https://openrouter.ai/api/v1}
+      Chunking__Length: ${Chunking__Length:-512}
+      Chunking__Overlap: ${Chunking__Overlap:-64}
+      Retrieval__TopK: ${Retrieval__TopK:-8}
+      Uploads__MaxFileSizeMegabytes: ${Uploads__MaxFileSizeMegabytes:-50}
+      Gotenberg__BaseUrl: http://gotenberg:3000
+      Gotenberg__TimeoutSeconds: ${Gotenberg__TimeoutSeconds:-120}
+      Storage__Path: /data/storage
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
+    volumes:
+      - storage:/data/storage
+    # public: reached by nginx and reaches OpenRouter; internal: Postgres and Gotenberg.
+    networks:
+      - public
+      - internal
+
+  # Keep the image in sync with Statnice.AppHost and Statnice.Api.Tests (PostgresFixture).
+  postgres:
+    image: pgvector/pgvector:0.8.7-pg17
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: statnice
+      POSTGRES_USER: statnice
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    networks:
+      - internal
+    healthcheck:
+      test: ['CMD', 'pg_isready', '-U', 'statnice', '-d', 'statnice']
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  # Word → PDF. Keep the image in sync with Statnice.AppHost and Statnice.Api.Tests (GotenbergFixture).
+  gotenberg:
+    image: gotenberg/gotenberg:9.10.3
+    restart: unless-stopped
+    networks:
+      - internal
+    healthcheck:
+      test: ['CMD', 'curl', '-fsS', 'http://localhost:3000/health']
+      interval: 30s
+      timeout: 5s
+      retries: 5
+
+networks:
+  public: {}
+  # No route to the outside world: Postgres and Gotenberg talk only to the backend.
+  internal:
+    internal: true
+
+volumes:
+  postgres-data: {}
+  storage: {}

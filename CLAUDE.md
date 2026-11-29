@@ -13,7 +13,8 @@ the basis of uploaded school coursework**, using Retrieval-Augmented Generation 
 > (issue #16), the citation viewer (issue #15) and deleting a document (issue #22): the admin manages exam topics, uploads PDFs and Word files (converted to PDF by
 > Gotenberg) with their topics and deletes documents after confirming, which are extracted, chunked and embedded synchronously; visitors list them, filter the list by one topic,
 > open them in the PDF viewer and download them, and ask one question per conversation on `/chat`, optionally limited to one exam
-> topic, answered over SSE with citations that open the cited passage highlighted. Follow-up questions come next.
+> topic, answered over SSE with citations that open the cited passage highlighted. The production stack (issue #20) is
+> `deploy/docker-compose.yml` for Coolify. Follow-up questions come next.
 
 ### Core features
 The full list of use cases and features, with acceptance criteria, is in
@@ -114,8 +115,10 @@ backend/
     Statnice.Api.Tests/          # WebApplicationFactory + Testcontainers, end to end through the API
     Statnice.Architecture.Tests/ # enforces the dependency rule
   Statnice.slnx
-frontend/                    # Vite + React + TS, Dockerfile with nginx
+frontend/                    # Vite + React + TS, Dockerfile with nginx (nginx/default.conf.template)
+backend/Dockerfile           # Statnice.Api image
 deploy/docker-compose.yml    # for Coolify
+deploy/smoke-check.sh        # builds the stack with docker-compose.smoke.yml, checks SSE streams through nginx
 .github/workflows/ci.yml
 ```
 
@@ -131,6 +134,7 @@ Run from the repository root unless a directory is given.
 | New EF Core migration | `cd backend && dotnet tool restore && dotnet ef migrations add <Name> --project src/Statnice.Infrastructure --startup-project src/Statnice.Infrastructure --output-dir Persistence/Migrations` |
 | Frontend tests / types / lint / format | `cd frontend && npm test` / `npm run typecheck` / `npm run lint` / `npm run format:check` |
 | End-to-end tests | `cd frontend && npm run fake:openrouter`, start Aspire with `OpenRouter__BaseUrl=http://localhost:4010`, then `E2E_ADMIN_PASSWORD=<password> npm run test:e2e` (set `PLAYWRIGHT_CHROMIUM_PATH` to reuse an installed Chromium) |
+| Smoke check of the production Compose stack | `deploy/smoke-check.sh` (Docker + Node; frontend on port `SMOKE_PORT`, default 8088) |
 | Regenerate the API client | `cd frontend && npm run generate:api` (builds the API, which writes `backend/src/Statnice.Api/openapi/statnice-api.json`, then runs `openapi-typescript`); commit both files |
 
 Notes for working in the skeleton:
@@ -212,6 +216,16 @@ Notes for working in the skeleton:
   `PUT /api/admin/documents/{id}/topics`; an unknown topic is `unknownTopic` (400). `GET /api/documents?topicId=`
   filters the list; the frontend keeps the chosen topic in `/documents?topic=<id>`. Topics are ordered by
   the database, so handlers that change a document re-read it for the response. API tests use `TopicApi`.
+- Production (issue #20, ADR-0004/0005): `deploy/docker-compose.yml` runs `frontend` (the only published port;
+  `frontend/Dockerfile`, nginx from `frontend/nginx/default.conf.template`), `backend` (`backend/Dockerfile`),
+  `postgres` and `gotenberg`; the last two are on a network without internet access. nginx serves the SPA with a
+  history fallback, proxies `/api` (resolving `backend` per request through Docker's DNS) and has buffering off on
+  `/api/chat`; the backend also sends `X-Accel-Buffering: no`. Migrations run at start (`DatabaseMigrator`). Every
+  variable the Compose file reads is in `.env.example`; keep images in sync with `Statnice.AppHost` and the API tests.
+  `deploy/smoke-check.sh` builds the stack with the slow-streaming fake OpenRouter (`docker-compose.smoke.yml`,
+  `FAKE_OPENROUTER_CHUNK_DELAY_MS`) and runs `frontend/e2e/stream-smoke-check.ts` (`npm run smoke:stream`), which
+  fails when the answer's `delta` events arrive in one buffered piece. Images build inside Docker, so a build
+  behind a TLS-intercepting proxy needs its CA in the base images.
 - Running the stack without an OpenRouter key: point `OpenRouter:BaseUrl` at any
   OpenAI-compatible endpoint with `/embeddings` (1536-dimensional vectors) and streaming
   `/chat/completions`.

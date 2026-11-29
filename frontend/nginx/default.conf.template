@@ -1,0 +1,75 @@
+# The only public container (ADR-0005): serves the built SPA and proxies /api to the internal backend.
+# The official nginx image fills in ${...} from the environment at start (see deploy/docker-compose.yml).
+
+# Docker's embedded DNS; resolving per request keeps working when the backend container is recreated.
+resolver 127.0.0.11 valid=10s ipv6=off;
+
+# Keep the scheme Coolify's proxy saw (HTTPS); without a proxy in front it is ours.
+map $http_x_forwarded_proto $forwarded_proto {
+    default $http_x_forwarded_proto;
+    ''      $scheme;
+}
+
+server {
+    listen 80;
+    server_name _;
+    server_tokens off;
+
+    root /usr/share/nginx/html;
+
+    gzip on;
+    gzip_types text/css application/javascript application/json image/svg+xml;
+
+    add_header X-Content-Type-Options nosniff always;
+    add_header Referrer-Policy same-origin always;
+
+    set $backend ${BACKEND_URL};
+
+    location /api/ {
+        proxy_pass $backend;
+        proxy_http_version 1.1;
+        proxy_set_header Connection "";
+        proxy_set_header Host $host;
+        # The backend reads the client address from here (UseForwardedHeaders, trusted internal network).
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $forwarded_proto;
+        proxy_set_header X-Forwarded-Host $host;
+
+        # Uploads (F2); keep it at least Uploads__MaxFileSizeMegabytes plus the multipart overhead.
+        client_max_body_size ${CLIENT_MAX_BODY_SIZE};
+        # Word conversion and embedding run synchronously during an upload.
+        proxy_read_timeout 300s;
+        proxy_send_timeout 300s;
+    }
+
+    # The chat answer is Server-Sent Events: pass each piece on at once instead of buffering the response.
+    location = /api/chat {
+        proxy_pass $backend;
+        proxy_http_version 1.1;
+        proxy_set_header Connection "";
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $forwarded_proto;
+        proxy_set_header X-Forwarded-Host $host;
+
+        proxy_buffering off;
+        proxy_cache off;
+        gzip off;
+        proxy_read_timeout 300s;
+    }
+
+    # Hashed build output never changes under the same name.
+    location /assets/ {
+        add_header Cache-Control "public, max-age=31536000, immutable";
+        add_header X-Content-Type-Options nosniff always;
+        try_files $uri =404;
+    }
+
+    # The SPA: unknown paths are client-side routes (React Router), so they get index.html.
+    location / {
+        add_header Cache-Control "no-cache";
+        add_header X-Content-Type-Options nosniff always;
+        add_header Referrer-Policy same-origin always;
+        try_files $uri $uri/ /index.html;
+    }
+}
