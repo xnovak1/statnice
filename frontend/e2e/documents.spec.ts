@@ -25,7 +25,7 @@ test('the admin uploads PDFs that end ready or failed, and visitors list and dow
     'PDF neobsahuje text, který by šlo přečíst',
   )
 
-  await page.getByLabel('Soubor PDF nebo Word').setInputFiles({
+  await page.getByLabel('Soubor PDF, HTML nebo Word').setInputFiles({
     name: 'poznámky.txt',
     mimeType: 'text/plain',
     buffer: Buffer.from('not a PDF'),

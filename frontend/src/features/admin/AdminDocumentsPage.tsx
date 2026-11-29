@@ -139,10 +139,13 @@ function UploadTopics({
   )
 }
 
-/** PDF and Word files (Word is converted to PDF by the backend), by extension and media type. */
+/** PDF, HTML and Word files (Word is converted to PDF by the backend), by extension and media type. */
 const acceptedFiles = [
   '.pdf',
   'application/pdf',
+  '.html',
+  '.htm',
+  'text/html',
   '.doc',
   'application/msword',
   '.docx',
@@ -159,6 +162,8 @@ function describeRejection(rejection: UploadRejection): string {
       return strings.admin.upload.invalidPdf
     case 'invalidWord':
       return strings.admin.upload.invalidWord
+    case 'invalidHtml':
+      return strings.admin.upload.invalidHtml
     case 'conversionFailed':
       return strings.admin.upload.conversionFailed
     case 'unknownTopic':
@@ -300,7 +305,11 @@ function DocumentTopics({ document }: { document: AdminDocument }) {
 
 function Details({ document }: { document: AdminDocument }) {
   if (document.failure) {
-    return <span className="text-red-800">{strings.admin.failures[document.failure]}</span>
+    const failure =
+      document.failure === 'noExtractableText' && document.format === 'html'
+        ? strings.admin.failures.noExtractableTextHtml
+        : strings.admin.failures[document.failure]
+    return <span className="text-red-800">{failure}</span>
   }
   if (document.processedWith) {
     const { embeddingModel, chunkLength, chunkOverlap } = document.processedWith

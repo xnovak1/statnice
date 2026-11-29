@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import { stubAuth } from '../../test/authHandlers'
 import {
   failedDocument,
+  htmlDocument,
   readyDocument,
   stubDocuments,
   wordDocument,
@@ -41,6 +42,20 @@ describe('DocumentsPage', () => {
 
     const row = within((await screen.findByText('Grafy.docx')).closest('tr')!)
     expect(row.getByText('Word (převedeno do PDF)')).toBeInTheDocument()
+  })
+
+  it('lists an HTML document as HTML, downloadable like any other', async () => {
+    stubAuth({ loggedInAs: null })
+    stubDocuments([htmlDocument])
+
+    renderApp('/documents')
+
+    const row = within((await screen.findByText('Grafy.html')).closest('tr')!)
+    expect(row.getByText('HTML')).toBeInTheDocument()
+    expect(row.getByRole('link', { name: 'Stáhnout Grafy.html' })).toHaveAttribute(
+      'href',
+      `/api/documents/${htmlDocument.id}/file`,
+    )
   })
 
   it('offers each document for download from the API', async () => {

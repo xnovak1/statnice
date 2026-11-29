@@ -151,7 +151,7 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Downloads the document's stored file (a PDF for Word uploads) under its uploaded name.
+         * Downloads the document's stored file (a PDF for Word uploads, sanitized HTML for HTML ones) under its uploaded name.
          * @description Supports range requests, so the viewer loads a large PDF a part at a time.
          */
         get: operations["DownloadDocument"];
@@ -173,7 +173,7 @@ export interface paths {
         /** All documents with their processing details, newest first. */
         get: operations["ListAdminDocuments"];
         put?: never;
-        /** Uploads a PDF or Word document with its exam topics and processes it; Word is converted to PDF. It ends ready or failed. */
+        /** Uploads a PDF, HTML or Word document with its exam topics and processes it; Word is converted to PDF, HTML is sanitized. It ends ready or failed. */
         post: operations["UploadDocument"];
         delete?: never;
         options?: never;
@@ -310,6 +310,7 @@ export interface components {
         /**
          * @description A searchable passage of a document. int? ChunkResponse.Page is where it starts and IReadOnlyList&lt;RegionResponse&gt; ChunkResponse.Regions are
          *     the boxes of its lines, in PDF points from the page's top-left corner (null and empty without pages).
+         *     IReadOnlyList&lt;string&gt; ChunkResponse.Anchors name the elements of an HTML document it comes from, by their `data-anchor`.
          */
         ChunkResponse: {
             /** Format: int32 */
@@ -321,10 +322,13 @@ export interface components {
             regions: components["schemas"]["RegionResponse"][];
             /** Format: int32 */
             embeddingDimensions: number | string;
+            anchors: string[];
         };
         /**
-         * @description The passage behind `[Number]`: its document, the page it starts on and the boxes of its lines
-         *     (PDF points from the page's top-left corner), so the viewer can open it there and highlight it (F4).
+         * @description The passage behind `[Number]`: its document and the format the viewer shows it in, and where it is,
+         *     so the viewer can open it there and highlight it (F4). For a PDF, the page it starts on and the boxes of its
+         *     lines (PDF points from the page's top-left corner); for HTML, the section string? CitationResponse.Heading and the
+         *     IReadOnlyList&lt;string&gt; CitationResponse.Anchors of the cited elements (their `data-anchor`), with no page or regions.
          */
         CitationResponse: {
             /** Format: int32 */
@@ -332,10 +336,12 @@ export interface components {
             /** Format: uuid */
             documentId: string;
             documentName: string;
+            documentFormat: components["schemas"]["DocumentFormatResponse"];
             /** Format: int32 */
             page: null | number | string;
             heading: null | string;
             regions: components["schemas"]["RegionResponse"][];
+            anchors: string[];
         };
         /** @description Who is using the app: a visitor, or the logged-in admin. */
         CurrentUserResponse: {
@@ -355,7 +361,7 @@ export interface components {
         /** @enum {unknown} */
         DocumentFailureResponse: "noExtractableText" | "embeddingFailed" | null;
         /** @enum {unknown} */
-        DocumentFormatResponse: "pdf" | "word";
+        DocumentFormatResponse: "pdf" | "word" | "html";
         /**
          * @description A document as visitors see it in the list (F3). DocumentFormatResponse DocumentResponse.OriginalFormat is the format it was uploaded
          *     in and DocumentFormatResponse DocumentResponse.Format the format of the stored file that is downloaded: Word files are converted to PDF.

@@ -26,6 +26,7 @@ export type UploadRejection =
         | 'unsupportedFileType'
         | 'invalidPdf'
         | 'invalidWord'
+        | 'invalidHtml'
         | 'conversionFailed'
         | 'unknownTopic'
     }
@@ -45,6 +46,7 @@ const knownCodes = new Set([
   'unsupportedFileType',
   'invalidPdf',
   'invalidWord',
+  'invalidHtml',
   'conversionFailed',
   'fileTooLarge',
   'unknownTopic',

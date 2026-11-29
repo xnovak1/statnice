@@ -10,9 +10,10 @@ the basis of uploaded school coursework**, using Retrieval-Augmented Generation 
 
 > Status: walking skeleton (issue #7), admin login (issue #9), PDF upload (issue #10), asking a
 > question (issue #11), Word upload (issue #12), exam topics (issue #13) and the chat's topic filter
-> (issue #16) and the citation viewer (issue #15): the admin manages exam topics and uploads PDFs and Word files (converted to PDF by
+> (issue #16), the citation viewer (issue #15) and HTML documents (issue #21): the admin manages exam topics and uploads PDFs, HTML
+> pages (sanitized) and Word files (converted to PDF by
 > Gotenberg) with their topics, which are extracted, chunked and embedded synchronously; visitors list them, filter the list by one topic,
-> open them in the PDF viewer and download them, and ask one question per conversation on `/chat`, optionally limited to one exam
+> open them in the viewer (PDF, or HTML in a sandboxed frame) and download them, and ask one question per conversation on `/chat`, optionally limited to one exam
 > topic, answered over SSE with citations that open the cited passage highlighted. Follow-up questions come next.
 
 ### Core features
@@ -197,6 +198,19 @@ Notes for working in the skeleton:
   `e2e/citations.spec.ts` checks the highlight covers the rendered text in Chromium (portrait and
   landscape pages, several zoom levels, kept in view while zooming), against the fake OpenRouter in
   `e2e/fake-openrouter.ts`. E2E specs share the admin log-in and PDF upload from `e2e/admin.ts`.
+- HTML documents (F2–F4): `.html`/`.htm` go through `IHtmlTextExtractor` (`AngleSharpHtmlTextExtractor`):
+  a file with NUL bytes is not text and is rejected as `invalidHtml` (400); otherwise it is decoded (BOM or
+  `<meta charset>`), sanitized with HtmlSanitizer (scripts, event handlers, `javascript:` URLs, iframes and
+  objects removed; an uploaded `data-anchor` is dropped) and walked: the text of each block element
+  (heading, paragraph, list item, cell, …) is a `TextBlock`, and the element gets `data-anchor="a<n>"`, which
+  its words carry (`PositionedWord.Anchor`). Only that sanitized UTF-8 file is stored (`Format` `Html`) and
+  served, with `Content-Security-Policy: sandbox`. A file without text ends `Failed` (`noExtractableText`).
+  `ChunkLocation.Anchors` (jsonb, empty for PDFs and older chunks, so no migration) lists a chunk's anchors;
+  the `citations` event has `documentFormat` and `anchors`, and HTML citations have no page and show the
+  section (`heading`) on the chip. The frontend's `HtmlViewer` fetches the file and shows it in an
+  `<iframe sandbox="allow-same-origin" srcdoc>` (no `allow-scripts`; same-origin only so the app can reach in),
+  and `highlightAnchors` marks the cited elements (`data-cited`, own style sheet) and scrolls to the first.
+  jsdom does not render `srcdoc`, so `e2e/html.spec.ts` checks the highlight and that the file's scripts do not run.
 - Exam topics (F6): `ExamTopic` (Domain) has a unique name, trimmed with white space collapsed and
   compared ignoring case by the use cases (`TopicNames`; a unique index on `Name` is the backstop).
   `GET /api/topics` is public; create/rename/delete are under `/api/admin/topics` (problem `code`s

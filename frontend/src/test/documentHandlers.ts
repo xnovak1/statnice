@@ -29,6 +29,31 @@ export const wordDocument: AdminDocument = {
   topics: [algebra, graphs],
 }
 
+export const htmlDocument: AdminDocument = {
+  ...readyDocument,
+  id: '0198c3a4-0000-7000-8000-000000000004',
+  name: 'Grafy.html',
+  originalFormat: 'html',
+  format: 'html',
+  topics: [graphs],
+}
+
+/** A sanitized HTML file as the backend stores it, with an anchor on each block of text. */
+export const graphsHtml = `<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>Grafy</title></head><body>
+<h1 data-anchor="a1">Grafy</h1><p data-anchor="a2">Graf je množina vrcholů.</p>
+<h2 data-anchor="a3">Stromy</h2><p data-anchor="a4">Strom je souvislý graf bez cyklů.</p>
+</body></html>`
+
+/** Stubs the stored file of a document (`GET /api/documents/:id/file`) with the given HTML. */
+export function stubHtmlFile(html: string) {
+  server.use(
+    http.get('/api/documents/:id/file', () =>
+      HttpResponse.text(html, { headers: { 'Content-Type': 'text/html; charset=utf-8' } }),
+    ),
+  )
+}
+
 export const failedDocument: AdminDocument = {
   id: '0198c3a4-0000-7000-8000-000000000002',
   name: 'Sken přednášky.pdf',
