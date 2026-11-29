@@ -1,0 +1,65 @@
+using System.Collections.Concurrent;
+using System.Runtime.CompilerServices;
+using Microsoft.Extensions.AI;
+
+namespace Statnice.Api.Tests;
+
+/// <summary>
+/// Stands in for OpenRouter at the chat port: records every prompt it receives and streams
+/// <see cref="Answer"/> back in the given pieces.
+/// </summary>
+public sealed class FakeChatClient(string modelId) : IChatClient
+{
+    private readonly ChatClientMetadata _metadata = new("fake", null, modelId);
+
+    /// <summary>Every prompt the client was sent, in order.</summary>
+    public ConcurrentQueue<IReadOnlyList<ChatMessage>> Prompts { get; } = new();
+
+    /// <summary>The pieces the answer streams in.</summary>
+    public IReadOnlyList<string> Answer { get; set; } = ["An answer."];
+
+    /// <summary>When set, the call fails with this exception, like an unavailable provider.</summary>
+    public Exception? Failure { get; set; }
+
+    /// <summary>When set, the stream fails with <see cref="Failure"/> only after this many pieces.</summary>
+    public int? FailAfter { get; set; }
+
+    /// <summary>The single prompt sent so far.</summary>
+    public IReadOnlyList<ChatMessage> Prompt => Assert.Single(Prompts);
+
+    public Task<ChatResponse> GetResponseAsync(
+        IEnumerable<ChatMessage> messages, ChatOptions? options = null, CancellationToken cancellationToken = default) =>
+        throw new NotSupportedException("Answers are streamed.");
+
+    public async IAsyncEnumerable<ChatResponseUpdate> GetStreamingResponseAsync(
+        IEnumerable<ChatMessage> messages, ChatOptions? options = null, [EnumeratorCancellation] CancellationToken cancellationToken = default)
+    {
+        Prompts.Enqueue([.. messages]);
+        if (Failure is not null && FailAfter is null)
+        {
+            throw Failure;
+        }
+
+        var sent = 0;
+        foreach (var piece in Answer)
+        {
+            if (Failure is not null && sent == FailAfter)
+            {
+                throw Failure;
+            }
+
+            await Task.Yield();
+            sent++;
+            yield return new ChatResponseUpdate(ChatRole.Assistant, piece) { ModelId = modelId };
+        }
+    }
+
+    public object? GetService(Type serviceType, object? serviceKey = null) =>
+        serviceKey is null && serviceType == typeof(ChatClientMetadata) ? _metadata
+        : serviceKey is null && serviceType.IsInstanceOfType(this) ? this
+        : null;
+
+    public void Dispose()
+    {
+    }
+}

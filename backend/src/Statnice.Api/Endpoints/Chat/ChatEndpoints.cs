@@ -1,0 +1,69 @@
+using System.Net.ServerSentEvents;
+using System.Runtime.CompilerServices;
+using Microsoft.AspNetCore.Http.HttpResults;
+using Statnice.Application.Chat;
+
+namespace Statnice.Api.Endpoints.Chat;
+
+/// <summary>The chat (F1, F4, F5): anyone asks a question and the answer streams back over SSE.</summary>
+internal static class ChatEndpoints
+{
+    public static IEndpointRouteBuilder MapChat(this IEndpointRouteBuilder routes)
+    {
+        routes.MapPost("/chat", Ask)
+            .WithTags("Chat")
+            .WithName("AskQuestion")
+            .Produces<AnswerStreamEvents>(StatusCodes.Status200OK, contentType: "text/event-stream")
+            .ProducesProblem(StatusCodes.Status400BadRequest)
+            .WithSummary("Answers a question from the documents as Server-Sent Events.")
+            .WithDescription(
+                "Streams `delta` events with the answer's Markdown, then `citations` for the [n] markers left in " +
+                "it, then `done`. On failure it sends `error` instead, e.g. code `providerError`, and nothing " +
+                "follows. The response schema lists the data of each event type by its name.");
+
+        return routes;
+    }
+
+    private static Results<ServerSentEventsResult<object>, ProblemHttpResult> Ask(
+        AskQuestionRequest request, AskQuestionHandler handler, HttpContext context)
+    {
+        switch (AskQuestionHandler.Check(request.Question))
+        {
+            case QuestionRejection.Empty:
+                return Rejected(QuestionRejectionCodes.EmptyQuestion, "Type a question.");
+            case QuestionRejection.TooLong:
+                return Rejected(
+                    QuestionRejectionCodes.QuestionTooLong,
+                    $"The question is longer than {AskQuestionHandler.MaxQuestionLength} characters.");
+        }
+
+        // Tells nginx not to buffer the stream (ADR-0005), so each piece reaches the browser at once.
+        context.Response.Headers["X-Accel-Buffering"] = "no";
+        return TypedResults.ServerSentEvents(
+            StreamAsync(handler.HandleAsync(request.Question!, context.RequestAborted), context.RequestAborted));
+    }
+
+    private static async IAsyncEnumerable<SseItem<object>> StreamAsync(
+        IAsyncEnumerable<AnswerEvent> events, [EnumeratorCancellation] CancellationToken cancellationToken)
+    {
+        await foreach (var answerEvent in events.WithCancellation(cancellationToken))
+        {
+            yield return answerEvent switch
+            {
+                AnswerEvent.Delta(var text) => new SseItem<object>(new AnswerDeltaEvent(text), AnswerEventTypes.Delta),
+                AnswerEvent.Cited(var citations) => new SseItem<object>(
+                    new AnswerCitationsEvent([.. citations.Select(c => c.ToResponse())]), AnswerEventTypes.Citations),
+                AnswerEvent.Done => new SseItem<object>(new AnswerDoneEvent(), AnswerEventTypes.Done),
+                AnswerEvent.Failed(AnswerFailure.ProviderError) => new SseItem<object>(
+                    new AnswerErrorEvent(AnswerErrorCodes.ProviderError), AnswerEventTypes.Error),
+                _ => throw new InvalidOperationException($"Unexpected answer event {answerEvent}."),
+            };
+        }
+    }
+
+    private static ProblemHttpResult Rejected(string code, string title) =>
+        TypedResults.Problem(
+            statusCode: StatusCodes.Status400BadRequest,
+            title: title,
+            extensions: new Dictionary<string, object?> { ["code"] = code });
+}

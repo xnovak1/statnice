@@ -1,6 +1,7 @@
 using Statnice.Api.Composition;
 using Statnice.Api.Endpoints.Admin;
 using Statnice.Api.Endpoints.Auth;
+using Statnice.Api.Endpoints.Chat;
 using Statnice.Api.Endpoints.Documents;
 using Statnice.Api.Endpoints.SystemStatus;
 
@@ -27,6 +28,7 @@ var api = app.MapGroup("/api");
 api.MapSystemStatus();
 api.MapAuth();
 api.MapDocuments();
+api.MapChat();
 api.MapAdmin();
 
 app.Run();

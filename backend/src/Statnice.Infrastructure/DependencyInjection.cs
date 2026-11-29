@@ -7,10 +7,12 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using OpenAI;
 using Statnice.Application.Admin;
+using Statnice.Application.Chat;
 using Statnice.Application.Documents;
 using Statnice.Application.Documents.Processing;
 using Statnice.Application.SystemStatus;
 using Statnice.Infrastructure.Ai;
+using Statnice.Infrastructure.Chat;
 using Statnice.Infrastructure.Documents;
 using Statnice.Infrastructure.Identity;
 using Statnice.Infrastructure.Persistence;
@@ -53,6 +55,7 @@ public static class DependencyInjection
         services.AddSingleton<IFileStorage, LocalFileStorage>();
         services.AddSingleton<IPdfTextExtractor, PdfPigTextExtractor>();
         services.AddSingleton<ITokenCounter, TiktokenTokenCounter>();
+        services.AddScoped<IPassageSearch, PassageSearch>();
     }
 
     /// <summary>The AI provider (ADR-0001): the official OpenAI SDK pointed at OpenRouter, behind M.E.AI.</summary>
@@ -74,6 +77,13 @@ public static class DependencyInjection
             return provider.GetRequiredService<OpenAIClient>()
                 .GetEmbeddingClient(options.EmbeddingModel)
                 .AsIEmbeddingGenerator();
+        });
+        services.AddSingleton(provider =>
+        {
+            var options = provider.GetRequiredService<IOptions<OpenRouterOptions>>().Value;
+            return provider.GetRequiredService<OpenAIClient>()
+                .GetChatClient(options.ChatModel)
+                .AsIChatClient();
         });
     }
 

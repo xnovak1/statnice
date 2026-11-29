@@ -17,6 +17,9 @@ export function Layout() {
           <NavLink to={paths.home} end className="mr-2 text-base font-bold text-slate-900">
             {strings.appName}
           </NavLink>
+          <NavLink to={paths.chat} className={navLinkClassName}>
+            {strings.nav.chat}
+          </NavLink>
           <NavLink to={paths.documents} className={navLinkClassName}>
             {strings.nav.documents}
           </NavLink>
