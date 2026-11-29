@@ -71,6 +71,8 @@ internal static class StatniceRegistration
 
         builder.Services.AddSingleton<Chunker>();
         builder.Services.AddScoped<DocumentIndexer>();
+        builder.Services.AddScoped<OutdatedDocuments>();
+        builder.Services.AddScoped<ListAdminDocumentsHandler>();
         builder.Services.AddScoped<UploadDocumentHandler>();
         builder.Services.AddScoped<ListDocumentsHandler>();
         builder.Services.AddScoped<GetDocumentHandler>();

@@ -172,6 +172,8 @@ Without Coolify, the same file runs with Docker Compose:
 the app is on `http://localhost:${FRONTEND_PORT:-8080}`.
 
 ### Smoke check of the Compose stack
+Run this by hand before deploying a change to the Compose file, the Dockerfiles or the nginx
+configuration; CI does not run it (deployment is manual and the images are large).
 ```bash
 deploy/smoke-check.sh
 ```

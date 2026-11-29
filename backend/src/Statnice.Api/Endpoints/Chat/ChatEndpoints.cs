@@ -17,7 +17,6 @@ internal static class ChatEndpoints
             .Produces<AnswerStreamEvents>(StatusCodes.Status200OK, contentType: "text/event-stream")
             .ProducesProblem(StatusCodes.Status400BadRequest)
             .ProducesProblem(StatusCodes.Status429TooManyRequests)
-            .RequireRateLimiting(QuestionRateLimiting.Policy)
             .WithSummary("Answers a question from the documents as Server-Sent Events.")
             .WithDescription(
                 "Streams `delta` events with the answer's Markdown, then `citations` for the [n] markers left in " +
@@ -36,10 +35,10 @@ internal static class ChatEndpoints
     }
 
     private static async Task<Results<ServerSentEventsResult<object>, ProblemHttpResult>> Ask(
-        AskQuestionRequest request, AskQuestionHandler handler, HttpContext context)
+        AskQuestionRequest request, AskQuestionHandler handler, QuestionRateLimiter rateLimiter, HttpContext context)
     {
-        var history = request.History.ToTurns();
-        switch (await handler.CheckAsync(request.Question, history, request.TopicId, context.RequestAborted))
+        var asked = new AskedQuestion(request.Question, request.History.ToTurns(), request.TopicId);
+        switch (await handler.CheckAsync(asked, context.RequestAborted))
         {
             case QuestionRejection.Empty:
                 return Rejected(QuestionRejectionCodes.EmptyQuestion, "Type a question.");
@@ -60,11 +59,17 @@ internal static class ChatEndpoints
                     StatusCodes.Status429TooManyRequests);
         }
 
+        // Last, so that only questions that are going to be answered use up the address's limit.
+        if (rateLimiter.TryAcquire(context) is { } rateLimited)
+        {
+            return rateLimited;
+        }
+
         // Tells nginx not to buffer the stream (ADR-0005), so each piece reaches the browser at once.
         context.Response.Headers["X-Accel-Buffering"] = "no";
         return TypedResults.ServerSentEvents(
             StreamAsync(
-                handler.HandleAsync(request.Question!, [.. history.OfType<ConversationTurn>()], request.TopicId, context.RequestAborted),
+                handler.HandleAsync(asked, context.RequestAborted),
                 context.RequestAborted));
     }
 

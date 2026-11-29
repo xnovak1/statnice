@@ -154,6 +154,8 @@ subjects or other hierarchy.
 - Past conversations are listed in a sidebar; each can be reopened (its citations still open the
   viewer while the document exists), and a "new conversation" button starts one with no context.
 - The user can clear their history with a "clear history" button.
+- At most **50 conversations** are kept; when a new one is saved beyond that, the oldest is
+  dropped.
 - The server does not store question or answer text (beyond short-lived technical logs
   needed for operation and debugging).
 
@@ -166,7 +168,8 @@ limited.
 
 **Acceptance criteria**
 - **Per-IP rate limit:** at most **20 questions per hour** per IP address (configurable).
-  The logged-in admin is not subject to this limit.
+  The logged-in admin is not subject to this limit. Only questions that are answered count:
+  invalid ones and those refused for the daily cost cap do not use up the limit.
 - **Daily cost cap:** a configurable cap on the total AI cost per day for the whole app,
   resetting at **midnight Europe/Prague** time. The admin's questions count towards it.
   Every AI call (answers, question embeddings, and document embeddings at upload and

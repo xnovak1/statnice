@@ -28,6 +28,9 @@ public sealed class FakeChatClient(string modelId) : IChatClient
     /// <summary>When set, the stream fails with <see cref="Failure"/> only after this many pieces.</summary>
     public int? FailAfter { get; set; }
 
+    /// <summary>When set, the stream stops after this many pieces and waits until it is cancelled, like a slow answer.</summary>
+    public int? StallAfter { get; set; }
+
     /// <summary>The single prompt sent so far.</summary>
     public IReadOnlyList<ChatMessage> Prompt => Assert.Single(Prompts);
 
@@ -50,6 +53,11 @@ public sealed class FakeChatClient(string modelId) : IChatClient
             if (Failure is not null && sent == FailAfter)
             {
                 throw Failure;
+            }
+
+            if (sent == StallAfter)
+            {
+                await Task.Delay(Timeout.Infinite, cancellationToken);
             }
 
             await Task.Yield();

@@ -17,12 +17,12 @@ internal sealed class UsageLedger(StatniceDbContext db) : IUsageLedger
             """,
             cancellationToken);
 
-    public async Task<UsageTotal> TotalAsync(DateTimeOffset from, DateTimeOffset to, CancellationToken cancellationToken)
+    public async Task<UsageTotal> TotalAsync(DateTimeOffset since, DateTimeOffset until, CancellationToken cancellationToken)
     {
         // timestamptz parameters must be in UTC.
-        var (start, end) = (from.ToUniversalTime(), to.ToUniversalTime());
+        var (startUtc, endUtc) = (since.ToUniversalTime(), until.ToUniversalTime());
         var total = await db.UsageEntries
-            .Where(e => e.RecordedAt >= start && e.RecordedAt < end)
+            .Where(e => e.RecordedAt >= startUtc && e.RecordedAt < endUtc)
             .GroupBy(_ => 1)
             .Select(g => new UsageTotal(g.Count(), g.Sum(e => e.Cost)))
             .SingleOrDefaultAsync(cancellationToken);

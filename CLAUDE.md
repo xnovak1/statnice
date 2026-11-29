@@ -59,7 +59,7 @@ first added, then pin it.
 | Streaming              | Server-Sent Events (`text/event-stream`)                               |
 | API contract           | `Microsoft.AspNetCore.OpenApi` → OpenAPI document                       |
 | Auth (F7)              | ASP.NET Identity, single admin seeded from configuration, cookie auth  |
-| Rate limiting (F9)     | Built-in `Microsoft.AspNetCore.RateLimiting` (fixed window per IP)     |
+| Rate limiting (F9)     | `System.Threading.RateLimiting` partitioned limiter (fixed window per IP, own `ClockedFixedWindowRateLimiter` so tests can move a `TimeProvider`), taken in the chat endpoint after validation |
 | Cost cap (F9)          | Own table summing OpenRouter's per-request `cost`; credit limit on the OpenRouter key as a backstop |
 | File storage           | Files on a Docker volume behind a storage interface; metadata in Postgres |
 | Configuration          | Options pattern with `ValidateOnStart`; secrets via env vars / Aspire parameters / user-secrets; `.env.example` lists every key |
@@ -102,7 +102,7 @@ it in dependency injection (composition root).
 | Project                   | Contains                                                         | May depend on |
 |---------------------------|------------------------------------------------------------------|---------------|
 | `Statnice.Domain`         | Entities and value objects (Document, Chunk, ExamTopic, Citation, …) and their invariants; no framework code | nothing |
-| `Statnice.Application`    | Use cases (ask a question, upload/delete a document, manage topics, re-index), ports (interfaces such as `IDocumentRepository`, `IFileStorage`, `IPdfConverter`, `ITextExtractor`, `IUsageLimiter`), the chunker and citation mapping | Domain, `Microsoft.Extensions.AI.Abstractions`, `Microsoft.Extensions.Logging.Abstractions`, `Microsoft.Extensions.Options` |
+| `Statnice.Application`    | Use cases (ask a question, upload/delete a document, manage topics, re-index), ports (interfaces such as `IDocumentRepository`, `IFileStorage`, `IPdfConverter`, `IPdfTextExtractor`, `IHtmlTextExtractor`, `IUsageLedger`), the chunker and citation mapping | Domain, `Microsoft.Extensions.AI.Abstractions`, `Microsoft.Extensions.Logging.Abstractions`, `Microsoft.Extensions.Options` |
 | `Statnice.Infrastructure` | Adapters for the ports: EF Core `DbContext`, migrations and pgvector, ASP.NET Identity stores, OpenRouter clients, PdfPig, AngleSharp/HtmlSanitizer, Gotenberg client, file storage on the volume | Application, Domain |
 | `Statnice.Api`            | Minimal API endpoints, request/response contracts, SSE, auth, rate limiting, OpenAPI, DI composition | Application (+ Infrastructure for DI only) |
 
@@ -220,15 +220,18 @@ Notes for working in the skeleton:
   `RetrievalHistoryQuestions` earlier questions with the question (not the answers). The frontend keeps
   conversations in `localStorage` through `features/chat/conversationStorage.ts` (citations included,
   so a reopened chip still opens the viewer); `useConversation` sends the latest complete turns, and
-  `ChatHistory` is the sidebar (new conversation, reopen, clear). `src/test/setup.ts` clears
+  `ChatHistory` is the sidebar (new conversation, reopen, clear). At most `maxStoredConversations` (50)
+  conversations are kept; saving a newer one drops the oldest. `src/test/setup.ts` clears
   `localStorage` after each test. The fake OpenRouter answers from the last `<question>`, falling back to
   every question of the conversation. `ChatTests` checks no question or answer text reaches any table
   or log. API tests fake the chat model with `FakeChatClient`
   (`ApiFactory.Chat`, records prompts) and capture all logs in `ApiFactory.Logs`.
-- Question limit (F9): `POST /api/chat` has the rate-limiting policy `QuestionRateLimiting.Policy`
-  (`Statnice.Api/RateLimiting`, built-in `UseRateLimiter` after authentication): a fixed window per client
-  address (`QuestionRateLimit:PermitLimit`, `QuestionRateLimit:WindowMinutes`; 20 per 60 by default); the
-  logged-in admin gets no limiter. `ClockedFixedWindowRateLimiter` replaces the built-in fixed window only
+- Question limit (F9): `POST /api/chat` takes a permit from `QuestionRateLimiter` (`Statnice.Api/RateLimiting`, a
+  singleton partitioned limiter): a fixed window per client address (`QuestionRateLimit:PermitLimit`,
+  `QuestionRateLimit:WindowMinutes`; 20 per 60 by default); the logged-in admin gets no limiter. The endpoint takes
+  the permit only after `AskQuestionHandler.CheckAsync` accepted the question, so 400s and `dailyCapReached` do not
+  use up the limit; that is why it is not the `UseRateLimiter` middleware, which runs before the endpoint
+  (`QuestionRateLimitTests` pins this). `ClockedFixedWindowRateLimiter` replaces the built-in fixed window only
   because that one cannot read a `TimeProvider`. A rejection is 429 with code `rateLimited`, `retryAt` and
   `Retry-After`; the frontend reads any problem's `retryAt` into `AnswerRequestError.retryAt` (kept on the
   turn) and shows it with `askAgainAt`, so another limit can reuse it. API tests move `ApiFactory.Clock`
@@ -250,7 +253,9 @@ Notes for working in the skeleton:
   decodes it (BOM or `<meta charset>`), cleans it with HtmlSanitizer (scripts, event handlers, `javascript:`
   URLs, iframes and objects removed; an uploaded `data-anchor` is dropped) and gives each block element
   (heading, paragraph, list item, cell, …) that holds text `data-anchor="a<n>"`. Only that UTF-8 file is
-  stored (`Format` `Html`) and served, with `Content-Security-Policy: sandbox`. `Extract` (through
+  stored (`Format` `Html`; whatever the upload's encoding, it is re-encoded as UTF-8) and served, with
+  `Content-Security-Policy: sandbox` (set by the download endpoint when `DocumentFile.IsHtml`), so a file opened
+  directly cannot run scripts either. `Extract` (through
   `DocumentIndexer.Extract`, so upload and re-index alike) walks the stored file: each block element's text is
   a `TextBlock` whose words carry its anchor (`PositionedWord.Anchor`). A file without text ends `Failed` (`noExtractableText`).
   `ChunkLocation.Anchors` (jsonb, empty for PDFs and older chunks, so no migration) lists a chunk's anchors;
@@ -281,7 +286,9 @@ Notes for working in the skeleton:
 - Cost cap (F9): `DailyCostCap` (Application, scoped) records every AI call in the usage ledger (`IUsageLedger`,
   table `UsageEntries`: only `Kind`, `Cost`, `RecordedAt`; `UsageLedger` inserts with plain SQL so it never saves
   other pending changes) and sums the current day, midnight to midnight `Europe/Prague` from `TimeProvider`
-  (23- and 25-hour days at DST). `AskQuestionHandler` records `QuestionEmbedding` and `Chat` costs and refuses with
+  (23- and 25-hour days at DST). `AskQuestionHandler` records `QuestionEmbedding` and `Chat` costs (the answer's in a `finally`, with
+  `CancellationToken.None`, so also when the provider fails mid-stream or the visitor leaves; then OpenRouter's
+  final-chunk cost is unknown and it counts as 0, ADR-0001) and refuses with
   `QuestionRejection.DailyCapReached` (429, code `dailyCapReached`) in `CheckAsync`, before any AI call; the admin is
   not exempt. `DocumentIndexer` records `DocumentEmbedding` per batch, so upload and re-index both count.
   `CostCap:DailyLimit` (US dollars, > 0, default 1.00) is validated on start. Costs travel from the adapters in
@@ -289,7 +296,7 @@ Notes for working in the skeleton:
   `OpenRouterEmbeddingGenerator`) read OpenRouter's `usage.cost` by serializing the SDK's usage object (ADR-0001). A call
   with no reported cost counts as 0 and logs a warning. API tests script costs with `FakeChatClient.Cost` and
   `FakeEmbeddingGenerator.CostPerCall`, move time with `ApiFactory.Clock` (`FakeClock.Set`/`Advance`), and test the real adapters
-  against `FakeOpenRouterServer` (`ApiFactory.UseRealAiClients`). Requests pass the per-IP rate limit first, then the cap. The frontend shows
+  against `FakeOpenRouterServer` (`ApiFactory.UseRealAiClients`). A question is checked against the cap before it takes a rate-limit permit. The frontend shows
   `dailyCapReached` beside `rateLimited` in `ChatPage`'s `describeError` (`strings.chat.errors`).
 - Running the stack without an OpenRouter key: point `OpenRouter:BaseUrl` at any
   OpenAI-compatible endpoint with `/embeddings` (1536-dimensional vectors) and streaming

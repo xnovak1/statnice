@@ -112,6 +112,42 @@ public sealed class QuestionRateLimitTests(PostgresFixture postgres)
         Assert.Equal(HttpStatusCode.TooManyRequests, last!.StatusCode);
     }
 
+    [Fact]
+    public async Task Questions_rejected_as_invalid_do_not_use_up_the_limit()
+    {
+        await using var factory = LimitedTo(1);
+        using var visitor = factory.CreateBrowserClient(Visitor);
+
+        Assert.Equal(HttpStatusCode.BadRequest, (await AskAsync(visitor, question: " ")).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await AskAsync(visitor, topicId: Guid.NewGuid())).StatusCode);
+
+        await AssertAnsweredAsync(await AskAsync(visitor));
+        Assert.Equal(HttpStatusCode.TooManyRequests, (await AskAsync(visitor)).StatusCode);
+    }
+
+    [Fact]
+    public async Task Questions_refused_for_the_daily_cap_do_not_use_up_the_limit()
+    {
+        await using var factory = new ApiFactory(postgres)
+        {
+            Settings = { ["QuestionRateLimit:PermitLimit"] = "1", ["CostCap:DailyLimit"] = "0.01" },
+        };
+        factory.Chat.Cost = 0.01m;
+        using (var admin = await DocumentApi.LogInAsync(factory))
+        {
+            await AssertAnsweredAsync(await AskAsync(admin));
+        }
+
+        using var visitor = factory.CreateBrowserClient(Visitor);
+        for (var i = 0; i < 2; i++)
+        {
+            var refused = await AskAsync(visitor);
+            Assert.Equal(HttpStatusCode.TooManyRequests, refused.StatusCode);
+            var problem = await refused.Content.ReadFromJsonAsync<JsonElement>(Ct);
+            Assert.Equal("dailyCapReached", problem.GetProperty("code").GetString());
+        }
+    }
+
     private ApiFactory LimitedTo(int questions, int windowMinutes = 60) =>
         new(postgres)
         {
@@ -138,11 +174,12 @@ public sealed class QuestionRateLimitTests(PostgresFixture postgres)
         response.Dispose();
     }
 
-    private static async Task<HttpResponseMessage> AskAsync(HttpClient client, string? forwardedFor = null)
+    private static async Task<HttpResponseMessage> AskAsync(
+        HttpClient client, string? forwardedFor = null, string question = "What is a matrix?", Guid? topicId = null)
     {
         using var request = new HttpRequestMessage(HttpMethod.Post, ChatUri)
         {
-            Content = JsonContent.Create(new { question = "What is a matrix?" }),
+            Content = JsonContent.Create(new { question, topicId }),
         };
         request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("text/event-stream"));
         if (forwardedFor is not null)

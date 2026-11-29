@@ -22,8 +22,6 @@ if (app.Environment.IsDevelopment())
 app.UseForwardedHeaders();
 app.UseAuthentication();
 app.UseAuthorization();
-// After authentication, so the logged-in admin is recognised and not limited.
-app.UseRateLimiter();
 
 app.MapDefaultEndpoints();
 

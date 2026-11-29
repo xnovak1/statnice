@@ -158,6 +158,62 @@ public sealed class CostCapTests(PostgresFixture postgres)
             m.StartsWith("Warning ", StringComparison.Ordinal) && m.Contains("no cost", StringComparison.Ordinal) && m.Contains("Chat", StringComparison.Ordinal));
     }
 
+    [Fact]
+    public async Task An_answer_the_provider_fails_in_the_middle_of_still_counts_as_an_AI_call()
+    {
+        await using var factory = new ApiFactory(postgres) { Settings = { ["CostCap:DailyLimit"] = "0.01" } };
+        factory.Embeddings.CostPerCall = 0.01m;
+        factory.Chat.Answer = ["An ", "answer."];
+        factory.Chat.Failure = new HttpRequestException("OpenRouter is down");
+        factory.Chat.FailAfter = 1;
+        using var visitor = factory.CreateBrowserClient();
+
+        var first = await AskAsync(visitor, "What is a matrix?");
+        Assert.Equal("error", (await ServerSentEvents.ReadAllAsync(first, Ct))[^1].Type);
+
+        // The final chunk with OpenRouter's cost never came, so the answer is recorded as costing nothing.
+        await AssertCapReachedAsync(await AskAsync(visitor, "What is a determinant?"));
+        AssertCallsCounted(factory, 2);
+    }
+
+    [Fact]
+    public async Task An_answer_the_visitor_leaves_in_the_middle_of_still_counts_as_an_AI_call()
+    {
+        await using var factory = new ApiFactory(postgres) { Settings = { ["CostCap:DailyLimit"] = "0.01" } };
+        factory.Embeddings.CostPerCall = 0.01m;
+        factory.Chat.Answer = ["An ", "answer."];
+        factory.Chat.StallAfter = 1;
+        using var visitor = factory.CreateBrowserClient();
+
+        using (var first = await AskAsync(visitor, "What is a matrix?"))
+        {
+            await using var stream = await first.Content.ReadAsStreamAsync(Ct);
+            await using var events = System.Net.ServerSentEvents.SseParser.Create(stream).EnumerateAsync(Ct).GetAsyncEnumerator(Ct);
+            Assert.True(await events.MoveNextAsync());
+            Assert.Equal("delta", events.Current.EventType);
+        }
+
+        await WaitUntilAsync(() => factory.Logs.Messages.Any(m => m.Contains("(Chat)", StringComparison.Ordinal)));
+        await AssertCapReachedAsync(await AskAsync(visitor, "What is a determinant?"));
+        AssertCallsCounted(factory, 2);
+    }
+
+    private static void AssertCallsCounted(ApiFactory factory, int calls)
+    {
+        var refusal = Assert.Single(factory.Logs.Messages, m => m.StartsWith("Warning ", StringComparison.Ordinal) && m.Contains("cap", StringComparison.Ordinal));
+        Assert.Contains($"{calls} AI calls", refusal, StringComparison.Ordinal);
+    }
+
+    private static async Task WaitUntilAsync(Func<bool> condition)
+    {
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(Ct);
+        timeout.CancelAfter(TimeSpan.FromSeconds(10));
+        while (!condition())
+        {
+            await Task.Delay(TimeSpan.FromMilliseconds(20), timeout.Token);
+        }
+    }
+
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     private static async Task<HttpResponseMessage> AskAsync(HttpClient client, string question)

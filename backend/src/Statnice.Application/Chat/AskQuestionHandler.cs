@@ -49,15 +49,14 @@ public sealed partial class AskQuestionHandler(
     /// Why a question is not answered at all, also checking that the topic to limit it to exists and that the
     /// daily cost cap has not been reached.
     /// </summary>
-    public async Task<QuestionRejection?> CheckAsync(
-        string? question, IReadOnlyList<ConversationTurn?>? history, Guid? topicId, CancellationToken cancellationToken)
+    public async Task<QuestionRejection?> CheckAsync(AskedQuestion asked, CancellationToken cancellationToken)
     {
-        if (Check(question, history) is { } rejection)
+        if (Check(asked.Text, asked.History) is { } rejection)
         {
             return rejection;
         }
 
-        if (topicId is { } id && !await topics.ExistsAsync(id, cancellationToken))
+        if (asked.TopicId is { } id && !await topics.ExistsAsync(id, cancellationToken))
         {
             return QuestionRejection.UnknownTopic;
         }
@@ -78,20 +77,20 @@ public sealed partial class AskQuestionHandler(
             && !string.IsNullOrWhiteSpace(q) && q.Length <= MaxQuestionLength && a.Length <= MaxAnswerLength);
 
     /// <summary>
-    /// Answers a question that passed <see cref="CheckAsync"/>, in the context of the earlier turns
-    /// <paramref name="history"/> (oldest first), from the documents of <paramref name="topicId"/>, or of every
-    /// topic and none when it is <c>null</c>.
+    /// Answers a question that passed <see cref="CheckAsync"/>, in the context of its earlier turns, from the
+    /// documents of its topic, or of every topic and none when it has no topic.
     /// </summary>
     public async IAsyncEnumerable<AnswerEvent> HandleAsync(
-        string question,
-        IReadOnlyList<ConversationTurn> history,
-        Guid? topicId,
-        [EnumeratorCancellation] CancellationToken cancellationToken)
+        AskedQuestion asked, [EnumeratorCancellation] CancellationToken cancellationToken)
     {
-        if (Check(question, history) is { } rejection)
+        if (Check(asked.Text, asked.History) is { } rejection)
         {
-            throw new ArgumentException($"The question was rejected: {rejection}.", nameof(question));
+            throw new ArgumentException($"The question was rejected: {rejection}.", nameof(asked));
         }
+
+        var question = asked.Text!;
+        IReadOnlyList<ConversationTurn> history = [.. asked.History.OfType<ConversationTurn>()];
+        var topicId = asked.TopicId;
 
         // A try block with a catch clause cannot yield, so each provider call is wrapped on its own.
         var retrieved = await TryAsync(() => RetrieveAsync(question, history, topicId, cancellationToken), cancellationToken);
@@ -134,10 +133,13 @@ public sealed partial class AskQuestionHandler(
         finally
         {
             await updates.DisposeAsync();
+
+            // Recorded however the answer ended (finished, failed, or the asker left), and not cancelled with the
+            // request: the provider charges for what it generated. OpenRouter reports the cost only in the final
+            // chunk, so an answer cut off before it is recorded as costing nothing (ADR-0001).
+            await costCap.RecordAsync(AiCallKind.Chat, answerCost, CancellationToken.None);
         }
 
-        // Recorded even when the asker has left meanwhile: the provider has charged for the answer.
-        await costCap.RecordAsync(AiCallKind.Chat, answerCost, CancellationToken.None);
         if (filter.Flush() is { Length: > 0 } rest)
         {
             yield return new AnswerEvent.Delta(rest);

@@ -92,9 +92,9 @@ public sealed class DailyCostCapTests
             return Task.CompletedTask;
         }
 
-        public Task<UsageTotal> TotalAsync(DateTimeOffset from, DateTimeOffset to, CancellationToken cancellationToken)
+        public Task<UsageTotal> TotalAsync(DateTimeOffset since, DateTimeOffset until, CancellationToken cancellationToken)
         {
-            var inRange = _entries.Where(e => e.RecordedAt >= from && e.RecordedAt < to).ToList();
+            var inRange = _entries.Where(e => e.RecordedAt >= since && e.RecordedAt < until).ToList();
             return Task.FromResult(new UsageTotal(inRange.Count, inRange.Sum(e => e.Cost)));
         }
     }

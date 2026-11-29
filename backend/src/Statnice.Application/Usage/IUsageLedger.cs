@@ -8,8 +8,8 @@ public interface IUsageLedger
     /// <summary>Adds the entry; it does not save any other pending change.</summary>
     Task RecordAsync(UsageEntry entry, CancellationToken cancellationToken);
 
-    /// <summary>The calls recorded at or after <paramref name="from"/> and before <paramref name="to"/>.</summary>
-    Task<UsageTotal> TotalAsync(DateTimeOffset from, DateTimeOffset to, CancellationToken cancellationToken);
+    /// <summary>The calls recorded at or after <paramref name="since"/> and before <paramref name="until"/>.</summary>
+    Task<UsageTotal> TotalAsync(DateTimeOffset since, DateTimeOffset until, CancellationToken cancellationToken);
 }
 
 /// <summary>How many AI calls there were and what they cost together.</summary>
