@@ -195,12 +195,48 @@
         }
       }
     },
+    "/api/documents/{id}": {
+      "get": {
+        "tags": [
+          "Documents"
+        ],
+        "summary": "A document's details with its exam topics, for the viewer.",
+        "operationId": "GetDocument",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocumentResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found"
+          }
+        }
+      }
+    },
     "/api/documents/{id}/file": {
       "get": {
         "tags": [
           "Documents"
         ],
         "summary": "Downloads the document's stored file (a PDF for Word uploads) under its uploaded name.",
+        "description": "Supports range requests, so the viewer loads a large PDF a part at a time.",
         "operationId": "DownloadDocument",
         "parameters": [
           {
@@ -219,6 +255,9 @@
           },
           "200": {
             "description": "OK"
+          },
+          "206": {
+            "description": "Partial Content"
           }
         }
       }

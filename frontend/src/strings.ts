@@ -48,6 +48,23 @@ export const strings = {
       failed: 'Odpověď se nepodařilo načíst. Zkuste to prosím znovu.',
     },
   },
+  /** The in-app PDF viewer: a document from the list, or a cited passage (F3, F4). */
+  viewer: {
+    loading: 'Načítám dokument…',
+    notFound: 'Tento dokument neexistuje.',
+    loadFailed: 'Dokument se nepodařilo načíst. Zkuste to prosím znovu.',
+    fileFailed: 'Dokument se nepodařilo zobrazit. Můžete si ho stáhnout.',
+    page: (pageNumber: number) => `Strana ${pageNumber}`,
+    pages: 'Stránky dokumentu',
+    zoomIn: 'Přiblížit',
+    zoomOut: 'Oddálit',
+    zoom: 'Přiblížení',
+    zoomLevel: (percent: number) => `${percent} %`,
+    citedPassage: 'Citovaná pasáž',
+    close: 'Zavřít',
+    openCitation: (label: string) => `Otevřít ${label}`,
+    backToDocuments: 'Zpět na dokumenty',
+  },
   /** Choosing one exam topic, or all of them: the chat and the document list. */
   topicSelect: {
     label: 'Téma',

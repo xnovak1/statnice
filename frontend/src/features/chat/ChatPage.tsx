@@ -1,18 +1,22 @@
 import { type FormEvent, useState } from 'react'
+import type { Citation } from '../../api/client'
 import { strings } from '../../strings'
 import { TopicSelect } from '../topics/TopicSelect'
+import { CitationViewer } from '../viewer/CitationViewer'
 import { Answer } from './Answer'
+import { citationLabel } from './citationLabel'
 import { maxQuestionLength } from './answerStream'
 import { useAnswer } from './useAnswer'
 
 /**
  * The chat (F1, F4, F5): ask a question, optionally limited to one exam topic, and read the streamed
- * answer with its citations.
+ * answer with its citations, each of which opens the cited passage in the viewer.
  */
 export function ChatPage() {
   const [draft, setDraft] = useState('')
   const [topicId, setTopicId] = useState<string | null>(null)
   const answer = useAnswer()
+  const [openCitation, setOpenCitation] = useState<Citation | null>(null)
   const busy = answer.status === 'waiting' || answer.status === 'streaming'
   const canAsk = draft.trim().length > 0 && !busy
 
@@ -55,7 +59,11 @@ export function ChatPage() {
               aria-busy={busy}
               className="self-start rounded-2xl rounded-bl-sm border border-slate-200 bg-white px-4 py-3 leading-relaxed text-slate-900 shadow-sm"
             >
-              <Answer text={answer.text} citations={answer.citations} />
+              <Answer
+                text={answer.text}
+                citations={answer.citations}
+                onOpenCitation={setOpenCitation}
+              />
             </article>
           )}
           {answer.status === 'failed' && (
@@ -65,6 +73,12 @@ export function ChatPage() {
           )}
         </section>
       )}
+
+      <CitationViewer
+        citation={openCitation}
+        label={openCitation === null ? '' : citationLabel(openCitation)}
+        onClose={() => setOpenCitation(null)}
+      />
 
       <form onSubmit={submit} className="flex flex-col gap-2">
         <label htmlFor="question" className="font-medium text-slate-900">

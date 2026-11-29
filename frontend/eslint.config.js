@@ -21,6 +21,11 @@ export default defineConfig([
       globals: { ...globals.browser, ...globals.node },
     },
   },
+  // Test helpers are never hot-reloaded; stand-ins must export what the real modules do.
+  {
+    files: ['src/test/**/*.{ts,tsx}'],
+    rules: { 'react-refresh/only-export-components': 'off' },
+  },
   // Formatting is Prettier's job.
   prettier,
 ])

@@ -14,6 +14,8 @@ public static class DocumentApi
 
     public static Uri ChunksUri(Guid documentId) => new($"/api/admin/documents/{documentId}/chunks", UriKind.Relative);
 
+    public static Uri DocumentUri(Guid documentId) => new($"/api/documents/{documentId}", UriKind.Relative);
+
     public static Uri FileUri(Guid documentId) => new($"/api/documents/{documentId}/file", UriKind.Relative);
 
     public static async Task<ProblemBody> AssertRejectedAsync(HttpResponseMessage response, HttpStatusCode status, string code)

@@ -1,6 +1,6 @@
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { beforeEach, describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { stubAuth } from '../../test/authHandlers'
 import {
   citations,
@@ -11,8 +11,11 @@ import {
   stubAnswer,
   stubAnswerFailure,
 } from '../../test/chatHandlers'
+import { stubPdf } from '../../test/reactPdfStub'
 import { renderApp } from '../../test/renderApp'
 import { algebra, graphs, stubTopics } from '../../test/topicHandlers'
+
+vi.mock('react-pdf', () => import('../../test/reactPdfStub'))
 
 async function ask(question: string) {
   const user = userEvent.setup()
@@ -100,6 +103,62 @@ describe('ChatPage', () => {
     expect(await within(answer()).findByText('Lineární algebra.pdf, s. 3')).toBeInTheDocument()
     expect(answer()).not.toHaveTextContent('[1]')
     expect(screen.queryByRole('status')).not.toBeInTheDocument()
+  })
+
+  it('opens the cited document at the cited page with the passage highlighted when a chip is clicked', async () => {
+    stubAuth({ loggedInAs: null })
+    stubPdf.reset()
+    const scrolled: Element[] = []
+    vi.spyOn(Element.prototype, 'scrollIntoView').mockImplementation(function (this: Element) {
+      scrolled.push(this)
+    })
+    const twoLines = {
+      ...matrixCitation,
+      regions: [
+        { page: 3, x: 72, y: 100, width: 200, height: 12 },
+        { page: 3, x: 72, y: 114, width: 150, height: 12 },
+      ],
+    }
+    stubAnswer([delta('Matice je pole čísel [1].'), citations([twoLines]), done])
+    renderApp('/chat')
+    await ask('Co je matice?')
+
+    await userEvent.click(
+      await within(answer()).findByRole('button', { name: 'Otevřít Lineární algebra.pdf, s. 3' }),
+    )
+
+    const viewer = await screen.findByRole('dialog', { name: 'Lineární algebra.pdf, s. 3' })
+    const page = (n: number) => within(viewer).getByRole('region', { name: `Strana ${n}` })
+    await within(viewer).findByRole('region', { name: 'Strana 3' })
+    expect(stubPdf.opened).toEqual([`/api/documents/${matrixCitation.documentId}/file`])
+    const highlights = within(page(3)).getAllByTestId('citation-highlight')
+    expect(highlights).toHaveLength(2)
+    expect(within(page(1)).queryAllByTestId('citation-highlight')).toHaveLength(0)
+    await waitFor(() => expect(scrolled).toContain(highlights[0]))
+    expect(
+      within(viewer).getByRole('link', { name: 'Stáhnout Lineární algebra.pdf' }),
+    ).toBeInTheDocument()
+
+    await userEvent.click(within(viewer).getByRole('button', { name: 'Zavřít' }))
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(answer()).toHaveTextContent('Matice je pole čísel')
+  })
+
+  it('makes a chip clickable only once its citation has arrived', async () => {
+    stubAuth({ loggedInAs: null })
+    const stream = stubAnswer([delta('Matice [1].'), citations([matrixCitation]), done], {
+      holdBefore: 1,
+    })
+    renderApp('/chat')
+    await ask('Co je matice?')
+
+    expect(await within(answer()).findByText('[1]')).toBeInTheDocument()
+    expect(within(answer()).queryByRole('button')).not.toBeInTheDocument()
+
+    stream.release()
+    expect(
+      await within(answer()).findByRole('button', { name: 'Otevřít Lineární algebra.pdf, s. 3' }),
+    ).toBeInTheDocument()
   })
 
   it('shows a chip for every number of a multi-citation marker', async () => {

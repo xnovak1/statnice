@@ -3,7 +3,11 @@ export const paths = {
   home: '/',
   chat: '/chat',
   documents: '/documents',
+  document: '/documents/:id',
   logIn: '/login',
   admin: '/admin',
   adminTopics: '/admin/topics',
 } as const
+
+/** The viewer of one document; `?page=n` opens it at a page. */
+export const documentPath = (id: string) => paths.document.replace(':id', id)

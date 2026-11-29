@@ -4,6 +4,7 @@ import { AdminDocumentsPage } from './features/admin/AdminDocumentsPage'
 import { AdminTopicsPage } from './features/admin/AdminTopicsPage'
 import { ChatPage } from './features/chat/ChatPage'
 import { DocumentsPage } from './features/documents/DocumentsPage'
+import { DocumentPage } from './features/viewer/DocumentPage'
 import { LogInPage } from './features/auth/LogInPage'
 import { RequireAdmin } from './features/auth/RequireAdmin'
 import { paths } from './paths'
@@ -16,6 +17,7 @@ export const routes: RouteObject[] = [
       { path: paths.home, element: <HomePage /> },
       { path: paths.chat, element: <ChatPage /> },
       { path: paths.documents, element: <DocumentsPage /> },
+      { path: paths.document, element: <DocumentPage /> },
       { path: paths.logIn, element: <LogInPage /> },
       {
         element: <RequireAdmin />,

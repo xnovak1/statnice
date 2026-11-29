@@ -42,6 +42,25 @@ export const failedDocument: AdminDocument = {
   processedWith: null,
 }
 
+/** The view of a document visitors get, without the admin's processing details. */
+const toPublic = ({
+  id,
+  name,
+  originalFormat,
+  format,
+  status,
+  uploadedAt,
+  topics,
+}: AdminDocument) => ({
+  id,
+  name,
+  originalFormat,
+  format,
+  status,
+  uploadedAt,
+  topics,
+})
+
 /**
  * Stubs the document list for visitors (`GET /api/documents`) with the public view of the documents,
  * filtered by `topicId` like the backend. Returns the topic ids it was asked for (null for all).
@@ -55,19 +74,23 @@ export function stubDocuments(documents: AdminDocument[]) {
       return HttpResponse.json(
         documents
           .filter((d) => topicId === null || d.topics.some((t) => t.id === topicId))
-          .map(({ id, name, originalFormat, format, status, uploadedAt, topics }) => ({
-            id,
-            name,
-            originalFormat,
-            format,
-            status,
-            uploadedAt,
-            topics,
-          })),
+          .map(toPublic),
       )
     }),
   )
   return requestedTopics
+}
+
+/** Stubs one document's details (`GET /api/documents/:id`): those in `documents`, 404 for the rest. */
+export function stubDocument(documents: AdminDocument[]) {
+  server.use(
+    http.get('/api/documents/:id', ({ params }) => {
+      const document = documents.find((d) => d.id === params.id)
+      return document === undefined
+        ? new HttpResponse(null, { status: 404 })
+        : HttpResponse.json(toPublic(document))
+    }),
+  )
 }
 
 type UploadResponse = { status: number; body: JsonBodyType }
