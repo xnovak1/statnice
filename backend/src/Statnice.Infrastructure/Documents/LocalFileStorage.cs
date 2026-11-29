@@ -25,6 +25,12 @@ internal sealed class LocalFileStorage(IOptions<StorageOptions> options) : IFile
         return Task.FromResult(stream);
     }
 
+    public Task DeleteAsync(string key, CancellationToken cancellationToken)
+    {
+        File.Delete(PathFor(key));
+        return Task.CompletedTask;
+    }
+
     /// <summary>Keys come from the app, but are still kept from escaping the storage folder.</summary>
     private string PathFor(string key)
     {

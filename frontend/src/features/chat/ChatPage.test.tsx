@@ -11,6 +11,7 @@ import {
   stubAnswer,
   stubAnswerFailure,
 } from '../../test/chatHandlers'
+import { readyDocument, stubDocument } from '../../test/documentHandlers'
 import { stubPdf } from '../../test/reactPdfStub'
 import { renderApp } from '../../test/renderApp'
 import { algebra, graphs, stubTopics } from '../../test/topicHandlers'
@@ -119,6 +120,7 @@ describe('ChatPage', () => {
         { page: 3, x: 72, y: 114, width: 150, height: 12 },
       ],
     }
+    stubDocument([readyDocument])
     stubAnswer([delta('Matice je pole čísel [1].'), citations([twoLines]), done])
     renderApp('/chat')
     await ask('Co je matice?')
@@ -142,6 +144,28 @@ describe('ChatPage', () => {
     await userEvent.click(within(viewer).getByRole('button', { name: 'Zavřít' }))
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
     expect(answer()).toHaveTextContent('Matice je pole čísel')
+  })
+
+  it('says the cited document was deleted instead of opening a broken viewer', async () => {
+    stubAuth({ loggedInAs: null })
+    stubPdf.reset()
+    stubDocument([])
+    stubAnswer([delta('Matice je pole čísel [1].'), citations([matrixCitation]), done])
+    renderApp('/chat')
+    await ask('Co je matice?')
+
+    await userEvent.click(
+      await within(answer()).findByRole('button', { name: 'Otevřít Lineární algebra.pdf, s. 3' }),
+    )
+
+    const viewer = await screen.findByRole('dialog', { name: 'Lineární algebra.pdf, s. 3' })
+    expect(await within(viewer).findByRole('alert')).toHaveTextContent(
+      'Tento dokument byl smazán, a proto ho už nelze zobrazit.',
+    )
+    expect(stubPdf.opened).toEqual([])
+    expect(within(viewer).queryByRole('link', { name: /Stáhnout/ })).not.toBeInTheDocument()
+    await userEvent.click(within(viewer).getByRole('button', { name: 'Zavřít' }))
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   })
 
   it('makes a chip clickable only once its citation has arrived', async () => {

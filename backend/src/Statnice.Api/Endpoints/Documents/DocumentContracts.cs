@@ -86,6 +86,13 @@ public static class UploadRejectionCodes
     public const string UnknownTopic = "unknownTopic";
 }
 
+/// <summary>The <c>code</c> of a problem response about an existing document.</summary>
+public static class DocumentErrorCodes
+{
+    /// <summary>There is no such document, for example because the admin deleted it.</summary>
+    public const string DocumentNotFound = "documentNotFound";
+}
+
 internal static class DocumentContractMapping
 {
     public static DocumentResponse ToResponse(this Document document) =>

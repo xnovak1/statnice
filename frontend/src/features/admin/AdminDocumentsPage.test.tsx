@@ -223,4 +223,68 @@ describe('AdminDocumentsPage', () => {
     expect(rowOf('Lineární algebra.pdf').getByRole('listitem')).toHaveTextContent('Algebra')
     expect(topicChanges).toEqual([])
   })
+
+  it('deletes a document after the admin confirms in a dialog', async () => {
+    stubAuth({ loggedInAs: 'admin' })
+    const { deleted } = stubAdminDocuments([readyDocument, failedDocument])
+    const user = userEvent.setup()
+    renderApp('/admin')
+
+    await user.click(
+      await screen.findByRole('button', { name: 'Smazat dokument Lineární algebra.pdf' }),
+    )
+    const dialog = screen.getByRole('alertdialog', { name: 'Smazat dokument?' })
+    expect(dialog).toHaveTextContent('Lineární algebra.pdf')
+    expect(dialog).toHaveTextContent(/Asistent ho už nebude používat ani citovat/)
+    expect(deleted).toEqual([])
+    await user.click(within(dialog).getByRole('button', { name: 'Ano, smazat' }))
+
+    await waitFor(() =>
+      expect(screen.queryByRole('cell', { name: 'Lineární algebra.pdf' })).not.toBeInTheDocument(),
+    )
+    expect(deleted).toEqual([readyDocument.id])
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
+    expect(screen.getByRole('status')).toHaveTextContent(
+      'Dokument Lineární algebra.pdf byl smazán.',
+    )
+    expect(screen.getByRole('cell', { name: 'Sken přednášky.pdf' })).toBeInTheDocument()
+  })
+
+  it('keeps the document when the admin cancels the delete', async () => {
+    stubAuth({ loggedInAs: 'admin' })
+    const { deleted } = stubAdminDocuments([readyDocument])
+    const user = userEvent.setup()
+    renderApp('/admin')
+
+    await user.click(
+      await screen.findByRole('button', { name: 'Smazat dokument Lineární algebra.pdf' }),
+    )
+    await user.click(
+      within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Zrušit' }),
+    )
+
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
+    expect(screen.getByRole('cell', { name: 'Lineární algebra.pdf' })).toBeInTheDocument()
+    expect(deleted).toEqual([])
+  })
+
+  it('says when the delete fails, keeping the dialog open', async () => {
+    stubAuth({ loggedInAs: 'admin' })
+    stubAdminDocuments([readyDocument])
+    server.use(
+      http.delete('/api/admin/documents/:id', () => new HttpResponse(null, { status: 500 })),
+    )
+    const user = userEvent.setup()
+    renderApp('/admin')
+
+    await user.click(
+      await screen.findByRole('button', { name: 'Smazat dokument Lineární algebra.pdf' }),
+    )
+    const dialog = screen.getByRole('alertdialog')
+    await user.click(within(dialog).getByRole('button', { name: 'Ano, smazat' }))
+
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(
+      'Dokument se nepodařilo smazat. Zkuste to prosím znovu.',
+    )
+  })
 })

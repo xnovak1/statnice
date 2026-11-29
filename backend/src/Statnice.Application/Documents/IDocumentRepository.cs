@@ -22,6 +22,10 @@ public interface IDocumentRepository
     /// <summary>Stores the changes to documents found with <see cref="FindForUpdateAsync"/>.</summary>
     Task SaveAsync(CancellationToken cancellationToken);
 
+    /// <summary>Deletes a document with its chunks and topic links.</summary>
+    /// <returns>Whether there was such a document.</returns>
+    Task<bool> DeleteAsync(Guid id, CancellationToken cancellationToken);
+
     /// <summary>A document's chunks in order.</summary>
     Task<IReadOnlyList<Chunk>> ListChunksAsync(Guid documentId, CancellationToken cancellationToken);
 }

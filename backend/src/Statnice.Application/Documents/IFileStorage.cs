@@ -7,4 +7,7 @@ public interface IFileStorage
 
     /// <summary>Opens a stored file for reading, or returns <c>null</c> when there is none.</summary>
     Task<Stream?> OpenReadAsync(string key, CancellationToken cancellationToken);
+
+    /// <summary>Removes a stored file; nothing happens when there is none.</summary>
+    Task DeleteAsync(string key, CancellationToken cancellationToken);
 }

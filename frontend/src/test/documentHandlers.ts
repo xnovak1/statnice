@@ -81,14 +81,19 @@ export function stubDocuments(documents: AdminDocument[]) {
   return requestedTopics
 }
 
+/** The API's answer for a document that does not exist, for example because the admin deleted it. */
+export const documentNotFound = () =>
+  HttpResponse.json(
+    { status: 404, title: 'The document does not exist.', code: 'documentNotFound' },
+    { status: 404, headers: { 'Content-Type': 'application/problem+json' } },
+  )
+
 /** Stubs one document's details (`GET /api/documents/:id`): those in `documents`, 404 for the rest. */
 export function stubDocument(documents: AdminDocument[]) {
   server.use(
     http.get('/api/documents/:id', ({ params }) => {
       const document = documents.find((d) => d.id === params.id)
-      return document === undefined
-        ? new HttpResponse(null, { status: 404 })
-        : HttpResponse.json(toPublic(document))
+      return document === undefined ? documentNotFound() : HttpResponse.json(toPublic(document))
     }),
   )
 }
@@ -103,7 +108,7 @@ export const uploadedDocument: AdminDocument = {
 }
 
 /**
- * Stubs the admin document list, upload and topic changes. A successful upload adds the returned
+ * Stubs the admin document list, upload, topic changes and deletes. A successful upload adds the returned
  * document to the list, like the backend; `respondToUpload` decides what the upload returns, by
  * default the uploaded document with the topics it was sent. Topic ids are looked up in `topics`.
  *
@@ -118,6 +123,7 @@ export function stubAdminDocuments(
   let current = [...documents]
   const uploads: { type: string; content: string; topicIds: string[] }[] = []
   const topicChanges: { documentId: string; topicIds: string[] }[] = []
+  const deleted: string[] = []
   const topicsOf = (ids: string[]) =>
     topics.filter((t) => ids.includes(t.id)).sort((a, b) => a.name.localeCompare(b.name, 'cs'))
   server.use(
@@ -128,6 +134,15 @@ export function stubAdminDocuments(
       topicChanges.push({ documentId, topicIds })
       current = current.map((d) => (d.id === documentId ? { ...d, topics: topicsOf(topicIds) } : d))
       return HttpResponse.json(current.find((d) => d.id === documentId))
+    }),
+    http.delete('/api/admin/documents/:id', ({ params }) => {
+      const documentId = params.id as string
+      if (!current.some((d) => d.id === documentId)) {
+        return documentNotFound()
+      }
+      deleted.push(documentId)
+      current = current.filter((d) => d.id !== documentId)
+      return new HttpResponse(null, { status: 204 })
     }),
     http.post('/api/admin/documents', async ({ request }) => {
       const form = await request.formData()
@@ -148,5 +163,5 @@ export function stubAdminDocuments(
       })
     }),
   )
-  return { uploads, topicChanges }
+  return { uploads, topicChanges, deleted }
 }

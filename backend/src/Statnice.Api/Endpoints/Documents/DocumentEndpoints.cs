@@ -19,13 +19,14 @@ internal static class DocumentEndpoints
 
         documents.MapGet("/{id:guid}", GetAsync)
             .WithName("GetDocument")
+            .ProducesProblem(StatusCodes.Status404NotFound)
             .WithSummary("A document's details with its exam topics, for the viewer.");
 
         documents.MapGet("/{id:guid}/file", DownloadAsync)
             .WithName("DownloadDocument")
             .Produces(StatusCodes.Status200OK, contentType: "application/pdf")
             .Produces(StatusCodes.Status206PartialContent, contentType: "application/pdf")
-            .Produces(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status404NotFound)
             .WithSummary("Downloads the document's stored file (a PDF for Word uploads) under its uploaded name.")
             .WithDescription("Supports range requests, so the viewer loads a large PDF a part at a time.");
 
@@ -64,6 +65,11 @@ internal static class DocumentEndpoints
             .ProducesProblem(StatusCodes.Status400BadRequest)
             .WithSummary("Replaces the exam topics a document belongs to.");
 
+        documents.MapDelete("/{id:guid}", DeleteAsync)
+            .WithName("DeleteDocument")
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .WithSummary("Deletes a document with its file, chunks and embeddings, so answers never use or cite it again.");
+
         documents.MapGet("/{id:guid}/chunks", ListChunksAsync)
             .WithName("ListDocumentChunks")
             .WithSummary("The chunks a document was split into, in order.");
@@ -75,17 +81,21 @@ internal static class DocumentEndpoints
         Guid? topicId, ListDocumentsHandler handler, CancellationToken cancellationToken) =>
         (await handler.HandleAsync(topicId, cancellationToken)).Select(d => d.ToResponse());
 
-    private static async Task<Results<Ok<DocumentResponse>, NotFound>> GetAsync(
+    private static async Task<Results<Ok<DocumentResponse>, ProblemHttpResult>> GetAsync(
         Guid id, GetDocumentHandler handler, CancellationToken cancellationToken) =>
         await handler.HandleAsync(id, cancellationToken) is { } document
             ? TypedResults.Ok(document.ToResponse())
-            : TypedResults.NotFound();
+            : DocumentNotFound();
 
-    private static async Task<Results<FileStreamHttpResult, NotFound>> DownloadAsync(
+    private static async Task<Results<FileStreamHttpResult, ProblemHttpResult>> DownloadAsync(
         Guid id, GetDocumentFileHandler handler, CancellationToken cancellationToken) =>
         await handler.HandleAsync(id, cancellationToken) is { } file
             ? TypedResults.File(file.Content, file.ContentType, file.FileName, enableRangeProcessing: true)
-            : TypedResults.NotFound();
+            : DocumentNotFound();
+
+    private static async Task<Results<NoContent, ProblemHttpResult>> DeleteAsync(
+        Guid id, DeleteDocumentHandler handler, CancellationToken cancellationToken) =>
+        await handler.HandleAsync(id, cancellationToken) ? TypedResults.NoContent() : DocumentNotFound();
 
     private static async Task<IEnumerable<AdminDocumentResponse>> ListForAdminAsync(
         ListDocumentsHandler handler, CancellationToken cancellationToken) =>
@@ -180,6 +190,10 @@ internal static class DocumentEndpoints
 
         return ids;
     }
+
+    /// <summary>No such document, for example because the admin deleted it; the viewer says so in Czech.</summary>
+    private static ProblemHttpResult DocumentNotFound() =>
+        Rejected(StatusCodes.Status404NotFound, DocumentErrorCodes.DocumentNotFound, "The document does not exist; it may have been deleted.");
 
     private static ProblemHttpResult UnknownTopic() =>
         Rejected(StatusCodes.Status400BadRequest, UploadRejectionCodes.UnknownTopic, "One of the topics does not exist.");

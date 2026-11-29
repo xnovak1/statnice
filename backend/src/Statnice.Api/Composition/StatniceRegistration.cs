@@ -72,6 +72,7 @@ internal static class StatniceRegistration
         builder.Services.AddScoped<SetDocumentTopicsHandler>();
         builder.Services.AddScoped<ListChunksHandler>();
         builder.Services.AddScoped<GetDocumentFileHandler>();
+        builder.Services.AddScoped<DeleteDocumentHandler>();
     }
 
     private static void AddTopicUseCases(this WebApplicationBuilder builder)

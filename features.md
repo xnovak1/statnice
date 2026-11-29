@@ -59,7 +59,9 @@ The admin can upload new documents and delete existing ones.
   *failed* (with the error message).
 - The admin can assign **zero or more** exam topics to a document (see F6).
 - Deleting a document removes the file and all its chunks/embeddings, so the chatbot no
-  longer uses or cites it.
+  longer uses or cites it. The admin confirms the delete in a dialog first.
+- Opening a deleted document, e.g. from an old citation, shows a clear message that it was
+  deleted instead of a broken viewer.
 - Unsupported or invalid files are rejected with a clear error message.
 
 ## F3 – Everyone can open and download documents

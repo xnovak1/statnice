@@ -51,7 +51,8 @@ export const strings = {
   /** The in-app PDF viewer: a document from the list, or a cited passage (F3, F4). */
   viewer: {
     loading: 'Načítám dokument…',
-    notFound: 'Tento dokument neexistuje.',
+    /** The document is gone (the admin deleted it), e.g. an old citation or link from the history. */
+    deleted: 'Tento dokument byl smazán, a proto ho už nelze zobrazit.',
     loadFailed: 'Dokument se nepodařilo načíst. Zkuste to prosím znovu.',
     fileFailed: 'Dokument se nepodařilo zobrazit. Můžete si ho stáhnout.',
     page: (pageNumber: number) => `Strana ${pageNumber}`,
@@ -173,6 +174,19 @@ export const strings = {
         notFound: 'Dokument už neexistuje. Obnovte prosím stránku.',
       },
     },
+    deleteDocument: {
+      button: 'Smazat',
+      label: (name: string) => `Smazat dokument ${name}`,
+      title: 'Smazat dokument?',
+      description: (name: string) =>
+        `Dokument ${name} bude smazán i se všemi pasážemi. Asistent ho už nebude používat ani citovat. Tuto akci nelze vrátit.`,
+      confirm: 'Ano, smazat',
+      deleting: 'Mažu…',
+      cancel: 'Zrušit',
+      deleted: (name: string) => `Dokument ${name} byl smazán.`,
+      failed: 'Dokument se nepodařilo smazat. Zkuste to prosím znovu.',
+    },
+    actions: 'Akce',
     uploadedAt: 'Nahráno',
     details: 'Podrobnosti',
     processedWith: (model: string, length: number | string, overlap: number | string) =>

@@ -144,3 +144,27 @@ export function useSetDocumentTopics() {
       ]),
   })
 }
+
+/**
+ * Deletes a document with its file and chunks (`DELETE /api/admin/documents/{id}`). One that is
+ * already gone counts as deleted: either way it is no longer in the list.
+ */
+export function useDeleteDocument() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: async (document: AdminDocument): Promise<AdminDocument> => {
+      const { response } = await api.DELETE('/api/admin/documents/{id}', {
+        params: { path: { id: document.id } },
+      })
+      if (!response.ok && response.status !== 404) {
+        throw new Error(`DELETE /api/admin/documents/${document.id} failed with ${response.status}`)
+      }
+      return document
+    },
+    onSuccess: () =>
+      Promise.all([
+        queryClient.invalidateQueries({ queryKey: adminDocumentsKey }),
+        queryClient.invalidateQueries({ queryKey: documentsKey }),
+      ]),
+  })
+}

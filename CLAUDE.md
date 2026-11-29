@@ -10,8 +10,8 @@ the basis of uploaded school coursework**, using Retrieval-Augmented Generation 
 
 > Status: walking skeleton (issue #7), admin login (issue #9), PDF upload (issue #10), asking a
 > question (issue #11), Word upload (issue #12), exam topics (issue #13) and the chat's topic filter
-> (issue #16) and the citation viewer (issue #15): the admin manages exam topics and uploads PDFs and Word files (converted to PDF by
-> Gotenberg) with their topics, which are extracted, chunked and embedded synchronously; visitors list them, filter the list by one topic,
+> (issue #16), the citation viewer (issue #15) and deleting a document (issue #22): the admin manages exam topics, uploads PDFs and Word files (converted to PDF by
+> Gotenberg) with their topics and deletes documents after confirming, which are extracted, chunked and embedded synchronously; visitors list them, filter the list by one topic,
 > open them in the PDF viewer and download them, and ask one question per conversation on `/chat`, optionally limited to one exam
 > topic, answered over SSE with citations that open the cited passage highlighted. Follow-up questions come next.
 
@@ -169,6 +169,12 @@ Notes for working in the skeleton:
   `Statnice.AppHost`) and build `.docx` files with `TestWordDocuments`; the `.doc` fixture in
   `TestData/` was made with that image's LibreOffice. Other tests point Gotenberg at an unreachable
   address (`ApiFactory.UnreachableGotenberg`).
+- Deleting (F2): `DELETE /api/admin/documents/{id}` (`DeleteDocumentHandler`) deletes the row, which
+  the database cascades to its chunks and topic links, then the stored file (`IFileStorage.DeleteAsync`).
+  A missing document is a 404 problem with `code` `documentNotFound`, also from `GET /api/documents/{id}`
+  and `/file`; the frontend shows `strings.viewer.deleted` on `DocumentPage` and in `CitationViewer`
+  (which checks the document's details before loading the PDF). The admin page confirms in a Radix
+  Dialog with `role="alertdialog"`. API tests check the stored files with `ApiFactory.StoredFiles()`.
 - Chat (F1, F4, F5): `POST /api/chat` validates the question (`AskQuestionHandler.Check`, 400 problem
   with a `code`), then streams SSE `delta`* → `citations` → `done`, or `error` (`providerError`) and
   nothing after. `AskQuestionHandler` embeds the question, takes `Retrieval:TopK` chunks from
