@@ -52,7 +52,7 @@ internal sealed class AngleSharpHtmlTextExtractor : IHtmlTextExtractor
 
         // Data attributes are not allowed, so an uploaded data-anchor cannot pass for one set here.
         using var document = parser.ParseDocument(new HtmlSanitizer().SanitizeDocument(decoded));
-        Walk(document, anchorElements: true);
+        AddAnchors(document);
         SetUtf8Charset(document);
         return Encoding.UTF8.GetBytes("<!DOCTYPE html>\n" + document.DocumentElement.OuterHtml);
     }
@@ -60,12 +60,33 @@ internal sealed class AngleSharpHtmlTextExtractor : IHtmlTextExtractor
     public IReadOnlyList<TextBlock> Extract(ReadOnlyMemory<byte> stored)
     {
         using var document = new HtmlParser().ParseDocument(Encoding.UTF8.GetString(stored.Span));
-        return Walk(document, anchorElements: false);
+        return ReadBlocks(document, element => element.GetAttribute(AnchorAttribute));
     }
 
-    private static List<TextBlock> Walk(IDocument document, bool anchorElements)
+    /// <summary>
+    /// Gives each block element that holds text an <see cref="AnchorAttribute"/>, numbered in document order; an
+    /// element with text both before and after a nested block keeps the one it got first.
+    /// </summary>
+    private static void AddAnchors(IDocument document)
     {
-        var blocks = new BlockCollector(anchorElements);
+        var next = 1;
+        ReadBlocks(document, element =>
+        {
+            if (element.GetAttribute(AnchorAttribute) is { } given)
+            {
+                return given;
+            }
+
+            var anchor = $"a{next++}";
+            element.SetAttribute(AnchorAttribute, anchor);
+            return anchor;
+        });
+    }
+
+    /// <summary>The text blocks in document order, each with the anchor <paramref name="anchorOf"/> gives its element.</summary>
+    private static List<TextBlock> ReadBlocks(IDocument document, Func<IElement, string?> anchorOf)
+    {
+        var blocks = new BlockCollector(anchorOf);
         if (document.Body is { } body)
         {
             blocks.Walk(body);
@@ -95,14 +116,10 @@ internal sealed class AngleSharpHtmlTextExtractor : IHtmlTextExtractor
         head.Prepend(charset);
     }
 
-    /// <summary>
-    /// Collects the text blocks in document order, with the anchor of the element each comes from: one it
-    /// sets when <c>anchorElements</c> (sanitizing), else the one the stored file has.
-    /// </summary>
-    private sealed class BlockCollector(bool anchorElements)
+    /// <summary>Collects the text blocks in document order, with the anchor of the element each comes from.</summary>
+    private sealed class BlockCollector(Func<IElement, string?> anchorOf)
     {
         private readonly StringBuilder _text = new();
-        private int _nextAnchor = 1;
 
         public List<TextBlock> Blocks { get; } = [];
 
@@ -143,13 +160,7 @@ internal sealed class AngleSharpHtmlTextExtractor : IHtmlTextExtractor
                 return;
             }
 
-            var anchor = element.GetAttribute(AnchorAttribute);
-            if (anchor is null && anchorElements)
-            {
-                anchor = $"a{_nextAnchor++}";
-                element.SetAttribute(AnchorAttribute, anchor);
-            }
-
+            var anchor = anchorOf(element);
             var kind = Headings.Contains(element.TagName) ? TextBlockKind.Heading : TextBlockKind.Paragraph;
             Blocks.Add(new TextBlock(kind, [.. words.Select(w => new PositionedWord(w, Region: null, anchor))]));
         }

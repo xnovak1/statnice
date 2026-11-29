@@ -18,6 +18,7 @@ public sealed partial class UploadDocumentHandler(
     IHtmlTextExtractor htmlTextExtractor,
     IPdfConverter pdfConverter,
     DocumentIndexer indexer,
+    OutdatedDocuments outdated,
     IOptions<UploadOptions> uploadOptions,
     TimeProvider clock,
     ILogger<UploadDocumentHandler> logger)
@@ -92,7 +93,7 @@ public sealed partial class UploadDocumentHandler(
         var chunks = await indexer.IndexAsync(document, blocks, cancellationToken);
         await documents.SaveProcessedAsync(document, chunks, cancellationToken);
         LogProcessed(document.Id, document.Status, chunks.Count);
-        return new UploadResult.Uploaded((await documents.FindAsync(document.Id, cancellationToken))!);
+        return new UploadResult.Uploaded(outdated.ForAdmin((await documents.FindAsync(document.Id, cancellationToken))!));
     }
 
     [LoggerMessage(LogLevel.Information, "Processed document {DocumentId}: {Status} with {ChunkCount} chunks")]
@@ -131,7 +132,7 @@ public abstract record UploadResult
     }
 
     /// <summary>The document was created, as stored; it is ready or failed with the reason.</summary>
-    public sealed record Uploaded(Document Document) : UploadResult;
+    public sealed record Uploaded(AdminDocument Document) : UploadResult;
 
     /// <summary>The file was not accepted and nothing was stored.</summary>
     public sealed record Rejected(UploadRejection Reason) : UploadResult;

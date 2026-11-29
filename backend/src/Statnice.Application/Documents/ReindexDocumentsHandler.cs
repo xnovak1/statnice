@@ -14,12 +14,13 @@ public sealed partial class ReindexDocumentsHandler(
     IDocumentRepository documents,
     IFileStorage files,
     DocumentIndexer indexer,
+    OutdatedDocuments outdatedDocuments,
     ILogger<ReindexDocumentsHandler> logger)
 {
     public async Task<ReindexResult> HandleAsync(CancellationToken cancellationToken)
     {
-        var current = indexer.CurrentSettings;
-        var outdated = (await documents.ListAsync(topicId: null, cancellationToken)).Where(d => d.IsOutdated(current));
+        var current = outdatedDocuments.Current;
+        var outdated = await outdatedDocuments.ListAsync(cancellationToken);
         int reindexed = 0, failed = 0;
         foreach (var listed in outdated)
         {

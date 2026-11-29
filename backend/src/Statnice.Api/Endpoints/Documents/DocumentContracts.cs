@@ -1,4 +1,5 @@
 using Statnice.Api.Endpoints.Topics;
+using Statnice.Application.Documents;
 using Statnice.Domain.Documents;
 
 namespace Statnice.Api.Endpoints.Documents;
@@ -120,9 +121,11 @@ internal static class DocumentContractMapping
             document.UploadedAt,
             TopicsOf(document));
 
-    /// <summary>The admin's view of a document; <paramref name="current"/> tells whether it is outdated.</summary>
-    public static AdminDocumentResponse ToAdminResponse(this Document document, ProcessingSettings current) =>
-        new(
+    /// <summary>The admin's view of a document.</summary>
+    public static AdminDocumentResponse ToAdminResponse(this AdminDocument adminDocument)
+    {
+        var document = adminDocument.Document;
+        return new(
             document.Id,
             document.Name,
             ToResponse(document.OriginalFormat),
@@ -135,7 +138,8 @@ internal static class DocumentContractMapping
             document.ProcessedWith is { } settings
                 ? new ProcessingSettingsResponse(settings.EmbeddingModel, settings.ChunkLength, settings.ChunkOverlap)
                 : null,
-            document.IsOutdated(current));
+            adminDocument.IsOutdated);
+    }
 
     private static TopicResponse[] TopicsOf(Document document) => [.. document.Topics.Select(t => t.ToResponse())];
 

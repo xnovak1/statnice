@@ -1,10 +1,11 @@
+using Statnice.Application.Documents.Processing;
 using Statnice.Application.Topics;
-using Statnice.Domain.Documents;
 
 namespace Statnice.Application.Documents;
 
 /// <summary>Use case: the admin changes which exam topics a document belongs to (F6).</summary>
-public sealed class SetDocumentTopicsHandler(IDocumentRepository documents, IExamTopicRepository topics)
+public sealed class SetDocumentTopicsHandler(
+    IDocumentRepository documents, IExamTopicRepository topics, OutdatedDocuments outdated)
 {
     public async Task<SetDocumentTopicsResult> HandleAsync(
         Guid documentId, IReadOnlyCollection<Guid> topicIds, CancellationToken cancellationToken)
@@ -23,7 +24,7 @@ public sealed class SetDocumentTopicsHandler(IDocumentRepository documents, IExa
 
         document.AssignTopics(assigned);
         await documents.SaveAsync(cancellationToken);
-        return new SetDocumentTopicsResult.Updated((await documents.FindAsync(documentId, cancellationToken))!);
+        return new SetDocumentTopicsResult.Updated(outdated.ForAdmin((await documents.FindAsync(documentId, cancellationToken))!));
     }
 }
 
@@ -34,7 +35,7 @@ public abstract record SetDocumentTopicsResult
     }
 
     /// <summary>The document as stored, with its topics ordered by name.</summary>
-    public sealed record Updated(Document Document) : SetDocumentTopicsResult;
+    public sealed record Updated(AdminDocument Document) : SetDocumentTopicsResult;
 
     public sealed record NotFound : SetDocumentTopicsResult;
 

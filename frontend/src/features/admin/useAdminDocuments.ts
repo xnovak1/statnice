@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { type QueryClient, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api, type AdminDocument } from '../../api/client'
 import { documentsKey } from '../documents/useDocuments'
 
@@ -16,6 +16,14 @@ export function useAdminDocuments() {
       return data
     },
   })
+}
+
+/** Refetches both the admin's and the public document lists after a document changed. */
+function invalidateDocumentLists(queryClient: QueryClient) {
+  return Promise.all([
+    queryClient.invalidateQueries({ queryKey: adminDocumentsKey }),
+    queryClient.invalidateQueries({ queryKey: documentsKey }),
+  ])
 }
 
 /** Why the backend rejected an upload: its machine-readable `code` (see the API's problem responses). */
@@ -93,11 +101,7 @@ export function useUploadDocument() {
       }
       throw new Error(`POST /api/admin/documents failed with ${response.status}`)
     },
-    onSuccess: () =>
-      Promise.all([
-        queryClient.invalidateQueries({ queryKey: adminDocumentsKey }),
-        queryClient.invalidateQueries({ queryKey: documentsKey }),
-      ]),
+    onSuccess: () => invalidateDocumentLists(queryClient),
   })
 }
 
@@ -139,11 +143,7 @@ export function useSetDocumentTopics() {
         `PUT /api/admin/documents/${documentId}/topics failed with ${response.status}`,
       )
     },
-    onSuccess: () =>
-      Promise.all([
-        queryClient.invalidateQueries({ queryKey: adminDocumentsKey }),
-        queryClient.invalidateQueries({ queryKey: documentsKey }),
-      ]),
+    onSuccess: () => invalidateDocumentLists(queryClient),
   })
 }
 
@@ -163,11 +163,7 @@ export function useDeleteDocument() {
       }
       return document
     },
-    onSuccess: () =>
-      Promise.all([
-        queryClient.invalidateQueries({ queryKey: adminDocumentsKey }),
-        queryClient.invalidateQueries({ queryKey: documentsKey }),
-      ]),
+    onSuccess: () => invalidateDocumentLists(queryClient),
   })
 }
 
@@ -189,10 +185,6 @@ export function useReindexDocuments() {
       // The OpenAPI document allows integers as strings too; the API sends numbers.
       return { reindexed: Number(data.reindexed), failed: Number(data.failed) }
     },
-    onSuccess: () =>
-      Promise.all([
-        queryClient.invalidateQueries({ queryKey: adminDocumentsKey }),
-        queryClient.invalidateQueries({ queryKey: documentsKey }),
-      ]),
+    onSuccess: () => invalidateDocumentLists(queryClient),
   })
 }

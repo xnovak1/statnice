@@ -8,13 +8,13 @@ namespace Statnice.Application.Documents;
 /// (ADR-0002), so that a configuration change does not go unnoticed. The admin re-indexes them.
 /// </summary>
 public sealed partial class WarnAboutOutdatedDocumentsHandler(
-    IDocumentRepository documents, DocumentIndexer indexer, ILogger<WarnAboutOutdatedDocumentsHandler> logger)
+    OutdatedDocuments outdatedDocuments, ILogger<WarnAboutOutdatedDocumentsHandler> logger)
 {
     /// <returns>How many documents are outdated.</returns>
     public async Task<int> HandleAsync(CancellationToken cancellationToken)
     {
-        var current = indexer.CurrentSettings;
-        var outdated = (await documents.ListAsync(topicId: null, cancellationToken)).Count(d => d.IsOutdated(current));
+        var current = outdatedDocuments.Current;
+        var outdated = (await outdatedDocuments.ListAsync(cancellationToken)).Count;
         if (outdated > 0)
         {
             LogOutdated(outdated, current.EmbeddingModel, current.ChunkLength, current.ChunkOverlap);

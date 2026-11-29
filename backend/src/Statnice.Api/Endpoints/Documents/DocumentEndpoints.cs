@@ -3,7 +3,6 @@ using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Options;
 using Statnice.Application.Documents;
-using Statnice.Application.Documents.Processing;
 
 namespace Statnice.Api.Endpoints.Documents;
 
@@ -105,10 +104,8 @@ internal static class DocumentEndpoints
             return DocumentNotFound();
         }
 
-        if (file.ContentType.StartsWith("text/html", StringComparison.Ordinal))
+        if (file.IsHtml)
         {
-            // The file is sanitized already; should it be opened from here directly, the browser also runs it
-            // sandboxed, so no script in it could run with the app's origin.
             response.Headers.ContentSecurityPolicy = "sandbox";
         }
 
@@ -120,11 +117,8 @@ internal static class DocumentEndpoints
         await handler.HandleAsync(id, cancellationToken) ? TypedResults.NoContent() : DocumentNotFound();
 
     private static async Task<IEnumerable<AdminDocumentResponse>> ListForAdminAsync(
-        ListDocumentsHandler handler, DocumentIndexer indexer, CancellationToken cancellationToken)
-    {
-        var current = indexer.CurrentSettings;
-        return (await handler.HandleAsync(topicId: null, cancellationToken)).Select(d => d.ToAdminResponse(current));
-    }
+        ListAdminDocumentsHandler handler, CancellationToken cancellationToken) =>
+        (await handler.HandleAsync(cancellationToken)).Select(d => d.ToAdminResponse());
 
     private static async Task<ReindexResponse> ReindexAsync(ReindexDocumentsHandler handler, CancellationToken cancellationToken)
     {
@@ -142,11 +136,10 @@ internal static class DocumentEndpoints
         Guid id,
         SetDocumentTopicsRequest request,
         SetDocumentTopicsHandler handler,
-        DocumentIndexer indexer,
         CancellationToken cancellationToken) =>
         await handler.HandleAsync(id, request.TopicIds ?? [], cancellationToken) switch
         {
-            SetDocumentTopicsResult.Updated(var document) => TypedResults.Ok(document.ToAdminResponse(indexer.CurrentSettings)),
+            SetDocumentTopicsResult.Updated(var document) => TypedResults.Ok(document.ToAdminResponse()),
             SetDocumentTopicsResult.NotFound => TypedResults.NotFound(),
             SetDocumentTopicsResult.UnknownTopic => UnknownTopic(),
             var result => throw new InvalidOperationException($"Unexpected result {result}."),
@@ -155,7 +148,6 @@ internal static class DocumentEndpoints
     private static async Task<Results<Created<AdminDocumentResponse>, ProblemHttpResult>> UploadAsync(
         HttpRequest request,
         UploadDocumentHandler handler,
-        DocumentIndexer indexer,
         IOptions<UploadOptions> uploadOptions,
         CancellationToken cancellationToken)
     {
@@ -199,7 +191,7 @@ internal static class DocumentEndpoints
         return result switch
         {
             UploadResult.Uploaded(var document) => TypedResults.Created(
-                $"/api/documents/{document.Id}", document.ToAdminResponse(indexer.CurrentSettings)),
+                $"/api/documents/{document.Document.Id}", document.ToAdminResponse()),
             UploadResult.Rejected(UploadRejection.UnsupportedFileType) => Rejected(
                 StatusCodes.Status400BadRequest, UploadRejectionCodes.UnsupportedFileType, "Only PDF, HTML and Word files can be uploaded."),
             UploadResult.Rejected(UploadRejection.InvalidPdf) => Rejected(
