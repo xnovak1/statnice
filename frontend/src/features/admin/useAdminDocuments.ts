@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api, type AdminDocument } from '../../api/client'
 import { documentsKey } from '../documents/useDocuments'
 
-const adminDocumentsKey = ['admin-documents'] as const
+export const adminDocumentsKey = ['admin-documents'] as const
 
 /** Every document with its processing details (`GET /api/admin/documents`). */
 export function useAdminDocuments() {
@@ -22,7 +22,12 @@ export function useAdminDocuments() {
 export type UploadRejection =
   | {
       code:
-        'missingFile' | 'unsupportedFileType' | 'invalidPdf' | 'invalidWord' | 'conversionFailed'
+        | 'missingFile'
+        | 'unsupportedFileType'
+        | 'invalidPdf'
+        | 'invalidWord'
+        | 'conversionFailed'
+        | 'unknownTopic'
     }
   | { code: 'fileTooLarge'; maxFileSizeBytes: number | null }
 
@@ -42,19 +47,33 @@ const knownCodes = new Set([
   'invalidWord',
   'conversionFailed',
   'fileTooLarge',
+  'unknownTopic',
 ])
 
-/** Uploads a document; processing is synchronous, so it resolves with the ready or failed document. */
+/**
+ * Uploads a document with the exam topics to assign it; processing is synchronous, so it resolves
+ * with the ready or failed document.
+ */
 export function useUploadDocument() {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: async (file: File): Promise<AdminDocument> => {
+    mutationFn: async ({
+      file,
+      topicIds,
+    }: {
+      file: File
+      topicIds: string[]
+    }): Promise<AdminDocument> => {
       const { data, error, response } = await api.POST('/api/admin/documents', {
         // The generated type describes the file as a string; send the real File as multipart form data.
-        body: { file: file as unknown as string },
+        body: { file: file as unknown as string, topicIds },
         bodySerializer: () => {
           const form = new FormData()
           form.append('file', file, file.name)
+          // One field per topic, as the API expects.
+          for (const topicId of topicIds) {
+            form.append('topicIds', topicId)
+          }
           return form
         },
       })
@@ -71,6 +90,52 @@ export function useUploadDocument() {
         throw new UploadRejectedError({ code: problem.code } as UploadRejection)
       }
       throw new Error(`POST /api/admin/documents failed with ${response.status}`)
+    },
+    onSuccess: () =>
+      Promise.all([
+        queryClient.invalidateQueries({ queryKey: adminDocumentsKey }),
+        queryClient.invalidateQueries({ queryKey: documentsKey }),
+      ]),
+  })
+}
+
+/** Why the backend refused new topics for a document. */
+export class DocumentTopicsRejectedError extends Error {
+  readonly code: 'unknownTopic' | 'notFound'
+
+  constructor(code: 'unknownTopic' | 'notFound') {
+    super(`Changing the topics was rejected: ${code}`)
+    this.code = code
+  }
+}
+
+/** Replaces the exam topics of a document (`PUT /api/admin/documents/{id}/topics`). */
+export function useSetDocumentTopics() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: async ({
+      documentId,
+      topicIds,
+    }: {
+      documentId: string
+      topicIds: string[]
+    }): Promise<AdminDocument> => {
+      const { data, error, response } = await api.PUT('/api/admin/documents/{id}/topics', {
+        params: { path: { id: documentId } },
+        body: { topicIds },
+      })
+      if (data !== undefined) {
+        return data
+      }
+      if (response.status === 404) {
+        throw new DocumentTopicsRejectedError('notFound')
+      }
+      if ((error as { code?: unknown } | undefined)?.code === 'unknownTopic') {
+        throw new DocumentTopicsRejectedError('unknownTopic')
+      }
+      throw new Error(
+        `PUT /api/admin/documents/${documentId}/topics failed with ${response.status}`,
+      )
     },
     onSuccess: () =>
       Promise.all([

@@ -26,6 +26,30 @@
         }
       }
     },
+    "/api/topics": {
+      "get": {
+        "tags": [
+          "Topics"
+        ],
+        "summary": "All exam topics, ordered by name.",
+        "operationId": "ListTopics",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/TopicResponse"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/chat": {
       "post": {
         "tags": [
@@ -142,8 +166,18 @@
         "tags": [
           "Documents"
         ],
-        "summary": "All documents, newest first.",
+        "summary": "All documents with their exam topics, newest first; with topicId only those of that topic.",
         "operationId": "ListDocuments",
+        "parameters": [
+          {
+            "name": "topicId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "OK",
@@ -226,7 +260,7 @@
         "tags": [
           "Admin"
         ],
-        "summary": "Uploads a PDF or Word document and processes it; Word is converted to PDF. It ends ready or failed.",
+        "summary": "Uploads a PDF or Word document with its exam topics and processes it; Word is converted to PDF. It ends ready or failed.",
         "operationId": "UploadDocument",
         "requestBody": {
           "content": {
@@ -292,6 +326,71 @@
         }
       }
     },
+    "/api/admin/documents/{id}/topics": {
+      "put": {
+        "tags": [
+          "Admin"
+        ],
+        "summary": "Replaces the exam topics a document belongs to.",
+        "operationId": "SetDocumentTopics",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetDocumentTopicsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminDocumentResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found"
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/admin/documents/{id}/chunks": {
       "get": {
         "tags": [
@@ -339,6 +438,178 @@
           }
         }
       }
+    },
+    "/api/admin/topics": {
+      "post": {
+        "tags": [
+          "Admin"
+        ],
+        "summary": "Creates an exam topic; names are unique, ignoring case.",
+        "operationId": "CreateTopic",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TopicNameRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TopicResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/admin/topics/{id}": {
+      "put": {
+        "tags": [
+          "Admin"
+        ],
+        "summary": "Renames an exam topic; names are unique, ignoring case.",
+        "operationId": "RenameTopic",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TopicNameRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TopicResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found"
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Admin"
+        ],
+        "summary": "Deletes an exam topic. Its documents stay; they only lose the topic.",
+        "operationId": "DeleteTopic",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "204": {
+            "description": "No Content"
+          },
+          "404": {
+            "description": "Not Found"
+          }
+        }
+      }
     }
   },
   "components": {
@@ -351,6 +622,7 @@
           "format",
           "status",
           "uploadedAt",
+          "topics",
           "sizeBytes",
           "failure",
           "processedWith"
@@ -376,6 +648,12 @@
           "uploadedAt": {
             "type": "string",
             "format": "date-time"
+          },
+          "topics": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TopicResponse"
+            }
           },
           "sizeBytes": {
             "pattern": "^-?(?:0|[1-9]\\d*)$",
@@ -662,7 +940,8 @@
           "originalFormat",
           "format",
           "status",
-          "uploadedAt"
+          "uploadedAt",
+          "topics"
         ],
         "type": "object",
         "properties": {
@@ -685,9 +964,15 @@
           "uploadedAt": {
             "type": "string",
             "format": "date-time"
+          },
+          "topics": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TopicResponse"
+            }
           }
         },
-        "description": "A document as visitors see it in the list (F3). DocumentFormatResponse DocumentResponse.OriginalFormat is the format it was uploaded\nin and DocumentFormatResponse DocumentResponse.Format the format of the stored file that is downloaded: Word files are converted to PDF."
+        "description": "A document as visitors see it in the list (F3). DocumentFormatResponse DocumentResponse.OriginalFormat is the format it was uploaded\nin and DocumentFormatResponse DocumentResponse.Format the format of the stored file that is downloaded: Word files are converted to PDF.\nIReadOnlyList&lt;TopicResponse&gt; DocumentResponse.Topics are the exam topics it belongs to, ordered by name."
       },
       "DocumentStatusResponse": {
         "enum": [
@@ -841,6 +1126,25 @@
           }
         }
       },
+      "SetDocumentTopicsRequest": {
+        "required": [
+          "topicIds"
+        ],
+        "type": "object",
+        "properties": {
+          "topicIds": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        },
+        "description": "The exam topics a document belongs to from now on; an empty list removes them all."
+      },
       "SystemStatusResponse": {
         "required": [
           "applicationName",
@@ -857,23 +1161,69 @@
         },
         "description": "Status shown on the home page."
       },
+      "TopicNameRequest": {
+        "required": [
+          "name"
+        ],
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "description": "The name of a topic to create, or a topic's new name."
+      },
+      "TopicResponse": {
+        "required": [
+          "id",
+          "name"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "description": "An exam topic (F6)."
+      },
       "UploadDocumentForm": {
         "required": [
-          "file"
+          "file",
+          "topicIds"
         ],
         "type": "object",
         "properties": {
           "file": {
             "$ref": "#/components/schemas/IFormFile"
+          },
+          "topicIds": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
           }
         },
-        "description": "The upload form: one file in the field `file`."
+        "description": "The upload form: one file in the field `file`, and the ids of the exam topics to assign it in\n`topicIds`, one field per topic (none for a document without topics)."
       }
     }
   },
   "tags": [
     {
       "name": "System"
+    },
+    {
+      "name": "Topics"
     },
     {
       "name": "Chat"

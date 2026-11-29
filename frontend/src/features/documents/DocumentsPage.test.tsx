@@ -1,6 +1,6 @@
-import { screen, within } from '@testing-library/react'
+import { screen, waitFor, within } from '@testing-library/react'
 import { http, HttpResponse } from 'msw'
-import { describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it } from 'vitest'
 import { stubAuth } from '../../test/authHandlers'
 import {
   failedDocument,
@@ -10,8 +10,14 @@ import {
 } from '../../test/documentHandlers'
 import { renderApp } from '../../test/renderApp'
 import { server } from '../../test/server'
+import { algebra, graphs, logic, stubTopics } from '../../test/topicHandlers'
+import userEvent from '@testing-library/user-event'
 
 describe('DocumentsPage', () => {
+  beforeEach(() => {
+    stubTopics([algebra, graphs, logic])
+  })
+
   it('lists every document with its format and status for visitors', async () => {
     stubAuth({ loggedInAs: null })
     stubDocuments([readyDocument, failedDocument])
@@ -74,5 +80,63 @@ describe('DocumentsPage', () => {
     renderApp('/')
 
     expect(screen.getByRole('link', { name: 'Dokumenty' })).toHaveAttribute('href', '/documents')
+  })
+
+  it("shows each document's exam topics", async () => {
+    stubAuth({ loggedInAs: null })
+    stubDocuments([wordDocument, failedDocument])
+
+    renderApp('/documents')
+
+    const word = within((await screen.findByText('Grafy.docx')).closest('tr')!)
+    expect(word.getAllByRole('listitem').map((item) => item.textContent)).toEqual([
+      'Algebra',
+      'Grafy',
+    ])
+    const failed = within(screen.getByText('Sken přednášky.pdf').closest('tr')!)
+    expect(failed.getByText('Bez tématu')).toBeInTheDocument()
+  })
+
+  it('filters the list by one exam topic and keeps the filter in the address', async () => {
+    stubAuth({ loggedInAs: null })
+    const requested = stubDocuments([readyDocument, wordDocument, failedDocument])
+    const user = userEvent.setup()
+    const { router } = renderApp('/documents')
+    await screen.findByText('Sken přednášky.pdf')
+
+    await user.selectOptions(screen.getByLabelText('Téma'), 'Grafy')
+
+    await waitFor(() => expect(screen.queryByText('Lineární algebra.pdf')).not.toBeInTheDocument())
+    expect(screen.getByText('Grafy.docx')).toBeInTheDocument()
+    expect(screen.queryByText('Sken přednášky.pdf')).not.toBeInTheDocument()
+    expect(router.state.location.search).toBe(`?topic=${graphs.id}`)
+    expect(requested).toContain(graphs.id)
+
+    await user.selectOptions(screen.getByLabelText('Téma'), 'Všechna témata')
+
+    expect(await screen.findByText('Sken přednášky.pdf')).toBeInTheDocument()
+    expect(router.state.location.search).toBe('')
+  })
+
+  it('opens with the topic from the address selected', async () => {
+    stubAuth({ loggedInAs: null })
+    stubDocuments([readyDocument, wordDocument, failedDocument])
+
+    renderApp(`/documents?topic=${algebra.id}`)
+
+    expect(await screen.findByText('Grafy.docx')).toBeInTheDocument()
+    expect(screen.queryByText('Sken přednášky.pdf')).not.toBeInTheDocument()
+    await waitFor(() => expect(screen.getByLabelText('Téma')).toHaveValue(algebra.id))
+  })
+
+  it('says when a topic has no documents', async () => {
+    stubAuth({ loggedInAs: null })
+    stubDocuments([readyDocument])
+
+    renderApp(`/documents?topic=${logic.id}`)
+
+    expect(
+      await screen.findByText('K tomuto tématu zatím nejsou žádné dokumenty.'),
+    ).toBeInTheDocument()
   })
 })

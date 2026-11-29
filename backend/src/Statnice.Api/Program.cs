@@ -4,6 +4,7 @@ using Statnice.Api.Endpoints.Auth;
 using Statnice.Api.Endpoints.Chat;
 using Statnice.Api.Endpoints.Documents;
 using Statnice.Api.Endpoints.SystemStatus;
+using Statnice.Api.Endpoints.Topics;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -28,6 +29,7 @@ var api = app.MapGroup("/api");
 api.MapSystemStatus();
 api.MapAuth();
 api.MapDocuments();
+api.MapTopics();
 api.MapChat();
 api.MapAdmin();
 

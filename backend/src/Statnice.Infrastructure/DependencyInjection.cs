@@ -12,11 +12,13 @@ using Statnice.Application.Chat;
 using Statnice.Application.Documents;
 using Statnice.Application.Documents.Processing;
 using Statnice.Application.SystemStatus;
+using Statnice.Application.Topics;
 using Statnice.Infrastructure.Ai;
 using Statnice.Infrastructure.Chat;
 using Statnice.Infrastructure.Documents;
 using Statnice.Infrastructure.Identity;
 using Statnice.Infrastructure.Persistence;
+using Statnice.Infrastructure.Topics;
 
 namespace Statnice.Infrastructure;
 
@@ -53,6 +55,7 @@ public static class DependencyInjection
         services.AddSingleton<IValidateOptions<StorageOptions>, StorageOptionsValidator>();
 
         services.AddScoped<IDocumentRepository, DocumentRepository>();
+        services.AddScoped<IExamTopicRepository, ExamTopicRepository>();
         services.AddSingleton<IFileStorage, LocalFileStorage>();
         services.AddSingleton<IPdfTextExtractor, PdfPigTextExtractor>();
         services.AddSingleton<ITokenCounter, TiktokenTokenCounter>();

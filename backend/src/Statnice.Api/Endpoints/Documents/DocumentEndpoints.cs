@@ -15,7 +15,7 @@ internal static class DocumentEndpoints
 
         documents.MapGet("/", ListAsync)
             .WithName("ListDocuments")
-            .WithSummary("All documents, newest first.");
+            .WithSummary("All documents with their exam topics, newest first; with topicId only those of that topic.");
 
         documents.MapGet("/{id:guid}/file", DownloadAsync)
             .WithName("DownloadDocument")
@@ -50,7 +50,13 @@ internal static class DocumentEndpoints
             .ProducesProblem(StatusCodes.Status400BadRequest)
             .ProducesProblem(StatusCodes.Status413PayloadTooLarge)
             .ProducesProblem(StatusCodes.Status503ServiceUnavailable)
-            .WithSummary("Uploads a PDF or Word document and processes it; Word is converted to PDF. It ends ready or failed.");
+            .WithSummary("Uploads a PDF or Word document with its exam topics and processes it; Word is converted to PDF. It ends ready or failed.");
+
+        documents.MapPut("/{id:guid}/topics", SetTopicsAsync)
+            .WithName("SetDocumentTopics")
+            .Produces(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status400BadRequest)
+            .WithSummary("Replaces the exam topics a document belongs to.");
 
         documents.MapGet("/{id:guid}/chunks", ListChunksAsync)
             .WithName("ListDocumentChunks")
@@ -60,8 +66,8 @@ internal static class DocumentEndpoints
     }
 
     private static async Task<IEnumerable<DocumentResponse>> ListAsync(
-        ListDocumentsHandler handler, CancellationToken cancellationToken) =>
-        (await handler.HandleAsync(cancellationToken)).Select(d => d.ToResponse());
+        Guid? topicId, ListDocumentsHandler handler, CancellationToken cancellationToken) =>
+        (await handler.HandleAsync(topicId, cancellationToken)).Select(d => d.ToResponse());
 
     private static async Task<Results<FileStreamHttpResult, NotFound>> DownloadAsync(
         Guid id, GetDocumentFileHandler handler, CancellationToken cancellationToken) =>
@@ -71,13 +77,23 @@ internal static class DocumentEndpoints
 
     private static async Task<IEnumerable<AdminDocumentResponse>> ListForAdminAsync(
         ListDocumentsHandler handler, CancellationToken cancellationToken) =>
-        (await handler.HandleAsync(cancellationToken)).Select(d => d.ToAdminResponse());
+        (await handler.HandleAsync(topicId: null, cancellationToken)).Select(d => d.ToAdminResponse());
 
     private static async Task<Results<Ok<IEnumerable<ChunkResponse>>, NotFound>> ListChunksAsync(
         Guid id, ListChunksHandler handler, CancellationToken cancellationToken) =>
         await handler.HandleAsync(id, cancellationToken) is { } chunks
             ? TypedResults.Ok(chunks.Select(c => c.ToResponse()))
             : TypedResults.NotFound();
+
+    private static async Task<Results<Ok<AdminDocumentResponse>, NotFound, ProblemHttpResult>> SetTopicsAsync(
+        Guid id, SetDocumentTopicsRequest request, SetDocumentTopicsHandler handler, CancellationToken cancellationToken) =>
+        await handler.HandleAsync(id, request.TopicIds ?? [], cancellationToken) switch
+        {
+            SetDocumentTopicsResult.Updated(var document) => TypedResults.Ok(document.ToAdminResponse()),
+            SetDocumentTopicsResult.NotFound => TypedResults.NotFound(),
+            SetDocumentTopicsResult.UnknownTopic => UnknownTopic(),
+            var result => throw new InvalidOperationException($"Unexpected result {result}."),
+        };
 
     private static async Task<Results<Created<AdminDocumentResponse>, ProblemHttpResult>> UploadAsync(
         HttpRequest request, UploadDocumentHandler handler, IOptions<UploadOptions> uploadOptions, CancellationToken cancellationToken)
@@ -94,10 +110,12 @@ internal static class DocumentEndpoints
         }
 
         IFormFile? file;
+        List<Guid>? topicIds;
         try
         {
             var form = await request.ReadFormAsync(new FormOptions { MultipartBodyLengthLimit = maxRequestBytes }, cancellationToken);
             file = form.Files.GetFile("file");
+            topicIds = ParseTopicIds(form["topicIds"]);
         }
         catch (Exception exception) when (exception is InvalidDataException or BadHttpRequestException { StatusCode: StatusCodes.Status413PayloadTooLarge })
         {
@@ -110,8 +128,13 @@ internal static class DocumentEndpoints
             return MissingFile();
         }
 
+        if (topicIds is null)
+        {
+            return UnknownTopic();
+        }
+
         await using var content = file.OpenReadStream();
-        var result = await handler.HandleAsync(new UploadedFile(file.FileName, file.Length, content), cancellationToken);
+        var result = await handler.HandleAsync(new UploadedFile(file.FileName, file.Length, content), topicIds, cancellationToken);
         return result switch
         {
             UploadResult.Uploaded(var document) => TypedResults.Created($"/api/documents/{document.Id}", document.ToAdminResponse()),
@@ -124,9 +147,30 @@ internal static class DocumentEndpoints
             UploadResult.Rejected(UploadRejection.ConversionFailed) => Rejected(
                 StatusCodes.Status503ServiceUnavailable, UploadRejectionCodes.ConversionFailed, "The Word file could not be converted to PDF; try again later."),
             UploadResult.Rejected(UploadRejection.FileTooLarge) => FileTooLarge(uploadOptions.Value),
+            UploadResult.Rejected(UploadRejection.UnknownTopic) => UnknownTopic(),
             _ => throw new InvalidOperationException($"Unexpected upload result {result}."),
         };
     }
+
+    /// <returns>The topic ids, or <c>null</c> when one is not an id at all (so no such topic exists).</returns>
+    private static List<Guid>? ParseTopicIds(Microsoft.Extensions.Primitives.StringValues values)
+    {
+        var ids = new List<Guid>(values.Count);
+        foreach (var value in values)
+        {
+            if (!Guid.TryParse(value, out var id))
+            {
+                return null;
+            }
+
+            ids.Add(id);
+        }
+
+        return ids;
+    }
+
+    private static ProblemHttpResult UnknownTopic() =>
+        Rejected(StatusCodes.Status400BadRequest, UploadRejectionCodes.UnknownTopic, "One of the topics does not exist.");
 
     private static long MaxRequestBytes(UploadOptions options) => options.MaxFileSizeBytes + MultipartOverheadBytes;
 

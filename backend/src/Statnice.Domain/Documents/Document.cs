@@ -1,12 +1,16 @@
+using Statnice.Domain.Topics;
+
 namespace Statnice.Domain.Documents;
 
 /// <summary>
 /// An uploaded coursework document. It is created as <see cref="DocumentStatus.Processing"/> and
 /// ends either <see cref="DocumentStatus.Ready"/> (its chunks are searchable) or
-/// <see cref="DocumentStatus.Failed"/> with the reason.
+/// <see cref="DocumentStatus.Failed"/> with the reason. It belongs to zero or more exam topics (F6).
 /// </summary>
 public sealed class Document
 {
+    private readonly List<ExamTopic> _topics = [];
+
     private Document(
         Guid id, string name, DocumentFormat originalFormat, DocumentFormat format, long sizeBytes, DateTimeOffset uploadedAt)
     {
@@ -46,6 +50,9 @@ public sealed class Document
     /// <summary>The settings the chunks were made with (ADR-0002), once the document is ready.</summary>
     public ProcessingSettings? ProcessedWith { get; private set; }
 
+    /// <summary>The exam topics the document belongs to; there may be none.</summary>
+    public IReadOnlyCollection<ExamTopic> Topics => _topics;
+
     /// <summary>A newly uploaded document; a Word file is stored converted to PDF.</summary>
     public static Document Upload(string name, DocumentFormat originalFormat, long sizeBytes, DateTimeOffset uploadedAt)
     {
@@ -61,6 +68,16 @@ public sealed class Document
         DocumentFormat.Word => DocumentFormat.Pdf,
         _ => originalFormat,
     };
+
+    /// <summary>Makes the document belong to exactly the given topics.</summary>
+    public void AssignTopics(IEnumerable<ExamTopic> topics)
+    {
+        ArgumentNullException.ThrowIfNull(topics);
+        var assigned = topics.DistinctBy(t => t.Id).ToList();
+        // Changed in place, so that the links that stay are not removed and added again.
+        _topics.RemoveAll(current => assigned.All(t => t.Id != current.Id));
+        _topics.AddRange(assigned.Where(t => _topics.All(current => current.Id != t.Id)));
+    }
 
     public void MarkReady(ProcessingSettings settings)
     {

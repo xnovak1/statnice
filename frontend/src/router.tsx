@@ -1,6 +1,7 @@
 import type { RouteObject } from 'react-router'
 import { Layout } from './Layout'
 import { AdminDocumentsPage } from './features/admin/AdminDocumentsPage'
+import { AdminTopicsPage } from './features/admin/AdminTopicsPage'
 import { ChatPage } from './features/chat/ChatPage'
 import { DocumentsPage } from './features/documents/DocumentsPage'
 import { LogInPage } from './features/auth/LogInPage'
@@ -18,7 +19,10 @@ export const routes: RouteObject[] = [
       { path: paths.logIn, element: <LogInPage /> },
       {
         element: <RequireAdmin />,
-        children: [{ path: paths.admin, element: <AdminDocumentsPage /> }],
+        children: [
+          { path: paths.admin, element: <AdminDocumentsPage /> },
+          { path: paths.adminTopics, element: <AdminTopicsPage /> },
+        ],
       },
     ],
   },

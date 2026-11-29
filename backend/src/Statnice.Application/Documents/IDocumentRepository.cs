@@ -10,10 +10,17 @@ public interface IDocumentRepository
     /// <summary>Saves a document's changed status together with the chunks it was split into.</summary>
     Task SaveProcessedAsync(Document document, IReadOnlyCollection<Chunk> chunks, CancellationToken cancellationToken);
 
-    /// <summary>All documents, newest first.</summary>
-    Task<IReadOnlyList<Document>> ListAsync(CancellationToken cancellationToken);
+    /// <summary>All documents with their topics, newest first; only those of one topic when it is given.</summary>
+    Task<IReadOnlyList<Document>> ListAsync(Guid? topicId, CancellationToken cancellationToken);
 
+    /// <summary>A document with its topics, as stored.</summary>
     Task<Document?> FindAsync(Guid id, CancellationToken cancellationToken);
+
+    /// <summary>A document with its topics to change: <see cref="SaveAsync"/> stores the changes.</summary>
+    Task<Document?> FindForUpdateAsync(Guid id, CancellationToken cancellationToken);
+
+    /// <summary>Stores the changes to documents found with <see cref="FindForUpdateAsync"/>.</summary>
+    Task SaveAsync(CancellationToken cancellationToken);
 
     /// <summary>A document's chunks in order.</summary>
     Task<IReadOnlyList<Chunk>> ListChunksAsync(Guid documentId, CancellationToken cancellationToken);

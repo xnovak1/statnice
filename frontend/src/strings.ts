@@ -7,12 +7,18 @@ export const strings = {
     chat: 'Chat',
     documents: 'Dokumenty',
     admin: 'Správa',
+    adminTopics: 'Témata',
   },
   documents: {
     heading: 'Dokumenty',
     loading: 'Načítám dokumenty…',
     loadFailed: 'Seznam dokumentů se nepodařilo načíst.',
     empty: 'Zatím nejsou nahrané žádné dokumenty.',
+    emptyForTopic: 'K tomuto tématu zatím nejsou žádné dokumenty.',
+    topics: 'Témata',
+    noTopics: 'Bez tématu',
+    topicFilter: 'Téma',
+    allTopics: 'Všechna témata',
     name: 'Název',
     format: 'Formát',
     statusColumn: 'Stav',
@@ -41,6 +47,46 @@ export const strings = {
       questionTooLong: (maxLength: number) =>
         `Otázka je příliš dlouhá. Zkraťte ji prosím na nejvýše ${maxLength} znaků.`,
       failed: 'Odpověď se nepodařilo načíst. Zkuste to prosím znovu.',
+    },
+  },
+  topics: {
+    heading: 'Témata státnic',
+    intro:
+      'Témata slouží k třídění dokumentů. Dokument může patřit k více tématům, nebo k žádnému.',
+    loading: 'Načítám témata…',
+    loadFailed: 'Témata se nepodařilo načíst.',
+    empty: 'Zatím nejsou vytvořená žádná témata.',
+    listLabel: 'Témata',
+    cancel: 'Zrušit',
+    create: {
+      heading: 'Nové téma',
+      name: 'Název nového tématu',
+      submit: 'Přidat',
+      submitting: 'Přidávám…',
+    },
+    rename: {
+      button: 'Přejmenovat',
+      label: (name: string) => `Přejmenovat ${name}`,
+      newName: (name: string) => `Nový název tématu ${name}`,
+      save: 'Uložit',
+    },
+    delete: {
+      button: 'Smazat',
+      label: (name: string) => `Smazat ${name}`,
+      confirmation: (name: string) =>
+        `Opravdu smazat téma ${name}? Dokumenty zůstanou, jen už nebudou patřit k tomuto tématu.`,
+      confirm: 'Ano, smazat',
+      failed: 'Téma se nepodařilo smazat. Zkuste to prosím znovu.',
+    },
+    errors: {
+      emptyName: 'Napište název tématu.',
+      duplicateName: 'Téma s tímto názvem už existuje. Zvolte jiný název.',
+      nameTooLong: (maxLength: number | null) =>
+        maxLength === null
+          ? 'Název je příliš dlouhý.'
+          : `Název je příliš dlouhý. Může mít nejvýše ${maxLength} znaků.`,
+      notFound: 'Toto téma už neexistuje. Obnovte prosím stránku.',
+      failed: 'Téma se nepodařilo uložit. Zkuste to prosím znovu.',
     },
   },
   status: {
@@ -89,6 +135,22 @@ export const strings = {
           ? 'Soubor je příliš velký.'
           : `Soubor je příliš velký. Největší povolená velikost je ${maxMegabytes} MB.`,
       failed: 'Nahrání se nezdařilo. Zkuste to prosím znovu.',
+      topics: 'Témata dokumentu',
+      noTopics: 'Zatím nejsou vytvořená žádná témata.',
+      createTopics: 'Vytvořte je na stránce Témata.',
+      unknownTopic: 'Některé z vybraných témat mezitím někdo smazal. Vyberte témata znovu.',
+    },
+    documentTopics: {
+      edit: 'Upravit témata',
+      editLabel: (name: string) => `Upravit témata dokumentu ${name}`,
+      legend: (name: string) => `Témata dokumentu ${name}`,
+      save: 'Uložit témata',
+      cancel: 'Zrušit',
+      failed: 'Témata se nepodařilo uložit. Zkuste to prosím znovu.',
+      rejected: {
+        unknownTopic: 'Některé z vybraných témat mezitím někdo smazal. Vyberte témata znovu.',
+        notFound: 'Dokument už neexistuje. Obnovte prosím stránku.',
+      },
     },
     uploadedAt: 'Nahráno',
     details: 'Podrobnosti',

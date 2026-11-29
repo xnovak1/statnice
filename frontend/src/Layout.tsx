@@ -24,9 +24,14 @@ export function Layout() {
             {strings.nav.documents}
           </NavLink>
           {currentUser.data?.isAuthenticated && (
-            <NavLink to={paths.admin} className={navLinkClassName}>
-              {strings.nav.admin}
-            </NavLink>
+            <>
+              <NavLink to={paths.admin} end className={navLinkClassName}>
+                {strings.nav.admin}
+              </NavLink>
+              <NavLink to={paths.adminTopics} className={navLinkClassName}>
+                {strings.nav.adminTopics}
+              </NavLink>
+            </>
           )}
         </nav>
         <AccountBar />

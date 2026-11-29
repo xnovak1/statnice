@@ -4,9 +4,10 @@ An AI study assistant for preparing for the final master's degree exam (*státni
 Upload your school coursework and chat with an assistant that answers **based only on
 your documents**, using Retrieval-Augmented Generation (RAG).
 
-> 🚧 **Status:** in development. The admin can log in and upload PDFs, which are processed for
-> search; everyone can list and download them, and ask a question on the chat page (`/chat`) to get
-> a streamed answer with citations. Follow-up questions and the other features in
+> 🚧 **Status:** in development. The admin can log in, manage exam topics and upload PDFs and Word
+> files with their topics, which are processed for search; everyone can list (and filter by topic)
+> and download them, and ask a question on the chat page (`/chat`) to get a streamed answer with
+> citations. Follow-up questions and the other features in
 > [`features.md`](./features.md) come next.
 
 ## Features (planned)

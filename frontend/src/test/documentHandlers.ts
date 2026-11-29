@@ -1,6 +1,7 @@
 import { http, HttpResponse, type JsonBodyType } from 'msw'
-import type { AdminDocument } from '../api/client'
+import type { AdminDocument, Topic } from '../api/client'
 import { server } from './server'
+import { algebra, graphs, logic } from './topicHandlers'
 
 export const readyDocument: AdminDocument = {
   id: '0198c3a4-0000-7000-8000-000000000001',
@@ -9,6 +10,7 @@ export const readyDocument: AdminDocument = {
   format: 'pdf',
   status: 'ready',
   uploadedAt: '2026-11-28T10:00:00+00:00',
+  topics: [algebra],
   sizeBytes: 123456,
   failure: null,
   processedWith: {
@@ -24,6 +26,7 @@ export const wordDocument: AdminDocument = {
   name: 'Grafy.docx',
   originalFormat: 'word',
   format: 'pdf',
+  topics: [algebra, graphs],
 }
 
 export const failedDocument: AdminDocument = {
@@ -33,27 +36,38 @@ export const failedDocument: AdminDocument = {
   format: 'pdf',
   status: 'failed',
   uploadedAt: '2026-11-28T11:00:00+00:00',
+  topics: [],
   sizeBytes: 654321,
   failure: 'noExtractableText',
   processedWith: null,
 }
 
-/** Stubs the document list for visitors (`GET /api/documents`) with the public view of the documents. */
+/**
+ * Stubs the document list for visitors (`GET /api/documents`) with the public view of the documents,
+ * filtered by `topicId` like the backend. Returns the topic ids it was asked for (null for all).
+ */
 export function stubDocuments(documents: AdminDocument[]) {
+  const requestedTopics: (string | null)[] = []
   server.use(
-    http.get('/api/documents', () =>
-      HttpResponse.json(
-        documents.map(({ id, name, originalFormat, format, status, uploadedAt }) => ({
-          id,
-          name,
-          originalFormat,
-          format,
-          status,
-          uploadedAt,
-        })),
-      ),
-    ),
+    http.get('/api/documents', ({ request }) => {
+      const topicId = new URL(request.url).searchParams.get('topicId')
+      requestedTopics.push(topicId)
+      return HttpResponse.json(
+        documents
+          .filter((d) => topicId === null || d.topics.some((t) => t.id === topicId))
+          .map(({ id, name, originalFormat, format, status, uploadedAt, topics }) => ({
+            id,
+            name,
+            originalFormat,
+            format,
+            status,
+            uploadedAt,
+            topics,
+          })),
+      )
+    }),
   )
+  return requestedTopics
 }
 
 type UploadResponse = { status: number; body: JsonBodyType }
@@ -62,27 +76,45 @@ export const uploadedDocument: AdminDocument = {
   ...readyDocument,
   id: '0198c3a4-0000-7000-8000-0000000000ff',
   name: 'Grafy.pdf',
+  topics: [],
 }
 
 /**
- * Stubs the admin document list and upload. A successful upload adds the returned document to the
- * list, like the backend; `respondToUpload` decides what the upload returns.
+ * Stubs the admin document list, upload and topic changes. A successful upload adds the returned
+ * document to the list, like the backend; `respondToUpload` decides what the upload returns, by
+ * default the uploaded document with the topics it was sent. Topic ids are looked up in `topics`.
  *
  * The recorded uploads hold the file part's type and content but not its name: Node's `Request`
  * loses the name of a jsdom `File`. The end-to-end test checks the name in a real browser.
  */
 export function stubAdminDocuments(
   documents: AdminDocument[],
-  respondToUpload: () => UploadResponse = () => ({ status: 201, body: uploadedDocument }),
+  respondToUpload?: () => UploadResponse,
+  topics: Topic[] = [algebra, graphs, logic],
 ) {
   let current = [...documents]
-  const uploads: { type: string; content: string }[] = []
+  const uploads: { type: string; content: string; topicIds: string[] }[] = []
+  const topicChanges: { documentId: string; topicIds: string[] }[] = []
+  const topicsOf = (ids: string[]) =>
+    topics.filter((t) => ids.includes(t.id)).sort((a, b) => a.name.localeCompare(b.name, 'cs'))
   server.use(
     http.get('/api/admin/documents', () => HttpResponse.json(current)),
+    http.put('/api/admin/documents/:id/topics', async ({ request, params }) => {
+      const { topicIds } = (await request.json()) as { topicIds: string[] }
+      const documentId = params.id as string
+      topicChanges.push({ documentId, topicIds })
+      current = current.map((d) => (d.id === documentId ? { ...d, topics: topicsOf(topicIds) } : d))
+      return HttpResponse.json(current.find((d) => d.id === documentId))
+    }),
     http.post('/api/admin/documents', async ({ request }) => {
-      const file = (await request.formData()).get('file') as File
-      uploads.push({ type: file.type, content: await file.text() })
-      const { status, body } = respondToUpload()
+      const form = await request.formData()
+      const file = form.get('file') as File
+      const topicIds = form.getAll('topicIds') as string[]
+      uploads.push({ type: file.type, content: await file.text(), topicIds })
+      const { status, body } = respondToUpload?.() ?? {
+        status: 201,
+        body: { ...uploadedDocument, topics: topicsOf(topicIds) },
+      }
       if (status === 201) {
         current = [body as AdminDocument, ...current]
         return HttpResponse.json(body, { status })
@@ -93,5 +125,5 @@ export function stubAdminDocuments(
       })
     }),
   )
-  return uploads
+  return { uploads, topicChanges }
 }

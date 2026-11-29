@@ -1,17 +1,27 @@
 import { type FormEvent, useState } from 'react'
+import { Link } from 'react-router'
 import type { AdminDocument } from '../../api/client'
+import { paths } from '../../paths'
 import { strings } from '../../strings'
 import { DocumentStatusBadge } from '../documents/DocumentStatusBadge'
+import { TopicCheckboxes } from '../topics/TopicCheckboxes'
+import { TopicTags } from '../topics/TopicTags'
+import { useTopics } from '../topics/useTopics'
 import {
+  DocumentTopicsRejectedError,
   type UploadRejection,
   UploadRejectedError,
   useAdminDocuments,
+  useSetDocumentTopics,
   useUploadDocument,
 } from './useAdminDocuments'
 
 const dateFormat = new Intl.DateTimeFormat('cs-CZ', { dateStyle: 'medium', timeStyle: 'short' })
 
-/** The admin's documents (F2): upload a PDF or Word file, and see each document's status and why it failed. */
+/**
+ * The admin's documents (F2): upload a PDF or Word file with its exam topics (F6), see each document's
+ * status and why it failed, and change its topics.
+ */
 export function AdminDocumentsPage() {
   return (
     <main className="mx-auto flex max-w-5xl flex-col gap-8 px-4 py-12">
@@ -24,6 +34,7 @@ export function AdminDocumentsPage() {
 
 function UploadForm() {
   const [file, setFile] = useState<File | null>(null)
+  const [topicIds, setTopicIds] = useState<string[]>([])
   // A new key clears the file input after an upload.
   const [inputKey, setInputKey] = useState(0)
   const upload = useUploadDocument()
@@ -33,12 +44,16 @@ function UploadForm() {
     if (file === null) {
       return
     }
-    upload.mutate(file, {
-      onSuccess: () => {
-        setFile(null)
-        setInputKey((key) => key + 1)
+    upload.mutate(
+      { file, topicIds },
+      {
+        onSuccess: () => {
+          setFile(null)
+          setTopicIds([])
+          setInputKey((key) => key + 1)
+        },
       },
-    })
+    )
   }
 
   return (
@@ -50,6 +65,9 @@ function UploadForm() {
         {strings.admin.upload.heading}
       </h2>
       <form onSubmit={handleSubmit} className="mt-4 flex flex-wrap items-end gap-4">
+        <div className="w-full">
+          <UploadTopics selected={topicIds} onChange={setTopicIds} />
+        </div>
         <label className="flex flex-col gap-1 text-sm font-medium text-slate-700">
           {strings.admin.upload.file}
           <input
@@ -87,6 +105,40 @@ function UploadForm() {
   )
 }
 
+/** The topics to assign the uploaded document; without any yet, a pointer to the topics page. */
+function UploadTopics({
+  selected,
+  onChange,
+}: {
+  selected: string[]
+  onChange: (selected: string[]) => void
+}) {
+  const topics = useTopics()
+  const legend = strings.admin.upload.topics
+
+  if (topics.isSuccess && topics.data.length === 0) {
+    return (
+      <fieldset>
+        <legend className="mb-1 text-sm font-medium text-slate-700">{legend}</legend>
+        <p className="text-sm text-slate-600">
+          {strings.admin.upload.noTopics}{' '}
+          <Link to={paths.adminTopics} className="font-medium underline hover:text-slate-900">
+            {strings.admin.upload.createTopics}
+          </Link>
+        </p>
+      </fieldset>
+    )
+  }
+  return (
+    <TopicCheckboxes
+      legend={legend}
+      topics={topics.data ?? []}
+      selected={selected}
+      onChange={onChange}
+    />
+  )
+}
+
 /** PDF and Word files (Word is converted to PDF by the backend), by extension and media type. */
 const acceptedFiles = [
   '.pdf',
@@ -109,6 +161,8 @@ function describeRejection(rejection: UploadRejection): string {
       return strings.admin.upload.invalidWord
     case 'conversionFailed':
       return strings.admin.upload.conversionFailed
+    case 'unknownTopic':
+      return strings.admin.upload.unknownTopic
     case 'fileTooLarge':
       return strings.admin.upload.fileTooLarge(
         rejection.maxFileSizeBytes === null
@@ -141,6 +195,7 @@ function DocumentTable() {
         <thead className="border-b border-slate-200 text-slate-500">
           <tr>
             <th className="px-4 py-3 font-medium">{strings.documents.name}</th>
+            <th className="px-4 py-3 font-medium">{strings.documents.topics}</th>
             <th className="px-4 py-3 font-medium">{strings.documents.statusColumn}</th>
             <th className="px-4 py-3 font-medium">{strings.admin.details}</th>
             <th className="px-4 py-3 font-medium">{strings.admin.uploadedAt}</th>
@@ -150,6 +205,9 @@ function DocumentTable() {
           {documents.data.map((document) => (
             <tr key={document.id} className="align-top">
               <td className="px-4 py-3 font-medium text-slate-900">{document.name}</td>
+              <td className="px-4 py-3">
+                <DocumentTopics document={document} />
+              </td>
               <td className="px-4 py-3 whitespace-nowrap">
                 <DocumentStatusBadge status={document.status} />
               </td>
@@ -164,6 +222,79 @@ function DocumentTable() {
         </tbody>
       </table>
     </div>
+  )
+}
+
+/** A document's topics, and an editor to change them. */
+function DocumentTopics({ document }: { document: AdminDocument }) {
+  const [editing, setEditing] = useState(false)
+  const [selected, setSelected] = useState<string[]>([])
+  const topics = useTopics()
+  const setTopics = useSetDocumentTopics()
+  const s = strings.admin.documentTopics
+
+  if (!editing) {
+    return (
+      <div className="flex flex-col items-start gap-2">
+        <TopicTags topics={document.topics} />
+        <button
+          type="button"
+          aria-label={s.editLabel(document.name)}
+          onClick={() => {
+            setSelected(document.topics.map((t) => t.id))
+            setTopics.reset()
+            setEditing(true)
+          }}
+          className="text-xs font-medium text-slate-600 underline hover:text-slate-900"
+        >
+          {s.edit}
+        </button>
+      </div>
+    )
+  }
+
+  return (
+    <form
+      onSubmit={(event) => {
+        event.preventDefault()
+        setTopics.mutate(
+          { documentId: document.id, topicIds: selected },
+          { onSuccess: () => setEditing(false) },
+        )
+      }}
+      className="flex min-w-48 flex-col gap-3"
+    >
+      <TopicCheckboxes
+        legend={s.legend(document.name)}
+        hideLegend
+        topics={topics.data ?? []}
+        selected={selected}
+        onChange={setSelected}
+      />
+      <div className="flex gap-2">
+        <button
+          type="submit"
+          disabled={setTopics.isPending}
+          className="rounded-md bg-slate-900 px-3 py-1.5 text-xs font-medium text-white hover:bg-slate-700 disabled:opacity-60"
+        >
+          {s.save}
+        </button>
+        <button
+          type="button"
+          onClick={() => setEditing(false)}
+          className="rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+        >
+          {s.cancel}
+        </button>
+      </div>
+      {setTopics.isError && (
+        <p role="alert" className="rounded-md bg-red-50 p-2 text-xs text-red-800">
+          {setTopics.error instanceof DocumentTopicsRejectedError
+            ? s.rejected[setTopics.error.code]
+            : s.failed}
+        </p>
+      )}
+    </form>
   )
 }
 

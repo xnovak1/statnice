@@ -21,6 +21,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/topics": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** All exam topics, ordered by name. */
+        get: operations["ListTopics"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/chat": {
         parameters: {
             query?: never;
@@ -99,7 +116,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** All documents, newest first. */
+        /** All documents with their exam topics, newest first; with topicId only those of that topic. */
         get: operations["ListDocuments"];
         put?: never;
         post?: never;
@@ -136,8 +153,25 @@ export interface paths {
         /** All documents with their processing details, newest first. */
         get: operations["ListAdminDocuments"];
         put?: never;
-        /** Uploads a PDF or Word document and processes it; Word is converted to PDF. It ends ready or failed. */
+        /** Uploads a PDF or Word document with its exam topics and processes it; Word is converted to PDF. It ends ready or failed. */
         post: operations["UploadDocument"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/documents/{id}/topics": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Replaces the exam topics a document belongs to. */
+        put: operations["SetDocumentTopics"];
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -161,6 +195,41 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/admin/topics": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Creates an exam topic; names are unique, ignoring case. */
+        post: operations["CreateTopic"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/topics/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Renames an exam topic; names are unique, ignoring case. */
+        put: operations["RenameTopic"];
+        post?: never;
+        /** Deletes an exam topic. Its documents stay; they only lose the topic. */
+        delete: operations["DeleteTopic"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -179,6 +248,7 @@ export interface components {
             status: components["schemas"]["DocumentStatusResponse"];
             /** Format: date-time */
             uploadedAt: string;
+            topics: components["schemas"]["TopicResponse"][];
             /** Format: int64 */
             sizeBytes: number | string;
             failure: null | components["schemas"]["DocumentFailureResponse"];
@@ -264,6 +334,7 @@ export interface components {
         /**
          * @description A document as visitors see it in the list (F3). DocumentFormatResponse DocumentResponse.OriginalFormat is the format it was uploaded
          *     in and DocumentFormatResponse DocumentResponse.Format the format of the stored file that is downloaded: Word files are converted to PDF.
+         *     IReadOnlyList&lt;TopicResponse&gt; DocumentResponse.Topics are the exam topics it belongs to, ordered by name.
          */
         DocumentResponse: {
             /** Format: uuid */
@@ -274,6 +345,7 @@ export interface components {
             status: components["schemas"]["DocumentStatusResponse"];
             /** Format: date-time */
             uploadedAt: string;
+            topics: components["schemas"]["TopicResponse"][];
         };
         /** @enum {unknown} */
         DocumentStatusResponse: "processing" | "ready" | "failed";
@@ -311,14 +383,32 @@ export interface components {
             /** Format: double */
             height: number | string;
         };
+        /** @description The exam topics a document belongs to from now on; an empty list removes them all. */
+        SetDocumentTopicsRequest: {
+            topicIds: null | string[];
+        };
         /** @description Status shown on the home page. */
         SystemStatusResponse: {
             applicationName: string;
             database: components["schemas"]["DatabaseStatusResponse"];
         };
-        /** @description The upload form: one file in the field `file`. */
+        /** @description The name of a topic to create, or a topic's new name. */
+        TopicNameRequest: {
+            name: null | string;
+        };
+        /** @description An exam topic (F6). */
+        TopicResponse: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+        };
+        /**
+         * @description The upload form: one file in the field `file`, and the ids of the exam topics to assign it in
+         *     `topicIds`, one field per topic (none for a document without topics).
+         */
         UploadDocumentForm: {
             file: components["schemas"]["IFormFile"];
+            topicIds: null | string[];
         };
     };
     responses: never;
@@ -345,6 +435,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SystemStatusResponse"];
+                };
+            };
+        };
+    };
+    ListTopics: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TopicResponse"][];
                 };
             };
         };
@@ -453,7 +563,9 @@ export interface operations {
     };
     ListDocuments: {
         parameters: {
-            query?: never;
+            query?: {
+                topicId?: string;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -587,6 +699,57 @@ export interface operations {
             };
         };
     };
+    SetDocumentTopics: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetDocumentTopicsRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminDocumentResponse"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     ListDocumentChunks: {
         parameters: {
             query?: never;
@@ -606,6 +769,153 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["ChunkResponse"][];
                 };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    CreateTopic: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TopicNameRequest"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TopicResponse"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    RenameTopic: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TopicNameRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TopicResponse"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    DeleteTopic: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Unauthorized */
             401: {

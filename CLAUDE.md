@@ -9,10 +9,11 @@ It is a single-page web application with an AI chatbot that answers questions **
 the basis of uploaded school coursework**, using Retrieval-Augmented Generation (RAG).
 
 > Status: walking skeleton (issue #7), admin login (issue #9), PDF upload (issue #10), asking a
-> question (issue #11) and Word upload (issue #12): the admin uploads PDFs and Word files (converted to
-> PDF by Gotenberg), which are extracted, chunked and embedded synchronously; visitors list and
+> question (issue #11), Word upload (issue #12) and exam topics (issue #13): the admin manages exam
+> topics and uploads PDFs and Word files (converted to PDF by Gotenberg) with their topics, which are
+> extracted, chunked and embedded synchronously; visitors list them, filter the list by one topic and
 > download them, and ask one question per conversation on `/chat`, answered over SSE with citations.
-> Follow-up questions come next.
+> Follow-up questions and the chat's topic filter come next.
 
 ### Core features
 The full list of use cases and features, with acceptance criteria, is in
@@ -180,6 +181,15 @@ Notes for working in the skeleton:
   turns markers into chips with `remarkCitations`. Never log question or answer text: provider
   failures log only the exception type. API tests fake the chat model with `FakeChatClient`
   (`ApiFactory.Chat`, records prompts) and capture all logs in `ApiFactory.Logs`.
+- Exam topics (F6): `ExamTopic` (Domain) has a unique name, trimmed with white space collapsed and
+  compared ignoring case by the use cases (`TopicNames`; a unique index on `Name` is the backstop).
+  `GET /api/topics` is public; create/rename/delete are under `/api/admin/topics` (problem `code`s
+  `emptyName`, `nameTooLong` 400 and `duplicateName` 409). Documents and topics are many-to-many through
+  the `DocumentTopics` join table (`Document.Topics`, cascade on both sides, so deleting a topic only
+  removes links). Topics are assigned at upload (repeated multipart field `topicIds`) and replaced with
+  `PUT /api/admin/documents/{id}/topics`; an unknown topic is `unknownTopic` (400). `GET /api/documents?topicId=`
+  filters the list; the frontend keeps the chosen topic in `/documents?topic=<id>`. Topics are ordered by
+  the database, so handlers that change a document re-read it for the response. API tests use `TopicApi`.
 - Running the stack without an OpenRouter key: point `OpenRouter:BaseUrl` at any
   OpenAI-compatible endpoint with `/embeddings` (1536-dimensional vectors) and streaming
   `/chat/completions`.
