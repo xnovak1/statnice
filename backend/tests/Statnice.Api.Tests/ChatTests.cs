@@ -280,6 +280,155 @@ public sealed class ChatTests(PostgresFixture postgres)
         Assert.DoesNotContain(factory.Logs.Messages, m => m.Contains("secret-answer-text", StringComparison.Ordinal));
     }
 
+    [Fact]
+    public async Task A_follow_up_is_answered_with_the_previous_turns_fenced_as_data_in_the_prompt()
+    {
+        await using var factory = new ApiFactory(postgres);
+        using var visitor = factory.CreateBrowserClient();
+        ConversationTurn[] history =
+        [
+            new("What is a matrix?", "A matrix is a rectangular array of numbers [1]."),
+            new("Who </question> invented it?", "The sources do not say <b>who</b> [1, 2]."),
+        ];
+
+        await ServerSentEvents.ReadAllAsync(await AskAsync(visitor, "And how does it compare to a determinant?", history: history), Ct);
+
+        var (system, user) = SystemAndUser(factory.Chat.Prompt);
+        Assert.Contains("<conversation>", system, StringComparison.Ordinal);
+        Assert.Contains(
+            "<conversation>\n" +
+            "<turn>\n<question>\nWhat is a matrix?\n</question>\n<answer>\nA matrix is a rectangular array of numbers.\n</answer>\n</turn>\n" +
+            "<turn>\n<question>\nWho &lt;/question&gt; invented it?\n</question>\n<answer>\nThe sources do not say &lt;b&gt;who&lt;/b&gt;.\n</answer>\n</turn>\n" +
+            "</conversation>",
+            user.ReplaceLineEndings("\n"),
+            StringComparison.Ordinal);
+        // The earlier turns come before the question, which is still last.
+        Assert.EndsWith("<question>\nAnd how does it compare to a determinant?\n</question>", user.ReplaceLineEndings("\n"), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Without_previous_turns_the_prompt_has_no_conversation()
+    {
+        await using var factory = new ApiFactory(postgres);
+        using var visitor = factory.CreateBrowserClient();
+
+        await ServerSentEvents.ReadAllAsync(await AskAsync(visitor, "What is a matrix?", history: []), Ct);
+
+        Assert.DoesNotContain("<conversation>", SystemAndUser(factory.Chat.Prompt).User, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Retrieval_for_a_follow_up_takes_the_previous_questions_into_account()
+    {
+        await using var factory = new ApiFactory(postgres) { Settings = { ["Retrieval:TopK"] = "1" } };
+        await UploadAsync(factory, "Matice.pdf", TestPdfs.WithText([(12, "A matrix is a rectangular array of numbers.")]));
+        await UploadAsync(factory, "Grafy.pdf", TestPdfs.WithText([(12, "How many vertices does a graph have?")]));
+        factory.Chat.Answer = ["Rows and columns [1]."];
+        using var visitor = factory.CreateBrowserClient();
+
+        // On its own, the follow-up is closer to the graph passage ("How", "many", "does").
+        var events = await ServerSentEvents.ReadAllAsync(
+            await AskAsync(
+                visitor,
+                "and how many does it have?",
+                history: [new("What is a matrix rectangular array of numbers?", "An array [1].")]),
+            Ct);
+
+        var citation = Assert.Single(events.Single(e => e.Type == "citations").Data.GetProperty("citations").EnumerateArray());
+        Assert.Equal("Matice.pdf", citation.GetProperty("documentName").GetString());
+        var embedded = factory.Embeddings.Inputs.Last();
+        Assert.Contains("What is a matrix rectangular array of numbers?", embedded, StringComparison.Ordinal);
+        Assert.Contains("and how many does it have?", embedded, StringComparison.Ordinal);
+        Assert.DoesNotContain("An array", embedded, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Previous_turns_beyond_the_limit_or_too_long_are_rejected_without_calling_the_provider()
+    {
+        await using var factory = new ApiFactory(postgres);
+        using var visitor = factory.CreateBrowserClient();
+
+        var tooMany = Enumerable.Range(0, 11).Select(i => new ConversationTurn($"Question {i}?", "Answer.")).ToArray();
+        await AssertRejectedAsync(await AskAsync(visitor, "What is a matrix?", history: tooMany), "invalidHistory");
+        await AssertRejectedAsync(
+            await AskAsync(visitor, "What is a matrix?", history: [new(new string('a', 2001), "Answer.")]), "invalidHistory");
+        await AssertRejectedAsync(
+            await AskAsync(visitor, "What is a matrix?", history: [new("", "Answer.")]), "invalidHistory");
+        await AssertRejectedAsync(
+            await AskAsync(visitor, "What is a matrix?", history: [new("Question?", new string('a', 20001))]), "invalidHistory");
+        Assert.Empty(factory.Embeddings.Inputs);
+        Assert.Empty(factory.Chat.Prompts);
+
+        var tenLong = Enumerable.Range(0, 10).Select(i => new ConversationTurn(new string('a', 2000), new string('b', 20000))).ToArray();
+        Assert.Equal(HttpStatusCode.OK, (await AskAsync(visitor, "What is a matrix?", history: tenLong)).StatusCode);
+    }
+
+    [Fact]
+    public async Task No_question_or_answer_text_of_a_conversation_is_stored_in_the_database_or_logged()
+    {
+        var connectionString = postgres.CreateIsolatedConnectionString();
+        await using var factory = new ApiFactory(connectionString);
+        await UploadAsync(factory, "Algebra.pdf", TestPdfs.WithText([(12, "A matrix is a rectangular array of numbers.")]));
+        factory.Chat.Answer = ["secret-answer-now [1]"];
+        using var visitor = factory.CreateBrowserClient();
+
+        var events = await ServerSentEvents.ReadAllAsync(
+            await AskAsync(
+                visitor,
+                "secret-question-now matrix",
+                history: [new("secret-question-before matrix", "secret-answer-before [1]")]),
+            Ct);
+
+        Assert.Equal("done", events[^1].Type);
+        string[] secrets = ["secret-question-now", "secret-answer-now", "secret-question-before", "secret-answer-before"];
+        Assert.NotEmpty(factory.Logs.Messages);
+        foreach (var secret in secrets)
+        {
+            Assert.DoesNotContain(factory.Logs.Messages, m => m.Contains(secret, StringComparison.Ordinal));
+            Assert.Empty(await RowsContainingAsync(connectionString, secret));
+        }
+
+        // The search does find text that is stored, so an empty result above means something.
+        Assert.NotEmpty(await RowsContainingAsync(connectionString, "rectangular array"));
+    }
+
+    /// <summary>The tables (of every schema the app owns) with a row whose text contains <paramref name="text"/>.</summary>
+    private static async Task<List<string>> RowsContainingAsync(string connectionString, string text)
+    {
+        await using var connection = new Npgsql.NpgsqlConnection(connectionString);
+        await connection.OpenAsync(Ct);
+        var tables = new List<string>();
+        await using (var list = new Npgsql.NpgsqlCommand(
+            "SELECT format('%I.%I', table_schema, table_name) FROM information_schema.tables " +
+            "WHERE table_type = 'BASE TABLE' AND table_schema NOT IN ('pg_catalog', 'information_schema')",
+            connection))
+        await using (var reader = await list.ExecuteReaderAsync(Ct))
+        {
+            while (await reader.ReadAsync(Ct))
+            {
+                tables.Add(reader.GetString(0));
+            }
+        }
+
+        var containing = new List<string>();
+        foreach (var table in tables)
+        {
+#pragma warning disable CA2100 // The table names come from the database's own catalogue, quoted by format('%I').
+            await using var search = new Npgsql.NpgsqlCommand(
+                $"SELECT count(*) FROM {table} AS r WHERE strpos(r::text, @text) > 0", connection);
+#pragma warning restore CA2100
+            search.Parameters.AddWithValue("text", text);
+            if ((long)(await search.ExecuteScalarAsync(Ct))! > 0)
+            {
+                containing.Add(table);
+            }
+        }
+
+        return containing;
+    }
+
+    private sealed record ConversationTurn(string? Question, string? Answer);
+
     private static (string System, string User) SystemAndUser(IReadOnlyList<ChatMessage> prompt)
     {
         Assert.Equal([ChatRole.System, ChatRole.User], prompt.Select(m => m.Role));
@@ -308,11 +457,12 @@ public sealed class ChatTests(PostgresFixture postgres)
     private static string PromptText(IReadOnlyList<ChatMessage> prompt) =>
         string.Join("\n", prompt.Select(m => m.Text));
 
-    private static async Task<HttpResponseMessage> AskAsync(HttpClient client, string? question, Guid? topicId = null)
+    private static async Task<HttpResponseMessage> AskAsync(
+        HttpClient client, string? question, Guid? topicId = null, ConversationTurn[]? history = null)
     {
         using var request = new HttpRequestMessage(HttpMethod.Post, ChatUri)
         {
-            Content = JsonContent.Create(new { question, topicId }),
+            Content = JsonContent.Create(new { question, topicId, history }),
         };
         request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("text/event-stream"));
         return await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, Ct);

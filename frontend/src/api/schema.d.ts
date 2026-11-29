@@ -49,7 +49,7 @@ export interface paths {
         put?: never;
         /**
          * Answers a question from the documents as Server-Sent Events.
-         * @description Streams `delta` events with the answer's Markdown, then `citations` for the [n] markers left in it, then `done`. On failure it sends `error` instead, e.g. code `providerError`, and nothing follows. With `topicId`, only the documents of that exam topic are searched; an unknown topic is rejected with code `unknownTopic`. The response schema lists the data of each event type by its name.
+         * @description Streams `delta` events with the answer's Markdown, then `citations` for the [n] markers left in it, then `done`. On failure it sends `error` instead, e.g. code `providerError`, and nothing follows. With `topicId`, only the documents of that exam topic are searched; an unknown topic is rejected with code `unknownTopic`. `history` carries the earlier turns of the conversation (at most 10), so a follow-up is answered and searched in their context; an invalid history is rejected with code `invalidHistory`. The response schema lists the data of each event type by its name.
          */
         post: operations["AskQuestion"];
         delete?: never;
@@ -339,12 +339,15 @@ export interface components {
         };
         /**
          * @description A question to answer from the documents, in Czech or English: only from those of the exam topic
-         *     `topicId`, or from every document when it is left out.
+         *     `topicId`, or from every document when it is left out. `history` holds the earlier turns of the
+         *     conversation, oldest first (at most 10), so a follow-up question is answered in their context; the server
+         *     stores no conversation.
          */
         AskQuestionRequest: {
             question: null | string;
             /** Format: uuid */
             topicId?: null | string;
+            history?: null | components["schemas"]["ConversationTurnRequest"][];
         };
         /**
          * @description A searchable passage of a document. int? ChunkResponse.Page is where it starts and IReadOnlyList&lt;RegionResponse&gt; ChunkResponse.Regions are
@@ -381,6 +384,11 @@ export interface components {
             heading: null | string;
             regions: components["schemas"]["RegionResponse"][];
             anchors: string[];
+        };
+        /** @description An earlier question of the conversation and the answer it got, as the browser shows it. */
+        ConversationTurnRequest: {
+            question: null | string;
+            answer: null | string;
         };
         /** @description Who is using the app: a visitor, or the logged-in admin. */
         CurrentUserResponse: {

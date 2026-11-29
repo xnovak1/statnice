@@ -43,14 +43,21 @@ export function stubAnswer(events: StreamedEvent[], { holdBefore }: { holdBefore
   const questions: string[] = []
   /** The `topicId` of each request, `null` when it was left out. */
   const topicIds: (string | null)[] = []
+  /** The earlier turns each request sent, `[]` when it sent none. */
+  const histories: { question: string; answer: string }[][] = []
   let release = () => {}
   const held = new Promise<void>((resolve) => (release = resolve))
 
   server.use(
     http.post('/api/chat', async ({ request }) => {
-      const body = (await request.json()) as { question: string; topicId?: string | null }
+      const body = (await request.json()) as {
+        question: string
+        topicId?: string | null
+        history?: { question: string; answer: string }[] | null
+      }
       questions.push(body.question)
       topicIds.push(body.topicId ?? null)
+      histories.push(body.history ?? [])
       const encoder = new TextEncoder()
       const stream = new ReadableStream<Uint8Array>({
         async start(controller) {
@@ -66,7 +73,7 @@ export function stubAnswer(events: StreamedEvent[], { holdBefore }: { holdBefore
       return new HttpResponse(stream, { headers: { 'Content-Type': 'text/event-stream' } })
     }),
   )
-  return { questions, topicIds, release: () => release() }
+  return { questions, topicIds, histories, release: () => release() }
 }
 
 /** Stubs `POST /api/chat` with a failed response that never starts a stream. */

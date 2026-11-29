@@ -10,9 +10,10 @@ your documents**, using Retrieval-Augmented Generation (RAG).
 > by topic), open in the in-app viewer (PDF, or HTML in a sandboxed frame) and download them, and ask a
 > question on the chat page (`/chat`), optionally limited to one exam topic, to get a streamed answer
 > with citations; clicking a citation opens the document at the cited passage (a PDF's lines, an HTML
-> document's section), highlighted. It deploys to Coolify with Docker Compose (see
-> [Deploy to Coolify](#deploy-to-coolify)). Follow-up questions and the other features in
-> [`features.md`](./features.md) come next.
+> document's section), highlighted. Follow-up questions are answered in the context of
+> the conversation, and conversations are kept only in the browser (`localStorage`), listed in a
+> history sidebar and can be cleared. It deploys to Coolify with Docker Compose (see
+> [Deploy to Coolify](#deploy-to-coolify)). The other features in [`features.md`](./features.md) come next.
 
 ## Features (planned)
 See [`features.md`](./features.md) for the detailed list of use cases and features.

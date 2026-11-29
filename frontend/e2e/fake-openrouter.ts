@@ -41,11 +41,24 @@ const unescape = (text: string) =>
     .replaceAll('&quot;', '"')
     .replaceAll('&amp;', '&')
 
-/** The answer to the prompt `PromptBuilder` writes: sources in `<source>` tags, then `<question>`. */
+/**
+ * The answer to the prompt `PromptBuilder` writes: sources in `<source>` tags, the earlier turns of the
+ * conversation (each with a `<question>`), then the `<question>` asked now. It matches the sources against
+ * the question asked now, or, when that shares no word with any, against every question of the conversation,
+ * as a follow-up such as "and why?" is answered from what the conversation was about.
+ */
 function answer(prompt: string): string {
-  const question = new Set(
-    words(unescape(prompt.match(/<question>\n?([\s\S]*?)\n?<\/question>/)?.[1] ?? '')),
+  const questions = [...prompt.matchAll(/<question>\n?([\s\S]*?)\n?<\/question>/g)].map((m) =>
+    words(unescape(m[1])),
   )
+  return (
+    bestAnswer(prompt, new Set(questions.at(-1) ?? [])) ??
+    bestAnswer(prompt, new Set(questions.flat())) ??
+    'Nahrané dokumenty odpověď na tuto otázku neobsahují.'
+  )
+}
+
+function bestAnswer(prompt: string, question: Set<string>): string | null {
   let best: { number: string; text: string; shared: number } | null = null
   for (const [, number, body] of prompt.matchAll(
     /<source number="\[(\d+)\]"[^>]*>\n([\s\S]*?)\n<\/source>/g,
@@ -54,7 +67,7 @@ function answer(prompt: string): string {
     const shared = new Set(words(text).filter((w) => question.has(w))).size
     if (shared > 0 && (best === null || shared > best.shared)) best = { number, text, shared }
   }
-  if (best === null) return 'Nahrané dokumenty odpověď na tuto otázku neobsahují.'
+  if (best === null) return null
   const quote = best.text
     .split('\n')
     .filter((line) => line.trim() !== '')

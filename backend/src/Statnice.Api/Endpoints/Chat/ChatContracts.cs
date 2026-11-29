@@ -5,9 +5,15 @@ namespace Statnice.Api.Endpoints.Chat;
 
 /// <summary>
 /// A question to answer from the documents, in Czech or English: only from those of the exam topic
-/// <c>topicId</c>, or from every document when it is left out.
+/// <c>topicId</c>, or from every document when it is left out. <c>history</c> holds the earlier turns of the
+/// conversation, oldest first (at most 10), so a follow-up question is answered in their context; the server
+/// stores no conversation.
 /// </summary>
-public sealed record AskQuestionRequest(string? Question, Guid? TopicId = null);
+public sealed record AskQuestionRequest(
+    string? Question, Guid? TopicId = null, IReadOnlyList<ConversationTurnRequest?>? History = null);
+
+/// <summary>An earlier question of the conversation and the answer it got, as the browser shows it.</summary>
+public sealed record ConversationTurnRequest(string? Question, string? Answer);
 
 /// <summary>SSE event <c>delta</c>: the next piece of the answer's Markdown.</summary>
 public sealed record AnswerDeltaEvent(string Text);
@@ -65,10 +71,15 @@ public static class QuestionRejectionCodes
     public const string EmptyQuestion = "emptyQuestion";
     public const string QuestionTooLong = "questionTooLong";
     public const string UnknownTopic = "unknownTopic";
+    public const string InvalidHistory = "invalidHistory";
 }
 
 internal static class ChatContractMapping
 {
+    /// <summary>The earlier turns as the use case checks them: a missing field stays missing, so it is rejected.</summary>
+    public static IReadOnlyList<ConversationTurn?> ToTurns(this IReadOnlyList<ConversationTurnRequest?>? history) =>
+        history is null ? [] : [.. history.Select(t => t is null ? null : new ConversationTurn(t.Question!, t.Answer!))];
+
     public static CitationResponse ToResponse(this Citation citation) =>
         new(
             citation.Number,

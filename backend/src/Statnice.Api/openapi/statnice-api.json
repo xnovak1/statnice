@@ -56,7 +56,7 @@
           "Chat"
         ],
         "summary": "Answers a question from the documents as Server-Sent Events.",
-        "description": "Streams `delta` events with the answer's Markdown, then `citations` for the [n] markers left in it, then `done`. On failure it sends `error` instead, e.g. code `providerError`, and nothing follows. With `topicId`, only the documents of that exam topic are searched; an unknown topic is rejected with code `unknownTopic`. The response schema lists the data of each event type by its name.",
+        "description": "Streams `delta` events with the answer's Markdown, then `citations` for the [n] markers left in it, then `done`. On failure it sends `error` instead, e.g. code `providerError`, and nothing follows. With `topicId`, only the documents of that exam topic are searched; an unknown topic is rejected with code `unknownTopic`. `history` carries the earlier turns of the conversation (at most 10), so a follow-up is answered and searched in their context; an invalid history is rejected with code `invalidHistory`. The response schema lists the data of each event type by its name.",
         "operationId": "AskQuestion",
         "requestBody": {
           "content": {
@@ -905,9 +905,18 @@
               "string"
             ],
             "format": "uuid"
+          },
+          "history": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/ConversationTurnRequest"
+            }
           }
         },
-        "description": "A question to answer from the documents, in Czech or English: only from those of the exam topic\n`topicId`, or from every document when it is left out."
+        "description": "A question to answer from the documents, in Czech or English: only from those of the exam topic\n`topicId`, or from every document when it is left out. `history` holds the earlier turns of the\nconversation, oldest first (at most 10), so a follow-up question is answered in their context; the server\nstores no conversation."
       },
       "ChunkResponse": {
         "required": [
@@ -1030,6 +1039,28 @@
           }
         },
         "description": "The passage behind `[Number]`: its document and the format the viewer shows it in, and where it is,\nso the viewer can open it there and highlight it (F4). For a PDF, the page it starts on and the boxes of its\nlines (PDF points from the page's top-left corner); for HTML, the section string? CitationResponse.Heading and the\nIReadOnlyList&lt;string&gt; CitationResponse.Anchors of the cited elements (their `data-anchor`), with no page or regions."
+      },
+      "ConversationTurnRequest": {
+        "required": [
+          "question",
+          "answer"
+        ],
+        "type": "object",
+        "properties": {
+          "question": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "answer": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "description": "An earlier question of the conversation and the answer it got, as the browser shows it."
       },
       "CurrentUserResponse": {
         "required": [

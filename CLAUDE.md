@@ -10,12 +10,15 @@ the basis of uploaded school coursework**, using Retrieval-Augmented Generation 
 
 > Status: walking skeleton (issue #7), admin login (issue #9), PDF upload (issue #10), asking a
 > question (issue #11), Word upload (issue #12), exam topics (issue #13) and the chat's topic filter
-> (issue #16), the citation viewer (issue #15), deleting a document (issue #22), re-indexing outdated documents (issue #14) and HTML
-> documents (issue #21): the admin manages exam topics, uploads PDFs, HTML pages (sanitized) and Word files (converted to PDF by
-> Gotenberg) with their topics, deletes documents after confirming and re-indexes those processed with old settings, which are extracted, chunked and embedded synchronously; visitors list them, filter the list by one topic,
-> open them in the viewer (PDF, or HTML in a sandboxed frame) and download them, and ask one question per conversation on `/chat`, optionally limited to one exam
-> topic, answered over SSE with citations that open the cited passage highlighted. The production stack (issue #20) is
-> `deploy/docker-compose.yml` for Coolify. Follow-up questions come next.
+> (issue #16), the citation viewer (issue #15), deleting a document (issue #22), re-indexing outdated documents (issue #14),
+> follow-ups with browser chat history (issue #17) and HTML documents (issue #21): the admin manages exam topics, uploads PDFs, HTML
+> pages (sanitized) and Word files (converted to PDF by
+> Gotenberg) with their topics, deletes documents after confirming and re-indexes those processed with old settings, which are extracted,
+> chunked and embedded synchronously; visitors list them, filter the list by one topic, open them in the viewer (PDF, or HTML in a
+> sandboxed frame) and download them, and
+> chat on `/chat`, optionally limited to one exam topic, with follow-up questions answered over SSE with citations that open the cited
+> passage highlighted; conversations are kept only in the browser, listed in a history sidebar. The production stack (issue #20) is
+> `deploy/docker-compose.yml` for Coolify.
 
 ### Core features
 The full list of use cases and features, with acceptance criteria, is in
@@ -206,7 +209,19 @@ Notes for working in the skeleton:
   so the HNSW scan still returns `TopK` chunks. Without a topic every document is searched, those with
   no topic included. The chat page picks it with `TopicSelect` (Radix Select; jsdom polyfills for it
   are in `src/test/setup.ts`). Never log question or answer text: provider failures log only the
-  exception type. API tests fake the chat model with `FakeChatClient`
+  exception type.
+- Follow-ups and history (F1, F8): the server stores no conversation. The request's `history` carries
+  the earlier turns (oldest first, at most `AskQuestionHandler.MaxHistoryTurns`; an invalid one is
+  `invalidHistory`, 400). `PromptBuilder` puts them in a `<conversation>` element of the user message,
+  escaped and with their `[n]` markers removed (they pointed to earlier prompts' sources), never as chat
+  messages of their own, since the browser can forge them. Retrieval embeds the last
+  `RetrievalHistoryQuestions` earlier questions with the question (not the answers). The frontend keeps
+  conversations in `localStorage` through `features/chat/conversationStorage.ts` (citations included,
+  so a reopened chip still opens the viewer); `useConversation` sends the latest complete turns, and
+  `ChatHistory` is the sidebar (new conversation, reopen, clear). `src/test/setup.ts` clears
+  `localStorage` after each test. The fake OpenRouter answers from the last `<question>`, falling back to
+  every question of the conversation. `ChatTests` checks no question or answer text reaches any table
+  or log. API tests fake the chat model with `FakeChatClient`
   (`ApiFactory.Chat`, records prompts) and capture all logs in `ApiFactory.Logs`.
 - Viewer (F3, F4): `GET /api/documents/{id}` (public, `GetDocumentHandler`) gives the details; `/file`
   serves the PDF with range requests. The frontend's `PdfViewer` (`features/viewer`, `react-pdf`,
