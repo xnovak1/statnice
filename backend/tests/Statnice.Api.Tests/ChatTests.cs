@@ -42,6 +42,8 @@ public sealed class ChatTests(PostgresFixture postgres)
         Assert.Equal(1, citation.GetProperty("number").GetInt32());
         Assert.Equal(algebra, citation.GetProperty("documentId").GetGuid());
         Assert.Equal("Algebra.pdf", citation.GetProperty("documentName").GetString());
+        Assert.Equal("pdf", citation.GetProperty("documentFormat").GetString());
+        Assert.Empty(citation.GetProperty("anchors").EnumerateArray());
         Assert.Equal(2, citation.GetProperty("page").GetInt32());
         // One box per line of the chunk: its heading and its paragraph, both on page 2.
         var regions = citation.GetProperty("regions").EnumerateArray().ToList();

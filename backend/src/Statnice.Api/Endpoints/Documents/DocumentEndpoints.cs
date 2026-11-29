@@ -25,8 +25,9 @@ internal static class DocumentEndpoints
             .WithName("DownloadDocument")
             .Produces(StatusCodes.Status200OK, contentType: "application/pdf")
             .Produces(StatusCodes.Status206PartialContent, contentType: "application/pdf")
+            .Produces(StatusCodes.Status200OK, contentType: "text/html")
             .Produces(StatusCodes.Status404NotFound)
-            .WithSummary("Downloads the document's stored file (a PDF for Word uploads) under its uploaded name.")
+            .WithSummary("Downloads the document's stored file (a PDF for Word uploads, sanitized HTML for HTML ones) under its uploaded name.")
             .WithDescription("Supports range requests, so the viewer loads a large PDF a part at a time.");
 
         return routes;
@@ -56,7 +57,7 @@ internal static class DocumentEndpoints
             .ProducesProblem(StatusCodes.Status400BadRequest)
             .ProducesProblem(StatusCodes.Status413PayloadTooLarge)
             .ProducesProblem(StatusCodes.Status503ServiceUnavailable)
-            .WithSummary("Uploads a PDF or Word document with its exam topics and processes it; Word is converted to PDF. It ends ready or failed.");
+            .WithSummary("Uploads a PDF, HTML or Word document with its exam topics and processes it; Word is converted to PDF, HTML is sanitized. It ends ready or failed.");
 
         documents.MapPut("/{id:guid}/topics", SetTopicsAsync)
             .WithName("SetDocumentTopics")
@@ -82,10 +83,22 @@ internal static class DocumentEndpoints
             : TypedResults.NotFound();
 
     private static async Task<Results<FileStreamHttpResult, NotFound>> DownloadAsync(
-        Guid id, GetDocumentFileHandler handler, CancellationToken cancellationToken) =>
-        await handler.HandleAsync(id, cancellationToken) is { } file
-            ? TypedResults.File(file.Content, file.ContentType, file.FileName, enableRangeProcessing: true)
-            : TypedResults.NotFound();
+        Guid id, GetDocumentFileHandler handler, HttpResponse response, CancellationToken cancellationToken)
+    {
+        if (await handler.HandleAsync(id, cancellationToken) is not { } file)
+        {
+            return TypedResults.NotFound();
+        }
+
+        if (file.ContentType.StartsWith("text/html", StringComparison.Ordinal))
+        {
+            // The file is sanitized already; should it be opened from here directly, the browser also runs it
+            // sandboxed, so no script in it could run with the app's origin.
+            response.Headers.ContentSecurityPolicy = "sandbox";
+        }
+
+        return TypedResults.File(file.Content, file.ContentType, file.FileName, enableRangeProcessing: true);
+    }
 
     private static async Task<IEnumerable<AdminDocumentResponse>> ListForAdminAsync(
         ListDocumentsHandler handler, CancellationToken cancellationToken) =>
@@ -151,11 +164,13 @@ internal static class DocumentEndpoints
         {
             UploadResult.Uploaded(var document) => TypedResults.Created($"/api/documents/{document.Id}", document.ToAdminResponse()),
             UploadResult.Rejected(UploadRejection.UnsupportedFileType) => Rejected(
-                StatusCodes.Status400BadRequest, UploadRejectionCodes.UnsupportedFileType, "Only PDF and Word files can be uploaded."),
+                StatusCodes.Status400BadRequest, UploadRejectionCodes.UnsupportedFileType, "Only PDF, HTML and Word files can be uploaded."),
             UploadResult.Rejected(UploadRejection.InvalidPdf) => Rejected(
                 StatusCodes.Status400BadRequest, UploadRejectionCodes.InvalidPdf, "The file is not a valid PDF."),
             UploadResult.Rejected(UploadRejection.InvalidWord) => Rejected(
                 StatusCodes.Status400BadRequest, UploadRejectionCodes.InvalidWord, "The file is not a valid Word document."),
+            UploadResult.Rejected(UploadRejection.InvalidHtml) => Rejected(
+                StatusCodes.Status400BadRequest, UploadRejectionCodes.InvalidHtml, "The file is not a valid HTML document."),
             UploadResult.Rejected(UploadRejection.ConversionFailed) => Rejected(
                 StatusCodes.Status503ServiceUnavailable, UploadRejectionCodes.ConversionFailed, "The Word file could not be converted to PDF; try again later."),
             UploadResult.Rejected(UploadRejection.FileTooLarge) => FileTooLarge(uploadOptions.Value),

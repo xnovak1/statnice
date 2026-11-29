@@ -37,9 +37,16 @@ public sealed record AdminDocumentResponse(
 /// <summary>
 /// A searchable passage of a document. <see cref="Page"/> is where it starts and <see cref="Regions"/> are
 /// the boxes of its lines, in PDF points from the page's top-left corner (null and empty without pages).
+/// <see cref="Anchors"/> name the elements of an HTML document it comes from, by their <c>data-anchor</c>.
 /// </summary>
 public sealed record ChunkResponse(
-    int Index, string Text, int? Page, string? Heading, IReadOnlyList<RegionResponse> Regions, int EmbeddingDimensions);
+    int Index,
+    string Text,
+    int? Page,
+    string? Heading,
+    IReadOnlyList<RegionResponse> Regions,
+    int EmbeddingDimensions,
+    IReadOnlyList<string> Anchors);
 
 public sealed record RegionResponse(int Page, double X, double Y, double Width, double Height);
 
@@ -49,6 +56,7 @@ public enum DocumentFormatResponse
 {
     Pdf,
     Word,
+    Html,
 }
 
 public enum DocumentStatusResponse
@@ -81,6 +89,7 @@ public static class UploadRejectionCodes
     public const string UnsupportedFileType = "unsupportedFileType";
     public const string InvalidPdf = "invalidPdf";
     public const string InvalidWord = "invalidWord";
+    public const string InvalidHtml = "invalidHtml";
     public const string ConversionFailed = "conversionFailed";
     public const string FileTooLarge = "fileTooLarge";
     public const string UnknownTopic = "unknownTopic";
@@ -122,15 +131,17 @@ internal static class DocumentContractMapping
             chunk.Location.Page,
             chunk.Location.Heading,
             [.. chunk.Location.Regions.Select(r => r.ToResponse())],
-            chunk.Embedding.Length);
+            chunk.Embedding.Length,
+            chunk.Location.Anchors);
 
     public static RegionResponse ToResponse(this Region region) =>
         new(region.Page, region.X, region.Y, region.Width, region.Height);
 
-    private static DocumentFormatResponse ToResponse(DocumentFormat format) => format switch
+    public static DocumentFormatResponse ToResponse(this DocumentFormat format) => format switch
     {
         DocumentFormat.Pdf => DocumentFormatResponse.Pdf,
         DocumentFormat.Word => DocumentFormatResponse.Word,
+        DocumentFormat.Html => DocumentFormatResponse.Html,
         _ => throw new ArgumentOutOfRangeException(nameof(format), format, null),
     };
 

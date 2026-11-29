@@ -109,6 +109,6 @@ public sealed class CitationFilterTests
     {
         var location = new ChunkLocation(page, "Heading", [new Region(page, 72, 100, 200, 12)]);
         var chunk = new Chunk(Guid.CreateVersion7(), 0, $"Text of {documentName}", location, new float[Chunk.EmbeddingDimension]);
-        return new RetrievedPassage(chunk, documentName);
+        return new RetrievedPassage(chunk, documentName, DocumentFormat.Pdf);
     }
 }

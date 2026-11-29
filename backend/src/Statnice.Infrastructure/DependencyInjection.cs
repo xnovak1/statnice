@@ -58,6 +58,7 @@ public static class DependencyInjection
         services.AddScoped<IExamTopicRepository, ExamTopicRepository>();
         services.AddSingleton<IFileStorage, LocalFileStorage>();
         services.AddSingleton<IPdfTextExtractor, PdfPigTextExtractor>();
+        services.AddSingleton<IHtmlTextExtractor, AngleSharpHtmlTextExtractor>();
         services.AddSingleton<ITokenCounter, TiktokenTokenCounter>();
         services.AddScoped<IPassageSearch, PassageSearch>();
         services.AddGotenberg(configuration);

@@ -9,14 +9,15 @@ namespace Statnice.Application.Documents;
 
 /// <summary>
 /// Use case: the admin uploads a document. Processing is synchronous in v1: a Word file is converted
-/// to PDF, the PDF is stored, its text extracted, chunked and embedded, and the document ends ready or
-/// failed before this returns. The admin assigns it zero or more exam topics (F6).
+/// to PDF, an HTML file is sanitized, the file is stored, its text extracted, chunked and embedded, and the
+/// document ends ready or failed before this returns. The admin assigns it zero or more exam topics (F6).
 /// </summary>
 public sealed partial class UploadDocumentHandler(
     IDocumentRepository documents,
     IExamTopicRepository topics,
     IFileStorage files,
     IPdfTextExtractor pdfTextExtractor,
+    IHtmlTextExtractor htmlTextExtractor,
     IPdfConverter pdfConverter,
     Chunker chunker,
     IEmbeddingGenerator<string, Embedding<float>> embeddingGenerator,
@@ -55,16 +56,29 @@ public sealed partial class UploadDocumentHandler(
             return new UploadResult.Rejected(UploadRejection.FileTooLarge);
         }
 
-        var invalid = originalFormat == DocumentFormat.Word ? UploadRejection.InvalidWord : UploadRejection.InvalidPdf;
+        var invalid = originalFormat switch
+        {
+            DocumentFormat.Word => UploadRejection.InvalidWord,
+            DocumentFormat.Html => UploadRejection.InvalidHtml,
+            _ => UploadRejection.InvalidPdf,
+        };
         IReadOnlyList<TextBlock> blocks;
         try
         {
-            if (originalFormat == DocumentFormat.Word)
+            if (originalFormat == DocumentFormat.Html)
             {
-                content = await pdfConverter.ConvertAsync(content, Path.GetFileName(file.FileName), cancellationToken);
+                // Only the sanitized file is stored, so what visitors open or download has no active content.
+                (content, blocks) = htmlTextExtractor.Extract(content);
             }
+            else
+            {
+                if (originalFormat == DocumentFormat.Word)
+                {
+                    content = await pdfConverter.ConvertAsync(content, Path.GetFileName(file.FileName), cancellationToken);
+                }
 
-            blocks = pdfTextExtractor.Extract(content);
+                blocks = pdfTextExtractor.Extract(content);
+            }
         }
         catch (UnreadableDocumentException)
         {
@@ -190,6 +204,9 @@ public enum UploadRejection
 
     /// <summary>Named as a Word file, but not one the converter can read.</summary>
     InvalidWord,
+
+    /// <summary>Named as an HTML file, but not text at all (e.g. a binary file).</summary>
+    InvalidHtml,
 
     /// <summary>The Word file could not be converted to PDF for another reason, e.g. the converter is down.</summary>
     ConversionFailed,
