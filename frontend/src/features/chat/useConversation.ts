@@ -56,6 +56,7 @@ export function useConversation() {
       const base = current
       let turn: PendingTurn = { question, status: 'waiting', answer: '', citations: [] }
       let error: string | null = null
+      let retryAt: number | null = null
       let finished = false
       const update = (change: Partial<PendingTurn>) => {
         turn = { ...turn, ...change }
@@ -88,6 +89,7 @@ export function useConversation() {
         if (!finished && error === null) error = 'failed'
       } catch (reason) {
         error = reason instanceof AnswerRequestError ? reason.code : 'failed'
+        retryAt = reason instanceof AnswerRequestError ? reason.retryAt : null
       }
       if (controller.signal.aborted) return
 
@@ -102,6 +104,7 @@ export function useConversation() {
             answer: turn.answer,
             citations: turn.citations,
             error,
+            retryAt,
             answeredAt: Date.now(),
           },
         ],

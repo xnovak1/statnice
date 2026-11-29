@@ -12,13 +12,18 @@ export type AnswerEvent =
   | { type: 'done' }
   | { type: 'error'; data: AnswerError }
 
-/** Why the question was not answered at all: the `code` of a rejection, or `failed` for anything else. */
+/**
+ * Why the question was not answered at all: the `code` of a rejection, or `failed` for anything else.
+ * A limit (e.g. `rateLimited`) also says when the visitor may ask again, as `retryAt` (ms since the epoch).
+ */
 export class AnswerRequestError extends Error {
   readonly code: string
+  readonly retryAt: number | null
 
-  constructor(code: string) {
+  constructor(code: string, retryAt: number | null = null) {
     super(`The question was not answered: ${code}`)
     this.code = code
+    this.retryAt = retryAt
   }
 }
 
@@ -42,7 +47,7 @@ export async function streamAnswer(
     signal,
   })
   if (!response.ok || !response.body) {
-    throw new AnswerRequestError(await rejectionCode(response))
+    throw await rejectionOf(response)
   }
 
   const reader = response.body.pipeThrough(new TextDecoderStream()).getReader()
@@ -60,12 +65,16 @@ export async function streamAnswer(
   }
 }
 
-async function rejectionCode(response: Response): Promise<string> {
+async function rejectionOf(response: Response): Promise<AnswerRequestError> {
   try {
-    const problem = (await response.json()) as { code?: unknown }
-    return typeof problem.code === 'string' ? problem.code : 'failed'
+    const problem = (await response.json()) as { code?: unknown; retryAt?: unknown }
+    const retryAt = typeof problem.retryAt === 'string' ? Date.parse(problem.retryAt) : NaN
+    return new AnswerRequestError(
+      typeof problem.code === 'string' ? problem.code : 'failed',
+      Number.isNaN(retryAt) ? null : retryAt,
+    )
   } catch {
-    return 'failed'
+    return new AnswerRequestError('failed')
   }
 }
 

@@ -6,6 +6,7 @@ import { CitationViewer } from '../viewer/CitationViewer'
 import { Answer } from './Answer'
 import { citationLabel } from './citationLabel'
 import { maxQuestionLength } from './answerStream'
+import { askAgainAt } from './askAgainAt'
 import { ChatHistory } from './ChatHistory'
 import { useConversation } from './useConversation'
 
@@ -122,6 +123,7 @@ type TurnProps = {
   citations: Citation[]
   status: 'waiting' | 'streaming' | 'done' | 'failed'
   error: string | null
+  retryAt?: number | null
 }
 
 /** One question and its answer: still `waiting` or `streaming`, or finished (`done` or `failed`). */
@@ -131,6 +133,7 @@ function TurnView({
   citations,
   status,
   error,
+  retryAt,
   onOpenCitation,
 }: TurnProps & { onOpenCitation: (citation: Citation) => void }) {
   return (
@@ -163,15 +166,17 @@ function TurnView({
       )}
       {status === 'failed' && (
         <p role="alert" className="rounded-md bg-red-50 p-3 text-red-800">
-          {describeError(error)}
+          {describeError(error, retryAt ?? null)}
         </p>
       )}
     </>
   )
 }
 
-function describeError(code: string | null): string {
+function describeError(code: string | null, retryAt: number | null): string {
   switch (code) {
+    case 'rateLimited':
+      return strings.chat.errors.rateLimited(retryAt === null ? null : askAgainAt(retryAt))
     case 'providerError':
       return strings.chat.errors.providerError
     case 'emptyQuestion':

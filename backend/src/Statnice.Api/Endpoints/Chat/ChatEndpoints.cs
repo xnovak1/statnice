@@ -1,6 +1,7 @@
 using System.Net.ServerSentEvents;
 using System.Runtime.CompilerServices;
 using Microsoft.AspNetCore.Http.HttpResults;
+using Statnice.Api.RateLimiting;
 using Statnice.Application.Chat;
 
 namespace Statnice.Api.Endpoints.Chat;
@@ -15,6 +16,8 @@ internal static class ChatEndpoints
             .WithName("AskQuestion")
             .Produces<AnswerStreamEvents>(StatusCodes.Status200OK, contentType: "text/event-stream")
             .ProducesProblem(StatusCodes.Status400BadRequest)
+            .ProducesProblem(StatusCodes.Status429TooManyRequests)
+            .RequireRateLimiting(QuestionRateLimiting.Policy)
             .WithSummary("Answers a question from the documents as Server-Sent Events.")
             .WithDescription(
                 "Streams `delta` events with the answer's Markdown, then `citations` for the [n] markers left in " +
@@ -22,7 +25,10 @@ internal static class ChatEndpoints
                 "follows. With `topicId`, only the documents of that exam topic are searched; an unknown topic is " +
                 "rejected with code `unknownTopic`. `history` carries the earlier turns of the conversation (at most " +
                 $"{AskQuestionHandler.MaxHistoryTurns}), so a follow-up is answered and searched in their context; an invalid " +
-                "history is rejected with code `invalidHistory`. The response schema lists the data of each event type by its name.");
+                "history is rejected with code `invalidHistory`. " +
+                "Each client address may ask a limited number of questions per window (the logged-in admin is not " +
+                "limited); over it the question is rejected with 429, code `rateLimited`, `retryAt` (when to ask again) " +
+                "and `Retry-After`. The response schema lists the data of each event type by its name.");
 
         return routes;
     }

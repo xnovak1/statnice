@@ -63,6 +63,9 @@ public static class QuestionRejectionCodes
     public const string QuestionTooLong = "questionTooLong";
     public const string UnknownTopic = "unknownTopic";
     public const string InvalidHistory = "invalidHistory";
+
+    /// <summary>The client address asked too many questions in the current window (429, with <c>retryAt</c>).</summary>
+    public const string RateLimited = "rateLimited";
 }
 
 internal static class ChatContractMapping

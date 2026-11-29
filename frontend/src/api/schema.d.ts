@@ -49,7 +49,7 @@ export interface paths {
         put?: never;
         /**
          * Answers a question from the documents as Server-Sent Events.
-         * @description Streams `delta` events with the answer's Markdown, then `citations` for the [n] markers left in it, then `done`. On failure it sends `error` instead, e.g. code `providerError`, and nothing follows. With `topicId`, only the documents of that exam topic are searched; an unknown topic is rejected with code `unknownTopic`. `history` carries the earlier turns of the conversation (at most 10), so a follow-up is answered and searched in their context; an invalid history is rejected with code `invalidHistory`. The response schema lists the data of each event type by its name.
+         * @description Streams `delta` events with the answer's Markdown, then `citations` for the [n] markers left in it, then `done`. On failure it sends `error` instead, e.g. code `providerError`, and nothing follows. With `topicId`, only the documents of that exam topic are searched; an unknown topic is rejected with code `unknownTopic`. `history` carries the earlier turns of the conversation (at most 10), so a follow-up is answered and searched in their context; an invalid history is rejected with code `invalidHistory`. Each client address may ask a limited number of questions per window (the logged-in admin is not limited); over it the question is rejected with 429, code `rateLimited`, `retryAt` (when to ask again) and `Retry-After`. The response schema lists the data of each event type by its name.
          */
         post: operations["AskQuestion"];
         delete?: never;
@@ -562,6 +562,15 @@ export interface operations {
             };
             /** @description Bad Request */
             400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };

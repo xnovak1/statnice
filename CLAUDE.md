@@ -11,11 +11,12 @@ the basis of uploaded school coursework**, using Retrieval-Augmented Generation 
 > Status: walking skeleton (issue #7), admin login (issue #9), PDF upload (issue #10), asking a
 > question (issue #11), Word upload (issue #12), exam topics (issue #13) and the chat's topic filter
 > (issue #16), the citation viewer (issue #15), deleting a document (issue #22), re-indexing outdated documents (issue #14) and
-> follow-ups with browser chat history (issue #17): the admin manages exam topics, uploads PDFs and Word files (converted to PDF by
+> follow-ups with browser chat history (issue #17) and the per-IP question limit (issue #18): the admin manages exam topics, uploads PDFs and Word files (converted to PDF by
 > Gotenberg) with their topics, deletes documents after confirming and re-indexes those processed with old settings, which are extracted,
 > chunked and embedded synchronously; visitors list them, filter the list by one topic, open them in the PDF viewer and download them, and
 > chat on `/chat`, optionally limited to one exam topic, with follow-up questions answered over SSE with citations that open the cited
-> passage highlighted; conversations are kept only in the browser, listed in a history sidebar. The production stack (issue #20) is
+> passage highlighted; conversations are kept only in the browser, listed in a history sidebar; each visitor's
+> address may ask 20 questions per hour (the admin is not limited). The production stack (issue #20) is
 > `deploy/docker-compose.yml` for Coolify.
 
 ### Core features
@@ -221,6 +222,15 @@ Notes for working in the skeleton:
   every question of the conversation. `ChatTests` checks no question or answer text reaches any table
   or log. API tests fake the chat model with `FakeChatClient`
   (`ApiFactory.Chat`, records prompts) and capture all logs in `ApiFactory.Logs`.
+- Question limit (F9): `POST /api/chat` has the rate-limiting policy `QuestionRateLimiting.Policy`
+  (`Statnice.Api/RateLimiting`, built-in `UseRateLimiter` after authentication): a fixed window per client
+  address (`QuestionRateLimit:PermitLimit`, `QuestionRateLimit:WindowMinutes`; 20 per 60 by default); the
+  logged-in admin gets no limiter. `ClockedFixedWindowRateLimiter` replaces the built-in fixed window only
+  because that one cannot read a `TimeProvider`. A rejection is 429 with code `rateLimited`, `retryAt` and
+  `Retry-After`; the frontend reads any problem's `retryAt` into `AnswerRequestError.retryAt` (kept on the
+  turn) and shows it with `askAgainAt`, so another limit can reuse it. API tests move `ApiFactory.Clock`
+  (`FakeClock`, runs with real time plus an offset) and send `X-Forwarded-For` through `CreateBrowserClient`.
+  Playwright runs ask from a random forwarded address (`playwright.config.ts`), so reruns stay under the limit.
 - Viewer (F3, F4): `GET /api/documents/{id}` (public, `GetDocumentHandler`) gives the details; `/file`
   serves the PDF with range requests. The frontend's `PdfViewer` (`features/viewer`, `react-pdf`,
   loaded lazily through `LazyPdfViewer` because pdf.js is large) lays every page out at its own

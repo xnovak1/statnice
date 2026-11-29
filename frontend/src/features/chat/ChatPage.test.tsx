@@ -1,6 +1,6 @@
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { stubAuth } from '../../test/authHandlers'
 import {
   citations,
@@ -31,6 +31,10 @@ const topicSelect = () => screen.getByRole('combobox', { name: 'Téma' })
 describe('ChatPage', () => {
   beforeEach(() => {
     stubTopics([algebra, graphs])
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
   })
 
   it('searches all topics by default', async () => {
@@ -266,6 +270,58 @@ describe('ChatPage', () => {
 
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'Otázka je příliš dlouhá. Zkraťte ji prosím na nejvýše 2000 znaků.',
+    )
+  })
+
+  it('says when the visitor can ask again after reaching the question limit', async () => {
+    // Only Date is faked, so user events still run on real timers.
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date(2026, 10, 29, 14, 5))
+    stubAuth({ loggedInAs: null })
+    stubAnswerFailure(429, {
+      title: 'Too many questions',
+      status: 429,
+      code: 'rateLimited',
+      retryAt: new Date(2026, 10, 29, 14, 34, 20).toISOString(),
+    })
+    renderApp('/chat')
+
+    await ask('Co je matice?')
+
+    // Rounded up to the minute, so asking at the time shown works.
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Dosáhli jste limitu otázek. Další otázku můžete položit v 14:35.',
+    )
+  })
+
+  it('gives the date too when the visitor can ask again only on another day', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date(2026, 10, 29, 23, 50))
+    stubAuth({ loggedInAs: null })
+    stubAnswerFailure(429, {
+      title: 'Too many questions',
+      status: 429,
+      code: 'rateLimited',
+      retryAt: new Date(2026, 10, 30, 0, 40).toISOString(),
+    })
+    renderApp('/chat')
+
+    await ask('Co je matice?')
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Dosáhli jste limitu otázek. Další otázku můžete položit 30. 11. v 0:40.',
+    )
+  })
+
+  it('still says the limit was reached when the time to ask again is missing', async () => {
+    stubAuth({ loggedInAs: null })
+    stubAnswerFailure(429, { title: 'Too many questions', status: 429, code: 'rateLimited' })
+    renderApp('/chat')
+
+    await ask('Co je matice?')
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Dosáhli jste limitu otázek. Zkuste to prosím později.',
     )
   })
 

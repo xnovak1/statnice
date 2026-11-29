@@ -51,8 +51,16 @@ export const strings = {
         `Otázka je příliš dlouhá. Zkraťte ji prosím na nejvýše ${maxLength} znaků.`,
       unknownTopic: 'Zvolené téma už neexistuje. Vyberte prosím jiné.',
       invalidHistory: 'Konverzace je příliš dlouhá. Začněte prosím novou konverzaci.',
+      /** `askAgain` is when the visitor may ask again (from `askAgainAt`), or `null` when it is not known. */
+      rateLimited: (askAgain: string | null) =>
+        askAgain === null
+          ? 'Dosáhli jste limitu otázek. Zkuste to prosím později.'
+          : `Dosáhli jste limitu otázek. Další otázku můžete položit ${askAgain}.`,
       failed: 'Odpověď se nepodařilo načíst. Zkuste to prosím znovu.',
     },
+    /** When a limit lets the visitor ask again: the time, with the date when it is not today. */
+    askAgainAt: (time: string, date: string | null) =>
+      date === null ? `v ${time}` : `${date} v ${time}`,
   },
   /** The in-app PDF viewer: a document from the list, or a cited passage (F3, F4). */
   viewer: {

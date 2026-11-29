@@ -7,6 +7,8 @@ export type Turn = {
   citations: Citation[]
   /** The machine-readable reason the answer failed, e.g. `providerError`; `null` when it is complete. */
   error: string | null
+  /** For a limit error (e.g. `rateLimited`): when the visitor may ask again, in milliseconds since the epoch. */
+  retryAt?: number | null
   /** When the answer finished, in milliseconds since the epoch. */
   answeredAt: number
 }
