@@ -49,6 +49,12 @@ export function PdfViewer({
     Math.min(Math.max(availableWidth - gutter, 200), maxFitWidth) * zoomLevels[zoom],
   )
   const targetPage = page ?? (highlights.length > 0 ? Number(highlights[0].page) : undefined)
+  const keepInView = useZoomAnchor(scroller, pageWidth)
+
+  function zoomTo(level: number) {
+    keepInView()
+    setZoom(Math.min(Math.max(level, 0), zoomLevels.length - 1))
+  }
 
   async function loaded(pdf: LoadedPdf) {
     const sizes = await Promise.all(
@@ -84,7 +90,7 @@ export function PdfViewer({
         <ToolbarButton
           label={strings.viewer.zoomOut}
           disabled={zoom === 0}
-          onClick={() => setZoom((z) => Math.max(z - 1, 0))}
+          onClick={() => zoomTo(zoom - 1)}
         >
           −
         </ToolbarButton>
@@ -94,7 +100,7 @@ export function PdfViewer({
         <ToolbarButton
           label={strings.viewer.zoomIn}
           disabled={zoom === zoomLevels.length - 1}
-          onClick={() => setZoom((z) => Math.min(z + 1, zoomLevels.length - 1))}
+          onClick={() => zoomTo(zoom + 1)}
         >
           +
         </ToolbarButton>
@@ -212,21 +218,50 @@ function ToolbarButton({
   )
 }
 
+/**
+ * Keeps what the reader looks at in view when zooming: call the returned function before changing the
+ * zoom, and once the pages have their new `pageWidth` the point that was at the centre of the scroller
+ * is moved back there (as a fraction of the content, which scales with the pages).
+ */
+function useZoomAnchor(scroller: RefObject<HTMLElement | null>, pageWidth: number) {
+  const anchor = useRef<{ x: number; y: number } | null>(null)
+  useLayoutEffect(() => {
+    const element = scroller.current
+    if (!element || anchor.current === null) return
+    element.scrollTo({
+      left: anchor.current.x * element.scrollWidth - element.clientWidth / 2,
+      top: anchor.current.y * element.scrollHeight - element.clientHeight / 2,
+    })
+    anchor.current = null
+  }, [scroller, pageWidth])
+  return () => {
+    const element = scroller.current
+    if (!element || element.scrollHeight === 0) return
+    anchor.current = {
+      x: (element.scrollLeft + element.clientWidth / 2) / element.scrollWidth,
+      y: (element.scrollTop + element.clientHeight / 2) / element.scrollHeight,
+    }
+  }
+}
+
+/** Width used until the element can be measured (jsdom has no layout). */
+const unmeasuredWidth = 800
+
 /** The element's inner width, kept up to date as it is resized. */
-function useElementWidth(ref: RefObject<HTMLElement | null>, fallback = 800) {
-  const [width, setWidth] = useState(fallback)
+function useElementWidth(ref: RefObject<HTMLElement | null>) {
+  const [width, setWidth] = useState(unmeasuredWidth)
   useLayoutEffect(() => {
     const element = ref.current
     if (!element) return
     // Measured before the pages are laid out, so scrolling to a page lands where it should.
-    setWidth(element.clientWidth || fallback)
+    setWidth(element.clientWidth || unmeasuredWidth)
     if (typeof ResizeObserver === 'undefined') return
     const observer = new ResizeObserver(([entry]) => {
       if (entry.contentRect.width > 0) setWidth(entry.contentRect.width)
     })
     observer.observe(element)
     return () => observer.disconnect()
-  }, [ref, fallback])
+  }, [ref])
   return width
 }
 

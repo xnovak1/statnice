@@ -1,18 +1,9 @@
-import { expect, type Locator, type Page, test } from '@playwright/test'
+import { expect, type Locator, test } from '@playwright/test'
+import { adminPassword, logIn, needsAdminPassword, uploadPdf } from './admin'
 import { pdfWithPages } from './pdfs'
 
 // Needs the stack started with the fake OpenRouter (`npm run fake:openrouter`, see README), so the answer
-// cites the passage that matches the question, and with these admin credentials.
-const userName = process.env.E2E_ADMIN_USERNAME ?? 'admin'
-const password = process.env.E2E_ADMIN_PASSWORD
-
-async function logIn(page: Page) {
-  await page.goto('/login')
-  await page.getByLabel('Uživatelské jméno').fill(userName)
-  await page.getByLabel('Heslo').fill(password!)
-  await page.getByRole('button', { name: 'Přihlásit se' }).click()
-  await expect(page.getByRole('heading', { level: 1, name: 'Správa dokumentů' })).toBeVisible()
-}
+// cites the passage that matches the question.
 
 type Box = { x: number; y: number; width: number; height: number }
 
@@ -40,7 +31,7 @@ async function highlightCoversText(highlights: Locator, text: Locator) {
 test('a citation opens the PDF at the cited page with the passage highlighted', async ({
   page,
 }) => {
-  test.skip(!password, 'Set E2E_ADMIN_PASSWORD to the admin password the stack was started with.')
+  test.skip(!adminPassword, needsAdminPassword)
   test.setTimeout(60_000)
   // A word no other document has, so the fake model cites this document's passage.
   const marker = `zorblax${Date.now()}`
@@ -48,17 +39,20 @@ test('a citation opens the PDF at the cited page with the passage highlighted', 
   const heading = (text: string) => ({ text, size: 22 })
 
   await logIn(page)
-  await page.getByLabel('Soubor PDF nebo Word').setInputFiles({
+  // The cited page is landscape, between portrait pages, so highlights must follow each page's size.
+  await uploadPdf(
+    page,
     name,
-    mimeType: 'application/pdf',
-    buffer: pdfWithPages([
+    pdfWithPages([
       [heading('Introduction'), 'This page is about vectors and nothing else.'],
-      [heading('Theorems'), `The ${marker} theorem holds for every square matrix.`],
+      {
+        width: 842,
+        height: 595,
+        lines: [heading('Theorems'), `The ${marker} theorem holds for every square matrix.`],
+      },
       [heading('Appendix'), 'Tables and further reading.'],
     ]),
-  })
-  await page.getByRole('button', { name: 'Nahrát' }).click()
-  await expect(page.getByRole('status')).toContainText(`Dokument ${name} byl nahrán`)
+  )
   await page.getByRole('button', { name: 'Odhlásit se' }).click()
 
   // 1. Ask a question.
@@ -83,7 +77,7 @@ test('a citation opens the PDF at the cited page with the passage highlighted', 
   await expect(citedText).toBeVisible()
   await expect.poll(() => highlightCoversText(highlights, citedText)).toBe(true)
 
-  // The highlight stays on the text when zooming in and out.
+  // The highlight stays on the text, and in view, when zooming in and out.
   for (const zoom of ['Přiblížit', 'Přiblížit', 'Oddálit', 'Oddálit', 'Oddálit']) {
     const before = await highlights.first().boundingBox()
     await viewer.getByRole('button', { name: zoom }).click()
@@ -91,6 +85,8 @@ test('a citation opens the PDF at the cited page with the passage highlighted', 
       .poll(async () => (await highlights.first().boundingBox())?.width)
       .not.toBe(before?.width)
     await expect.poll(() => highlightCoversText(highlights, citedText)).toBe(true)
+    // Zooming keeps the cited passage where the reader was looking.
+    await expect(highlights.first()).toBeInViewport()
   }
 
   await viewer.getByRole('button', { name: 'Zavřít' }).click()

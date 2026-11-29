@@ -1,7 +1,7 @@
 import * as Dialog from '@radix-ui/react-dialog'
 import { type Citation, documentFileUrl } from '../../api/client'
 import { strings } from '../../strings'
-import { DownloadLink } from './DocumentPage'
+import { DownloadLink } from './DownloadLink'
 import { LazyPdfViewer } from './LazyPdfViewer'
 
 /**

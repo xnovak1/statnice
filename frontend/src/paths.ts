@@ -9,6 +9,5 @@ export const paths = {
   adminTopics: '/admin/topics',
 } as const
 
-/** The viewer of one document, scrolled to `page` when it is given. */
-export const documentPath = (id: string, page?: number) =>
-  `/documents/${id}${page === undefined ? '' : `?page=${page}`}`
+/** The viewer of one document; `?page=n` opens it at a page. */
+export const documentPath = (id: string) => paths.document.replace(':id', id)

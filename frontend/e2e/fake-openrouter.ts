@@ -6,7 +6,7 @@
  * - `POST /embeddings` returns 1536-dimensional bag-of-words vectors (each word hashed to a dimension),
  *   so passages that share words with a question are retrieved for it.
  * - `POST /chat/completions` streams an answer that cites the numbered source sharing the most words with
- *   the question, quoting its first line, or says that the documents do not contain the answer.
+ *   the question, quoting its last line, or says that the documents do not contain the answer.
  */
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 

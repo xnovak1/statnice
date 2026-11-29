@@ -194,8 +194,9 @@ Notes for working in the skeleton:
   (`highlightBoxes`), so they line up at every zoom. `/documents/:id?page=n` shows a document from the
   list; a chip in the chat opens `CitationViewer` (Radix Dialog) over the answer, scrolled to the first
   highlight. Component tests replace `react-pdf` with `src/test/reactPdfStub.tsx` (jsdom has no pdf.js);
-  `e2e/citations.spec.ts` checks the highlight covers the rendered text in Chromium, against the fake
-  OpenRouter in `e2e/fake-openrouter.ts`.
+  `e2e/citations.spec.ts` checks the highlight covers the rendered text in Chromium (portrait and
+  landscape pages, several zoom levels, kept in view while zooming), against the fake OpenRouter in
+  `e2e/fake-openrouter.ts`. E2E specs share the admin log-in and PDF upload from `e2e/admin.ts`.
 - Exam topics (F6): `ExamTopic` (Domain) has a unique name, trimmed with white space collapsed and
   compared ignoring case by the use cases (`TopicNames`; a unique index on `Name` is the backstop).
   `GET /api/topics` is public; create/rename/delete are under `/api/admin/topics` (problem `code`s

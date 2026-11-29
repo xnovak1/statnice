@@ -2,6 +2,7 @@ import { Link, useParams, useSearchParams } from 'react-router'
 import { documentFileUrl } from '../../api/client'
 import { paths } from '../../paths'
 import { strings } from '../../strings'
+import { DownloadLink } from './DownloadLink'
 import { LazyPdfViewer } from './LazyPdfViewer'
 import { useDocument } from './useDocument'
 
@@ -48,18 +49,5 @@ export function DocumentPage() {
         </>
       )}
     </main>
-  )
-}
-
-/** Downloads the document's stored file (a PDF for Word uploads). */
-export function DownloadLink({ id, name }: { id: string; name: string }) {
-  return (
-    <a
-      href={documentFileUrl(id)}
-      aria-label={strings.documents.downloadLabel(name)}
-      className="text-sm font-medium text-slate-700 underline hover:text-slate-900"
-    >
-      {strings.documents.download}
-    </a>
   )
 }
