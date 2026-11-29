@@ -116,7 +116,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Downloads the document's file under its original name. */
+        /** Downloads the document's stored file (a PDF for Word uploads) under its uploaded name. */
         get: operations["DownloadDocument"];
         put?: never;
         post?: never;
@@ -136,7 +136,7 @@ export interface paths {
         /** All documents with their processing details, newest first. */
         get: operations["ListAdminDocuments"];
         put?: never;
-        /** Uploads a document and processes it; it ends ready or failed. */
+        /** Uploads a PDF or Word document and processes it; Word is converted to PDF. It ends ready or failed. */
         post: operations["UploadDocument"];
         delete?: never;
         options?: never;
@@ -168,11 +168,13 @@ export interface components {
         /**
          * @description A document as the admin sees it: DocumentFailureResponse? AdminDocumentResponse.Failure says why processing failed, when the status is
          *     `failed`, and ProcessingSettingsResponse? AdminDocumentResponse.ProcessedWith the settings its chunks were made with once it is ready (ADR-0002).
+         *     long AdminDocumentResponse.SizeBytes is the size of the stored file.
          */
         AdminDocumentResponse: {
             /** Format: uuid */
             id: string;
             name: string;
+            originalFormat: components["schemas"]["DocumentFormatResponse"];
             format: components["schemas"]["DocumentFormatResponse"];
             status: components["schemas"]["DocumentStatusResponse"];
             /** Format: date-time */
@@ -258,12 +260,16 @@ export interface components {
         /** @enum {unknown} */
         DocumentFailureResponse: "noExtractableText" | "embeddingFailed" | null;
         /** @enum {unknown} */
-        DocumentFormatResponse: "pdf";
-        /** @description A document as visitors see it in the list (F3). */
+        DocumentFormatResponse: "pdf" | "word";
+        /**
+         * @description A document as visitors see it in the list (F3). DocumentFormatResponse DocumentResponse.OriginalFormat is the format it was uploaded
+         *     in and DocumentFormatResponse DocumentResponse.Format the format of the stored file that is downloaded: Word files are converted to PDF.
+         */
         DocumentResponse: {
             /** Format: uuid */
             id: string;
             name: string;
+            originalFormat: components["schemas"]["DocumentFormatResponse"];
             format: components["schemas"]["DocumentFormatResponse"];
             status: components["schemas"]["DocumentStatusResponse"];
             /** Format: date-time */
@@ -563,6 +569,15 @@ export interface operations {
             };
             /** @description Payload Too Large */
             413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };

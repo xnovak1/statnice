@@ -39,7 +39,12 @@ export function DocumentsPage() {
                 <tr key={document.id}>
                   <td className="px-4 py-3 font-medium text-slate-900">{document.name}</td>
                   <td className="px-4 py-3 text-slate-600">
-                    {strings.documents.formats[document.format]}
+                    {document.originalFormat === document.format
+                      ? strings.documents.formats[document.format]
+                      : strings.documents.converted(
+                          strings.documents.formats[document.originalFormat],
+                          strings.documents.formats[document.format],
+                        )}
                   </td>
                   <td className="px-4 py-3">
                     <DocumentStatusBadge status={document.status} />

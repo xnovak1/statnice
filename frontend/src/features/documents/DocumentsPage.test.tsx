@@ -2,7 +2,12 @@ import { screen, within } from '@testing-library/react'
 import { http, HttpResponse } from 'msw'
 import { describe, expect, it } from 'vitest'
 import { stubAuth } from '../../test/authHandlers'
-import { failedDocument, readyDocument, stubDocuments } from '../../test/documentHandlers'
+import {
+  failedDocument,
+  readyDocument,
+  stubDocuments,
+  wordDocument,
+} from '../../test/documentHandlers'
 import { renderApp } from '../../test/renderApp'
 import { server } from '../../test/server'
 
@@ -20,6 +25,16 @@ describe('DocumentsPage', () => {
     expect(ready.getByText('PDF')).toBeInTheDocument()
     expect(ready.getByText('Připraveno')).toBeInTheDocument()
     expect(within(rows[2]).getByText('Chyba zpracování')).toBeInTheDocument()
+  })
+
+  it('says a Word document was converted to PDF, which is what visitors download', async () => {
+    stubAuth({ loggedInAs: null })
+    stubDocuments([wordDocument])
+
+    renderApp('/documents')
+
+    const row = within((await screen.findByText('Grafy.docx')).closest('tr')!)
+    expect(row.getByText('Word (převedeno do PDF)')).toBeInTheDocument()
   })
 
   it('offers each document for download from the API', async () => {

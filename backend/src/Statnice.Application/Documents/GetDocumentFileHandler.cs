@@ -13,7 +13,7 @@ public sealed class GetDocumentFileHandler(IDocumentRepository documents, IFileS
         }
 
         var content = await files.OpenReadAsync(DocumentFiles.StorageKey(document), cancellationToken);
-        return content is null ? null : new DocumentFile(document.Name, DocumentFiles.ContentType(document.Format), content);
+        return content is null ? null : new DocumentFile(DocumentFiles.DownloadName(document), DocumentFiles.ContentType(document.Format), content);
     }
 }
 

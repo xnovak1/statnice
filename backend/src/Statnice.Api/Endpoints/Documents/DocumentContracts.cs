@@ -2,16 +2,27 @@ using Statnice.Domain.Documents;
 
 namespace Statnice.Api.Endpoints.Documents;
 
-/// <summary>A document as visitors see it in the list (F3).</summary>
-public sealed record DocumentResponse(Guid Id, string Name, DocumentFormatResponse Format, DocumentStatusResponse Status, DateTimeOffset UploadedAt);
+/// <summary>
+/// A document as visitors see it in the list (F3). <see cref="OriginalFormat"/> is the format it was uploaded
+/// in and <see cref="Format"/> the format of the stored file that is downloaded: Word files are converted to PDF.
+/// </summary>
+public sealed record DocumentResponse(
+    Guid Id,
+    string Name,
+    DocumentFormatResponse OriginalFormat,
+    DocumentFormatResponse Format,
+    DocumentStatusResponse Status,
+    DateTimeOffset UploadedAt);
 
 /// <summary>
 /// A document as the admin sees it: <see cref="Failure"/> says why processing failed, when the status is
 /// <c>failed</c>, and <see cref="ProcessedWith"/> the settings its chunks were made with once it is ready (ADR-0002).
+/// <see cref="SizeBytes"/> is the size of the stored file.
 /// </summary>
 public sealed record AdminDocumentResponse(
     Guid Id,
     string Name,
+    DocumentFormatResponse OriginalFormat,
     DocumentFormatResponse Format,
     DocumentStatusResponse Status,
     DateTimeOffset UploadedAt,
@@ -33,6 +44,7 @@ public sealed record ProcessingSettingsResponse(string EmbeddingModel, int Chunk
 public enum DocumentFormatResponse
 {
     Pdf,
+    Word,
 }
 
 public enum DocumentStatusResponse
@@ -58,18 +70,27 @@ public static class UploadRejectionCodes
     public const string MissingFile = "missingFile";
     public const string UnsupportedFileType = "unsupportedFileType";
     public const string InvalidPdf = "invalidPdf";
+    public const string InvalidWord = "invalidWord";
+    public const string ConversionFailed = "conversionFailed";
     public const string FileTooLarge = "fileTooLarge";
 }
 
 internal static class DocumentContractMapping
 {
     public static DocumentResponse ToResponse(this Document document) =>
-        new(document.Id, document.Name, ToResponse(document.Format), ToResponse(document.Status), document.UploadedAt);
+        new(
+            document.Id,
+            document.Name,
+            ToResponse(document.OriginalFormat),
+            ToResponse(document.Format),
+            ToResponse(document.Status),
+            document.UploadedAt);
 
     public static AdminDocumentResponse ToAdminResponse(this Document document) =>
         new(
             document.Id,
             document.Name,
+            ToResponse(document.OriginalFormat),
             ToResponse(document.Format),
             ToResponse(document.Status),
             document.UploadedAt,
@@ -94,6 +115,7 @@ internal static class DocumentContractMapping
     private static DocumentFormatResponse ToResponse(DocumentFormat format) => format switch
     {
         DocumentFormat.Pdf => DocumentFormatResponse.Pdf,
+        DocumentFormat.Word => DocumentFormatResponse.Word,
         _ => throw new ArgumentOutOfRangeException(nameof(format), format, null),
     };
 

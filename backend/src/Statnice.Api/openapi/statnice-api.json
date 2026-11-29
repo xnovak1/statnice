@@ -166,7 +166,7 @@
         "tags": [
           "Documents"
         ],
-        "summary": "Downloads the document's file under its original name.",
+        "summary": "Downloads the document's stored file (a PDF for Word uploads) under its uploaded name.",
         "operationId": "DownloadDocument",
         "parameters": [
           {
@@ -226,7 +226,7 @@
         "tags": [
           "Admin"
         ],
-        "summary": "Uploads a document and processes it; it ends ready or failed.",
+        "summary": "Uploads a PDF or Word document and processes it; Word is converted to PDF. It ends ready or failed.",
         "operationId": "UploadDocument",
         "requestBody": {
           "content": {
@@ -271,6 +271,16 @@
           },
           "413": {
             "description": "Payload Too Large",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -337,6 +347,7 @@
         "required": [
           "id",
           "name",
+          "originalFormat",
           "format",
           "status",
           "uploadedAt",
@@ -352,6 +363,9 @@
           },
           "name": {
             "type": "string"
+          },
+          "originalFormat": {
+            "$ref": "#/components/schemas/DocumentFormatResponse"
           },
           "format": {
             "$ref": "#/components/schemas/DocumentFormatResponse"
@@ -392,7 +406,7 @@
             ]
           }
         },
-        "description": "A document as the admin sees it: DocumentFailureResponse? AdminDocumentResponse.Failure says why processing failed, when the status is\n`failed`, and ProcessingSettingsResponse? AdminDocumentResponse.ProcessedWith the settings its chunks were made with once it is ready (ADR-0002)."
+        "description": "A document as the admin sees it: DocumentFailureResponse? AdminDocumentResponse.Failure says why processing failed, when the status is\n`failed`, and ProcessingSettingsResponse? AdminDocumentResponse.ProcessedWith the settings its chunks were made with once it is ready (ADR-0002).\nlong AdminDocumentResponse.SizeBytes is the size of the stored file."
       },
       "AnswerCitationsEvent": {
         "required": [
@@ -637,13 +651,15 @@
       },
       "DocumentFormatResponse": {
         "enum": [
-          "pdf"
+          "pdf",
+          "word"
         ]
       },
       "DocumentResponse": {
         "required": [
           "id",
           "name",
+          "originalFormat",
           "format",
           "status",
           "uploadedAt"
@@ -657,6 +673,9 @@
           "name": {
             "type": "string"
           },
+          "originalFormat": {
+            "$ref": "#/components/schemas/DocumentFormatResponse"
+          },
           "format": {
             "$ref": "#/components/schemas/DocumentFormatResponse"
           },
@@ -668,7 +687,7 @@
             "format": "date-time"
           }
         },
-        "description": "A document as visitors see it in the list (F3)."
+        "description": "A document as visitors see it in the list (F3). DocumentFormatResponse DocumentResponse.OriginalFormat is the format it was uploaded\nin and DocumentFormatResponse DocumentResponse.Format the format of the stored file that is downloaded: Word files are converted to PDF."
       },
       "DocumentStatusResponse": {
         "enum": [

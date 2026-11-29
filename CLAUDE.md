@@ -8,10 +8,11 @@ Guidance for Claude Code (and other AI assistants) working in this repository.
 It is a single-page web application with an AI chatbot that answers questions **only on
 the basis of uploaded school coursework**, using Retrieval-Augmented Generation (RAG).
 
-> Status: walking skeleton (issue #7), admin login (issue #9), PDF upload (issue #10) and asking a
-> question (issue #11): the admin uploads PDFs, which are extracted, chunked and embedded
-> synchronously; visitors list and download them, and ask one question per conversation on `/chat`,
-> answered over SSE with citations. Follow-up questions come next.
+> Status: walking skeleton (issue #7), admin login (issue #9), PDF upload (issue #10), asking a
+> question (issue #11) and Word upload (issue #12): the admin uploads PDFs and Word files (converted to
+> PDF by Gotenberg), which are extracted, chunked and embedded synchronously; visitors list and
+> download them, and ask one question per conversation on `/chat`, answered over SSE with citations.
+> Follow-up questions come next.
 
 ### Core features
 The full list of use cases and features, with acceptance criteria, is in
@@ -153,12 +154,20 @@ Notes for working in the skeleton:
 - Documents (F2, F3): `UploadDocumentHandler` validates (extension, size, `IPdfTextExtractor`),
   stores the file (`IFileStorage`, key from `DocumentFiles`), then chunks (`Chunker`, lengths via
   `ITokenCounter`) and embeds through `IEmbeddingGenerator`; the document ends `Ready` with its
-  `ProcessingSettings` or `Failed` with a `DocumentFailure`. Rejected uploads return a problem
+  `ProcessingSettings` or `Failed` with a `DocumentFailure`. Word files (`.doc`, `.docx`) are first
+  converted through `IPdfConverter` (`GotenbergPdfConverter`, `Gotenberg:BaseUrl`, `Gotenberg:TimeoutSeconds`); only the PDF is
+  stored, `Document.OriginalFormat` is `Word` and `Format` (stored) is `Pdf`, and the download is named
+  `<name>.pdf`. A file Gotenberg cannot read is rejected as `invalidWord`, an unreachable or failing
+  Gotenberg as `conversionFailed` (503). Rejected uploads return a problem
   response with a machine-readable `code`; the frontend maps codes to Czech in `strings.ts`.
   The embedding dimension is `Chunk.EmbeddingDimension` (1536, ADR-0002); the model's id comes
   from the generator's metadata. API tests replace the generator with `FakeEmbeddingGenerator`
   (`ApiFactory.Embeddings`), build PDFs with `TestPdfs`, and override settings through
-  `ApiFactory.Settings`. Chunk worked examples count one token per word.
+  `ApiFactory.Settings`. Chunk worked examples count one token per word. Word tests
+  (`WordDocumentsTests`) run a real Gotenberg (`GotenbergFixture`, image pinned like in
+  `Statnice.AppHost`) and build `.docx` files with `TestWordDocuments`; the `.doc` fixture in
+  `TestData/` was made with that image's LibreOffice. Other tests point Gotenberg at an unreachable
+  address (`ApiFactory.UnreachableGotenberg`).
 - Chat (F1, F4, F5): `POST /api/chat` validates the question (`AskQuestionHandler.Check`, 400 problem
   with a `code`), then streams SSE `delta`* → `citations` → `done`, or `error` (`providerError`) and
   nothing after. `AskQuestionHandler` embeds the question, takes `Retrieval:TopK` chunks from

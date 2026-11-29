@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Http.Resilience;
 using Microsoft.Extensions.Options;
 using OpenAI;
 using Statnice.Application.Admin;
@@ -56,6 +57,45 @@ public static class DependencyInjection
         services.AddSingleton<IPdfTextExtractor, PdfPigTextExtractor>();
         services.AddSingleton<ITokenCounter, TiktokenTokenCounter>();
         services.AddScoped<IPassageSearch, PassageSearch>();
+        services.AddGotenberg(configuration);
+    }
+
+    /// <summary>Word → PDF conversion by the internal Gotenberg container.</summary>
+    private static void AddGotenberg(this IServiceCollection services, IConfiguration configuration)
+    {
+        services.AddOptions<GotenbergOptions>()
+            .Bind(configuration.GetSection(GotenbergOptions.SectionName))
+            .ValidateOnStart();
+        services.AddSingleton<IValidateOptions<GotenbergOptions>, GotenbergOptionsValidator>();
+
+        // Replacing the default resilience handler (from ServiceDefaults) is still marked experimental.
+#pragma warning disable EXTEXP0001
+        services.AddHttpClient<IPdfConverter, GotenbergPdfConverter>((provider, http) =>
+            {
+                http.BaseAddress = provider.GetRequiredService<IOptions<GotenbergOptions>>().Value.BaseUrl;
+                // The resilience handler below times out each attempt instead.
+                http.Timeout = Timeout.InfiniteTimeSpan;
+            })
+            // Converting a long document takes longer than the default 10 s per attempt; a failed
+            // conversion is retried once.
+            .RemoveAllResilienceHandlers()
+            .AddStandardResilienceHandler()
+            .Configure(options =>
+            {
+                // Read without validation: GotenbergOptionsValidator reports an invalid timeout on start.
+                var gotenberg = configuration.GetSection(GotenbergOptions.SectionName).Get<GotenbergOptions>() ?? new();
+                if (gotenberg.TimeoutSeconds <= 0)
+                {
+                    return;
+                }
+
+                var attempt = TimeSpan.FromSeconds(gotenberg.TimeoutSeconds);
+                options.AttemptTimeout.Timeout = attempt;
+                options.Retry.MaxRetryAttempts = 1;
+                options.TotalRequestTimeout.Timeout = (attempt * 2) + options.Retry.Delay;
+                options.CircuitBreaker.SamplingDuration = attempt * 2;
+            });
+#pragma warning restore EXTEXP0001
     }
 
     /// <summary>The AI provider (ADR-0001): the official OpenAI SDK pointed at OpenRouter, behind M.E.AI.</summary>

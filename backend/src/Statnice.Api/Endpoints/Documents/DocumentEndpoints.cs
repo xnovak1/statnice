@@ -21,7 +21,7 @@ internal static class DocumentEndpoints
             .WithName("DownloadDocument")
             .Produces(StatusCodes.Status200OK, contentType: "application/pdf")
             .Produces(StatusCodes.Status404NotFound)
-            .WithSummary("Downloads the document's file under its original name.");
+            .WithSummary("Downloads the document's stored file (a PDF for Word uploads) under its uploaded name.");
 
         return routes;
     }
@@ -49,7 +49,8 @@ internal static class DocumentEndpoints
             .Accepts<UploadDocumentForm>("multipart/form-data")
             .ProducesProblem(StatusCodes.Status400BadRequest)
             .ProducesProblem(StatusCodes.Status413PayloadTooLarge)
-            .WithSummary("Uploads a document and processes it; it ends ready or failed.");
+            .ProducesProblem(StatusCodes.Status503ServiceUnavailable)
+            .WithSummary("Uploads a PDF or Word document and processes it; Word is converted to PDF. It ends ready or failed.");
 
         documents.MapGet("/{id:guid}/chunks", ListChunksAsync)
             .WithName("ListDocumentChunks")
@@ -115,9 +116,13 @@ internal static class DocumentEndpoints
         {
             UploadResult.Uploaded(var document) => TypedResults.Created($"/api/documents/{document.Id}", document.ToAdminResponse()),
             UploadResult.Rejected(UploadRejection.UnsupportedFileType) => Rejected(
-                StatusCodes.Status400BadRequest, UploadRejectionCodes.UnsupportedFileType, "Only PDF files can be uploaded."),
+                StatusCodes.Status400BadRequest, UploadRejectionCodes.UnsupportedFileType, "Only PDF and Word files can be uploaded."),
             UploadResult.Rejected(UploadRejection.InvalidPdf) => Rejected(
                 StatusCodes.Status400BadRequest, UploadRejectionCodes.InvalidPdf, "The file is not a valid PDF."),
+            UploadResult.Rejected(UploadRejection.InvalidWord) => Rejected(
+                StatusCodes.Status400BadRequest, UploadRejectionCodes.InvalidWord, "The file is not a valid Word document."),
+            UploadResult.Rejected(UploadRejection.ConversionFailed) => Rejected(
+                StatusCodes.Status503ServiceUnavailable, UploadRejectionCodes.ConversionFailed, "The Word file could not be converted to PDF; try again later."),
             UploadResult.Rejected(UploadRejection.FileTooLarge) => FileTooLarge(uploadOptions.Value),
             _ => throw new InvalidOperationException($"Unexpected upload result {result}."),
         };

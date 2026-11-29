@@ -1,11 +1,14 @@
 using System.Net;
+using System.Runtime.ExceptionServices;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 using Statnice.Infrastructure.Persistence;
 
 namespace Statnice.Api.Tests;
@@ -14,6 +17,8 @@ namespace Statnice.Api.Tests;
 /// Runs the real API in memory with the given database connection string and admin credentials.
 /// Only the AI provider is faked: <see cref="Embeddings"/> and <see cref="Chat"/> replace OpenRouter at the
 /// embedding and chat ports. <see cref="Logs"/> holds every message the app logs.
+/// Word conversion goes to <see cref="UnreachableGotenberg"/> unless a test sets <c>Gotenberg:BaseUrl</c>
+/// to a <see cref="GotenbergFixture"/>.
 /// </summary>
 public sealed class ApiFactory(
     string? connectionString,
@@ -29,6 +34,9 @@ public sealed class ApiFactory(
     public const string EmbeddingModel = "test/embedding-model";
 
     public const string ChatModel = "test/chat-model";
+
+    /// <summary>A Gotenberg address nothing listens on (port 9 is the discard service).</summary>
+    public const string UnreachableGotenberg = "http://127.0.0.1:9";
 
     private readonly string _storagePath = Path.Combine(Path.GetTempPath(), $"statnice-test-{Guid.NewGuid():N}");
 
@@ -73,6 +81,7 @@ public sealed class ApiFactory(
         builder.UseSetting("OpenRouter:EmbeddingModel", EmbeddingModel);
         builder.UseSetting("OpenRouter:ChatModel", ChatModel);
         builder.UseSetting("Storage:Path", _storagePath);
+        builder.UseSetting("Gotenberg:BaseUrl", UnreachableGotenberg);
         foreach (var (key, value) in Settings)
         {
             builder.UseSetting(key, value);
@@ -81,6 +90,7 @@ public sealed class ApiFactory(
         builder.ConfigureServices(services =>
         {
             services.AddTransient<IStartupFilter, ArriveThroughNginx>();
+            RecordStartupFailures(services);
             services.RemoveAll<IEmbeddingGenerator<string, Embedding<float>>>();
             services.AddSingleton<IEmbeddingGenerator<string, Embedding<float>>>(Embeddings);
             services.RemoveAll<IChatClient>();
@@ -91,12 +101,67 @@ public sealed class ApiFactory(
             .AddFilter<CapturingLoggerProvider>(null, LogLevel.Trace));
     }
 
+    /// <summary>How long to wait between building the app's host and starting it (to force start-up races).</summary>
+    public TimeSpan DelayBeforeStart { get; init; }
+
+    private Exception? _startupFailure;
+
+    /// <summary>
+    /// Starts the app like the base class, but reports why it failed to start. The app runs its own
+    /// <c>Main</c> on another thread: when start-up validation fails there, the app disposes its services,
+    /// and if that happens before this thread starts the host, the base class only sees an
+    /// <see cref="ObjectDisposedException"/>. The validation error is recorded and rethrown instead.
+    /// </summary>
+    protected override IHost CreateHost(IHostBuilder builder)
+    {
+        var host = builder.Build();
+        Thread.Sleep(DelayBeforeStart);
+        try
+        {
+            host.Start();
+        }
+        catch (ObjectDisposedException) when (Volatile.Read(ref _startupFailure) is { } startupFailure)
+        {
+            ExceptionDispatchInfo.Throw(startupFailure);
+        }
+
+        return host;
+    }
+
     public override async ValueTask DisposeAsync()
     {
         await base.DisposeAsync();
         if (Directory.Exists(_storagePath))
         {
             Directory.Delete(_storagePath, recursive: true);
+        }
+    }
+
+    /// <summary>Wraps the app's start-up validator so that its error is recorded in <see cref="_startupFailure"/>.</summary>
+    private void RecordStartupFailures(IServiceCollection services)
+    {
+        var validator = services.Last(d => d.ServiceType == typeof(IStartupValidator));
+        services.Remove(validator);
+        services.AddTransient<IStartupValidator>(provider => new RecordingStartupValidator(
+            (IStartupValidator)(validator.ImplementationInstance
+                ?? validator.ImplementationFactory?.Invoke(provider)
+                ?? ActivatorUtilities.CreateInstance(provider, validator.ImplementationType!)),
+            failure => Volatile.Write(ref _startupFailure, failure)));
+    }
+
+    private sealed class RecordingStartupValidator(IStartupValidator inner, Action<Exception> record) : IStartupValidator
+    {
+        public void Validate()
+        {
+            try
+            {
+                inner.Validate();
+            }
+            catch (Exception exception)
+            {
+                record(exception);
+                throw;
+            }
         }
     }
 

@@ -11,7 +11,7 @@ const pdf = () => new File(['%PDF-1.7'], 'Grafy.pdf', { type: 'application/pdf' 
 
 async function upload(file: File) {
   const user = userEvent.setup({ applyAccept: false })
-  await user.upload(await screen.findByLabelText('Soubor PDF'), file)
+  await user.upload(await screen.findByLabelText('Soubor PDF nebo Word'), file)
   await user.click(screen.getByRole('button', { name: 'Nahrát' }))
 }
 
@@ -57,13 +57,35 @@ describe('AdminDocumentsPage', () => {
     expect(screen.getByRole('status')).toHaveTextContent('Dokument Grafy.pdf byl nahrán.')
   })
 
+  it('lets the admin choose PDF and Word files', async () => {
+    stubAuth({ loggedInAs: 'admin' })
+    stubAdminDocuments([])
+    renderApp('/admin')
+
+    const input = await screen.findByLabelText('Soubor PDF nebo Word')
+
+    expect(input.getAttribute('accept')?.split(',')).toEqual(
+      expect.arrayContaining(['.pdf', '.doc', '.docx']),
+    )
+  })
+
   it.each([
     [
       400,
       { code: 'unsupportedFileType' },
-      'Tento typ souboru není podporován. Nahrajte soubor PDF.',
+      'Tento typ souboru není podporován. Nahrajte soubor PDF nebo Word (.doc, .docx).',
     ],
     [400, { code: 'invalidPdf' }, 'Soubor není platné PDF.'],
+    [
+      400,
+      { code: 'invalidWord' },
+      'Soubor není platný dokument Word, nebo je poškozený. Uložte ho ve Wordu znovu a nahrajte ho.',
+    ],
+    [
+      503,
+      { code: 'conversionFailed' },
+      'Dokument Word se nepodařilo převést do PDF. Zkuste to prosím znovu později.',
+    ],
     [
       413,
       { code: 'fileTooLarge', maxFileSizeBytes: 50 * 1024 * 1024 },

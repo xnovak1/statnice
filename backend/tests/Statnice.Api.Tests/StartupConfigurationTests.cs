@@ -15,6 +15,17 @@ public sealed class StartupConfigurationTests
     }
 
     [Fact]
+    public void A_startup_failure_is_reported_even_when_the_app_has_shut_down_before_the_test_host_starts()
+    {
+        // The app fails on its own thread and disposes its services; waiting makes that happen first.
+        using var factory = new ApiFactory(connectionString: null) { DelayBeforeStart = TimeSpan.FromSeconds(1) };
+
+        var exception = Assert.Throws<OptionsValidationException>(() => factory.CreateClient());
+
+        Assert.Contains("'ConnectionStrings:statnice' is required", exception.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void Startup_fails_with_a_clear_error_when_the_connection_string_is_malformed()
     {
         using var factory = new ApiFactory(connectionString: "this is not a connection string");
@@ -50,6 +61,9 @@ public sealed class StartupConfigurationTests
     [InlineData("Chunking:Length", "8001", "'Chunking:Length' must be between 1 and 8000 tokens")]
     [InlineData("Chunking:Overlap", "-1", "'Chunking:Overlap' must be at least 0 and less than 'Chunking:Length'")]
     [InlineData("Chunking:Overlap", "512", "'Chunking:Overlap' must be at least 0 and less than 'Chunking:Length'")]
+    [InlineData("Gotenberg:BaseUrl", null, "'Gotenberg:BaseUrl' is required")]
+    [InlineData("Gotenberg:BaseUrl", "gotenberg:3000", "'Gotenberg:BaseUrl' must be an absolute http or https URL")]
+    [InlineData("Gotenberg:TimeoutSeconds", "0", "'Gotenberg:TimeoutSeconds' must be a positive number of seconds")]
     [InlineData("Uploads:MaxFileSizeMegabytes", "0", "'Uploads:MaxFileSizeMegabytes' must be a positive number of megabytes")]
     public void Startup_fails_with_a_clear_error_when_a_document_processing_setting_is_invalid(
         string key, string? value, string message)
