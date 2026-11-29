@@ -15,6 +15,17 @@ public sealed class StartupConfigurationTests
     }
 
     [Fact]
+    public void A_startup_failure_is_reported_even_when_the_app_has_shut_down_before_the_test_host_starts()
+    {
+        // The app fails on its own thread and disposes its services; waiting makes that happen first.
+        using var factory = new ApiFactory(connectionString: null) { DelayBeforeStart = TimeSpan.FromSeconds(1) };
+
+        var exception = Assert.Throws<OptionsValidationException>(() => factory.CreateClient());
+
+        Assert.Contains("'ConnectionStrings:statnice' is required", exception.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void Startup_fails_with_a_clear_error_when_the_connection_string_is_malformed()
     {
         using var factory = new ApiFactory(connectionString: "this is not a connection string");
