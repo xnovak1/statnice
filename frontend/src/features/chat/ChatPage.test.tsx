@@ -10,8 +10,15 @@ import {
   providerError,
   stubAnswer,
   stubAnswerFailure,
+  treesCitation,
 } from '../../test/chatHandlers'
-import { readyDocument, stubDocument } from '../../test/documentHandlers'
+import {
+  graphsHtml,
+  htmlDocument,
+  readyDocument,
+  stubDocument,
+  stubHtmlFile,
+} from '../../test/documentHandlers'
 import { stubPdf } from '../../test/reactPdfStub'
 import { renderApp } from '../../test/renderApp'
 import { algebra, graphs, stubTopics } from '../../test/topicHandlers'
@@ -150,6 +157,27 @@ describe('ChatPage', () => {
     expect(answer()).toHaveTextContent('Matice je pole čísel')
   })
 
+  it('names the section of a cited HTML document and opens it in a sandboxed frame', async () => {
+    stubAuth({ loggedInAs: null })
+    stubPdf.reset()
+    stubDocument([htmlDocument])
+    stubHtmlFile(graphsHtml)
+    stubAnswer([delta('Strom nemá cykly [1].'), citations([treesCitation]), done])
+    renderApp('/chat')
+    await ask('Co je strom?')
+
+    await userEvent.click(
+      await within(answer()).findByRole('button', { name: 'Otevřít Grafy.html, oddíl Stromy' }),
+    )
+
+    const viewer = await screen.findByRole('dialog', { name: 'Grafy.html, oddíl Stromy' })
+    const frame = await within(viewer).findByTitle('Grafy.html')
+    await waitFor(() => expect(frame).toHaveAttribute('srcdoc', graphsHtml))
+    expect(frame.getAttribute('sandbox')?.split(' ')).toEqual(['allow-same-origin'])
+    expect(stubPdf.opened).toEqual([])
+    expect(within(viewer).getByRole('link', { name: 'Stáhnout Grafy.html' })).toBeInTheDocument()
+  })
+
   it('says the cited document was deleted instead of opening a broken viewer', async () => {
     stubAuth({ loggedInAs: null })
     stubPdf.reset()
@@ -191,7 +219,13 @@ describe('ChatPage', () => {
 
   it('shows a chip for every number of a multi-citation marker', async () => {
     stubAuth({ loggedInAs: null })
-    const graphs = { ...matrixCitation, number: 2, documentName: 'Grafy.pdf', page: null }
+    const graphs = {
+      ...matrixCitation,
+      number: 2,
+      documentName: 'Grafy.pdf',
+      page: null,
+      heading: null,
+    }
     stubAnswer([delta('Viz [1, 2].'), citations([matrixCitation, graphs]), done])
     renderApp('/chat')
 

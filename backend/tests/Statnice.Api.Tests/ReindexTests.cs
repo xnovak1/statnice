@@ -114,6 +114,38 @@ public sealed class ReindexTests(PostgresFixture postgres) : IDisposable
     }
 
     [Fact]
+    public async Task Re_indexing_an_html_document_keeps_its_chunks_pointing_to_the_elements_of_the_stored_file()
+    {
+        const string html = "<h1>Grafy</h1><p>Graf má vrcholy a hrany.</p><h2>Stromy</h2><p>Strom je souvislý graf bez cyklů.</p>";
+        Guid id;
+        string stored;
+        await using (var before = App())
+        {
+            using var admin = await LogInAsync(before);
+            var upload = await UploadAsync(admin, "Grafy.html", System.Text.Encoding.UTF8.GetBytes(html));
+            id = (await upload.Content.ReadFromJsonAsync<AdminDocumentBody>(Ct))!.Id;
+            stored = await admin.GetStringAsync(FileUri(id), Ct);
+        }
+
+        await using var after = App(("Chunking:Length", "3"), ("Chunking:Overlap", "0"));
+        using var client = await LogInAsync(after);
+
+        var reindex = await client.PostAsync(ReindexUri, content: null, Ct);
+
+        Assert.Equal(new ReindexBody(Reindexed: 1, Failed: 0), await reindex.Content.ReadFromJsonAsync<ReindexBody>(Ct));
+        Assert.Equal(("ready", 3), ((await AdminDocumentAsync(client, id)).Status, (await AdminDocumentAsync(client, id)).ProcessedWith!.ChunkLength));
+        Assert.Equal(stored, await client.GetStringAsync(FileUri(id), Ct));
+        var parsed = await new AngleSharp.Html.Parser.HtmlParser().ParseDocumentAsync(stored, Ct);
+        var chunks = await ChunksAsync(client, id);
+        Assert.True(chunks.Count > 2, $"Expected the text in more chunks of 3 tokens, got {chunks.Count}.");
+        Assert.All(chunks, chunk =>
+        {
+            var anchored = string.Join(' ', chunk.Anchors!.Select(a => parsed.QuerySelector($"[data-anchor=\"{a}\"]")!.TextContent));
+            Assert.All(chunk.Text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries), word => Assert.Contains(word, anchored, StringComparison.Ordinal));
+        });
+    }
+
+    [Fact]
     public async Task A_document_that_fails_re_indexing_ends_failed_and_the_others_are_still_re_indexed()
     {
         Guid lost;

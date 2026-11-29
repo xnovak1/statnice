@@ -10,10 +10,12 @@ the basis of uploaded school coursework**, using Retrieval-Augmented Generation 
 
 > Status: walking skeleton (issue #7), admin login (issue #9), PDF upload (issue #10), asking a
 > question (issue #11), Word upload (issue #12), exam topics (issue #13) and the chat's topic filter
-> (issue #16), the citation viewer (issue #15), deleting a document (issue #22), re-indexing outdated documents (issue #14) and
-> follow-ups with browser chat history (issue #17) and the per-IP question limit (issue #18): the admin manages exam topics, uploads PDFs and Word files (converted to PDF by
+> (issue #16), the citation viewer (issue #15), deleting a document (issue #22), re-indexing outdated documents (issue #14),
+> follow-ups with browser chat history (issue #17), HTML documents (issue #21) and the per-IP question limit (issue #18): the admin
+> manages exam topics, uploads PDFs, HTML pages (sanitized) and Word files (converted to PDF by
 > Gotenberg) with their topics, deletes documents after confirming and re-indexes those processed with old settings, which are extracted,
-> chunked and embedded synchronously; visitors list them, filter the list by one topic, open them in the PDF viewer and download them, and
+> chunked and embedded synchronously; visitors list them, filter the list by one topic, open them in the viewer (PDF, or HTML in a
+> sandboxed frame) and download them, and
 > chat on `/chat`, optionally limited to one exam topic, with follow-up questions answered over SSE with citations that open the cited
 > passage highlighted; conversations are kept only in the browser, listed in a history sidebar; each visitor's
 > address may ask 20 questions per hour (the admin is not limited). The production stack (issue #20) is
@@ -242,6 +244,20 @@ Notes for working in the skeleton:
   `e2e/citations.spec.ts` checks the highlight covers the rendered text in Chromium (portrait and
   landscape pages, several zoom levels, kept in view while zooming), against the fake OpenRouter in
   `e2e/fake-openrouter.ts`. E2E specs share the admin log-in and PDF upload from `e2e/admin.ts`.
+- HTML documents (F2–F4): `.html`/`.htm` go through `IHtmlTextExtractor` (`AngleSharpHtmlTextExtractor`).
+  `Sanitize` (upload only) rejects a file with NUL bytes as `invalidHtml` (400, not text); otherwise it
+  decodes it (BOM or `<meta charset>`), cleans it with HtmlSanitizer (scripts, event handlers, `javascript:`
+  URLs, iframes and objects removed; an uploaded `data-anchor` is dropped) and gives each block element
+  (heading, paragraph, list item, cell, …) that holds text `data-anchor="a<n>"`. Only that UTF-8 file is
+  stored (`Format` `Html`) and served, with `Content-Security-Policy: sandbox`. `Extract` (through
+  `DocumentIndexer.Extract`, so upload and re-index alike) walks the stored file: each block element's text is
+  a `TextBlock` whose words carry its anchor (`PositionedWord.Anchor`). A file without text ends `Failed` (`noExtractableText`).
+  `ChunkLocation.Anchors` (jsonb, empty for PDFs and older chunks, so no migration) lists a chunk's anchors;
+  the `citations` event has `documentFormat` and `anchors`, and HTML citations have no page and show the
+  section (`heading`) on the chip. The frontend's `HtmlViewer` fetches the file and shows it in an
+  `<iframe sandbox="allow-same-origin" srcdoc>` (no `allow-scripts`; same-origin only so the app can reach in),
+  and `highlightAnchors` marks the cited elements (`data-cited`, own style sheet) and scrolls to the first.
+  jsdom does not render `srcdoc`, so `e2e/html.spec.ts` checks the highlight and that the file's scripts do not run.
 - Exam topics (F6): `ExamTopic` (Domain) has a unique name, trimmed with white space collapsed and
   compared ignoring case by the use cases (`TopicNames`; a unique index on `Name` is the backstop).
   `GET /api/topics` is public; create/rename/delete are under `/api/admin/topics` (problem `code`s

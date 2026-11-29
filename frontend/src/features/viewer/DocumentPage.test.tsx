@@ -1,10 +1,19 @@
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { http, HttpResponse } from 'msw'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { stubAuth } from '../../test/authHandlers'
-import { readyDocument, stubDocument, stubDocuments } from '../../test/documentHandlers'
+import {
+  graphsHtml,
+  htmlDocument,
+  readyDocument,
+  stubDocument,
+  stubDocuments,
+  stubHtmlFile,
+} from '../../test/documentHandlers'
 import { stubPdf } from '../../test/reactPdfStub'
 import { renderApp } from '../../test/renderApp'
+import { server } from '../../test/server'
 import { stubTopics } from '../../test/topicHandlers'
 
 vi.mock('react-pdf', () => import('../../test/reactPdfStub'))
@@ -18,7 +27,7 @@ describe('DocumentPage', () => {
     stubPdf.reset()
     stubAuth({ loggedInAs: null })
     stubTopics([])
-    stubDocument([readyDocument])
+    stubDocument([readyDocument, htmlDocument])
   })
 
   it('opens a document from the public list in the viewer', async () => {
@@ -89,6 +98,32 @@ describe('DocumentPage', () => {
   it('says when the file cannot be shown', async () => {
     stubPdf.fail = true
     renderApp(`/documents/${readyDocument.id}`)
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Dokument se nepodařilo zobrazit. Můžete si ho stáhnout.',
+    )
+  })
+
+  it('shows an HTML document in a sandboxed frame where its scripts cannot run', async () => {
+    stubHtmlFile(graphsHtml)
+    renderApp(`/documents/${htmlDocument.id}`)
+
+    const frame = await screen.findByTitle('Grafy.html')
+
+    // jsdom does not render srcdoc, so the browser test checks what the frame shows.
+    await waitFor(() => expect(frame).toHaveAttribute('srcdoc', graphsHtml))
+    expect(frame.tagName).toBe('IFRAME')
+    expect(frame.getAttribute('sandbox')?.split(' ')).toEqual(['allow-same-origin'])
+    expect(stubPdf.opened).toEqual([])
+    expect(screen.getByRole('link', { name: 'Stáhnout Grafy.html' })).toHaveAttribute(
+      'href',
+      `/api/documents/${htmlDocument.id}/file`,
+    )
+  })
+
+  it('says when an HTML document cannot be loaded', async () => {
+    server.use(http.get('/api/documents/:id/file', () => new HttpResponse(null, { status: 500 })))
+    renderApp(`/documents/${htmlDocument.id}`)
 
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'Dokument se nepodařilo zobrazit. Můžete si ho stáhnout.',

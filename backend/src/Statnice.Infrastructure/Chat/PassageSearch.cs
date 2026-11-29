@@ -24,12 +24,13 @@ internal sealed class PassageSearch(StatniceDbContext db) : IPassageSearch
                 .ToListAsync(cancellationToken);
 
         var documentIds = chunks.Select(c => c.DocumentId).Distinct().ToList();
-        var names = await db.Documents
+        var documents = await db.Documents
             .AsNoTracking()
             .Where(d => documentIds.Contains(d.Id))
-            .ToDictionaryAsync(d => d.Id, d => d.Name, cancellationToken);
+            .Select(d => new { d.Id, d.Name, d.Format })
+            .ToDictionaryAsync(d => d.Id, cancellationToken);
 
-        return [.. chunks.Select(c => new RetrievedPassage(c, names[c.DocumentId]))];
+        return [.. chunks.Select(c => new RetrievedPassage(c, documents[c.DocumentId].Name, documents[c.DocumentId].Format))];
     }
 
     /// <summary>

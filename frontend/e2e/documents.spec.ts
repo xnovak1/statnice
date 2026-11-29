@@ -25,14 +25,14 @@ test('the admin uploads PDFs that end ready or failed, and visitors list and dow
     'PDF neobsahuje text, který by šlo přečíst',
   )
 
-  await page.getByLabel('Soubor PDF nebo Word').setInputFiles({
+  await page.getByLabel('Soubor PDF, HTML nebo Word').setInputFiles({
     name: 'poznámky.txt',
     mimeType: 'text/plain',
     buffer: Buffer.from('not a PDF'),
   })
   await page.getByRole('button', { name: 'Nahrát' }).click()
   await expect(page.getByRole('alert')).toHaveText(
-    'Tento typ souboru není podporován. Nahrajte soubor PDF nebo Word (.doc, .docx).',
+    'Tento typ souboru není podporován. Nahrajte soubor PDF, HTML (.html, .htm) nebo Word (.doc, .docx).',
   )
 
   await page.getByRole('button', { name: 'Odhlásit se' }).click()

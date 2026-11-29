@@ -72,7 +72,13 @@ public static class DocumentApi
     public sealed record ProblemBody(string? Code, long? MaxFileSizeBytes, int? MaxNameLength = null);
 
     public sealed record ChunkBody(
-        int Index, string Text, int? Page, string? Heading, List<RegionBody> Regions, int EmbeddingDimensions);
+        int Index,
+        string Text,
+        int? Page,
+        string? Heading,
+        List<RegionBody> Regions,
+        int EmbeddingDimensions,
+        List<string>? Anchors = null);
 
     public sealed record RegionBody(int Page, double X, double Y, double Width, double Height);
 

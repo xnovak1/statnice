@@ -10,6 +10,7 @@ public static class DocumentFiles
     {
         ".PDF" => DocumentFormat.Pdf,
         ".DOC" or ".DOCX" => DocumentFormat.Word,
+        ".HTML" or ".HTM" => DocumentFormat.Html,
         _ => null,
     };
 
@@ -24,12 +25,14 @@ public static class DocumentFiles
     public static string ContentType(DocumentFormat format) => format switch
     {
         DocumentFormat.Pdf => "application/pdf",
+        DocumentFormat.Html => "text/html; charset=utf-8",
         _ => throw new ArgumentOutOfRangeException(nameof(format), format, null),
     };
 
     private static string Extension(DocumentFormat format) => format switch
     {
         DocumentFormat.Pdf => ".pdf",
+        DocumentFormat.Html => ".html",
         _ => throw new ArgumentOutOfRangeException(nameof(format), format, null),
     };
 }

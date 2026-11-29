@@ -17,7 +17,7 @@ const pdf = () => new File(['%PDF-1.7'], 'Grafy.pdf', { type: 'application/pdf' 
 
 async function upload(file: File) {
   const user = userEvent.setup({ applyAccept: false })
-  await user.upload(await screen.findByLabelText('Soubor PDF nebo Word'), file)
+  await user.upload(await screen.findByLabelText('Soubor PDF, HTML nebo Word'), file)
   await user.click(screen.getByRole('button', { name: 'Nahrát' }))
 }
 
@@ -54,6 +54,22 @@ describe('AdminDocumentsPage', () => {
     ).toBeInTheDocument()
   })
 
+  it('explains why an HTML document without text failed', async () => {
+    stubAuth({ loggedInAs: 'admin' })
+    stubAdminDocuments([
+      { ...failedDocument, name: 'Prázdná.html', originalFormat: 'html', format: 'html' },
+    ])
+
+    renderApp('/admin')
+
+    await screen.findByRole('cell', { name: 'Prázdná.html' })
+    expect(
+      rowOf('Prázdná.html').getByText(
+        'Stránka HTML neobsahuje žádný text. Nahrajte stránku s textem.',
+      ),
+    ).toBeInTheDocument()
+  })
+
   it('uploads a PDF and shows it in the list', async () => {
     stubAuth({ loggedInAs: 'admin' })
     const { uploads } = stubAdminDocuments([readyDocument])
@@ -67,15 +83,15 @@ describe('AdminDocumentsPage', () => {
     expect(screen.getByRole('status')).toHaveTextContent('Dokument Grafy.pdf byl nahrán.')
   })
 
-  it('lets the admin choose PDF and Word files', async () => {
+  it('lets the admin choose PDF, HTML and Word files', async () => {
     stubAuth({ loggedInAs: 'admin' })
     stubAdminDocuments([])
     renderApp('/admin')
 
-    const input = await screen.findByLabelText('Soubor PDF nebo Word')
+    const input = await screen.findByLabelText('Soubor PDF, HTML nebo Word')
 
     expect(input.getAttribute('accept')?.split(',')).toEqual(
-      expect.arrayContaining(['.pdf', '.doc', '.docx']),
+      expect.arrayContaining(['.pdf', '.html', '.htm', 'text/html', '.doc', '.docx']),
     )
   })
 
@@ -83,9 +99,14 @@ describe('AdminDocumentsPage', () => {
     [
       400,
       { code: 'unsupportedFileType' },
-      'Tento typ souboru není podporován. Nahrajte soubor PDF nebo Word (.doc, .docx).',
+      'Tento typ souboru není podporován. Nahrajte soubor PDF, HTML (.html, .htm) nebo Word (.doc, .docx).',
     ],
     [400, { code: 'invalidPdf' }, 'Soubor není platné PDF.'],
+    [
+      400,
+      { code: 'invalidHtml' },
+      'Soubor není platná webová stránka HTML. Uložte ji z prohlížeče jako HTML a nahrajte ji znovu.',
+    ],
     [
       400,
       { code: 'invalidWord' },

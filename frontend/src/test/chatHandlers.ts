@@ -8,9 +8,23 @@ export const matrixCitation: Citation = {
   number: 1,
   documentId: '0198c3a4-0000-7000-8000-000000000001',
   documentName: 'Lineární algebra.pdf',
+  documentFormat: 'pdf',
   page: 3,
   heading: 'Matice',
   regions: [{ page: 3, x: 72, y: 100, width: 200, height: 12 }],
+  anchors: [],
+}
+
+/** A citation of an HTML document: a section and the anchors of its elements, no page. */
+export const treesCitation: Citation = {
+  number: 1,
+  documentId: '0198c3a4-0000-7000-8000-000000000004',
+  documentName: 'Grafy.html',
+  documentFormat: 'html',
+  page: null,
+  heading: 'Stromy',
+  regions: [],
+  anchors: ['a3', 'a4'],
 }
 
 export const delta = (text: string): StreamedEvent => ({ type: 'delta', data: { text } })

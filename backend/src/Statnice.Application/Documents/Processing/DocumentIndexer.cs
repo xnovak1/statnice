@@ -12,6 +12,7 @@ namespace Statnice.Application.Documents.Processing;
 /// </summary>
 public sealed partial class DocumentIndexer(
     IPdfTextExtractor pdfTextExtractor,
+    IHtmlTextExtractor htmlTextExtractor,
     Chunker chunker,
     IEmbeddingGenerator<string, Embedding<float>> embeddingGenerator,
     IOptions<ChunkingOptions> chunkingOptions,
@@ -29,6 +30,7 @@ public sealed partial class DocumentIndexer(
     public IReadOnlyList<TextBlock> Extract(DocumentFormat storedFormat, ReadOnlyMemory<byte> content) => storedFormat switch
     {
         DocumentFormat.Pdf => pdfTextExtractor.Extract(content),
+        DocumentFormat.Html => htmlTextExtractor.Extract(content),
         _ => throw new ArgumentOutOfRangeException(nameof(storedFormat), storedFormat, "Files of this format are not stored."),
     };
 
