@@ -1,5 +1,6 @@
-import { useSearchParams } from 'react-router'
+import { Link, useSearchParams } from 'react-router'
 import { documentFileUrl } from '../../api/client'
+import { documentPath } from '../../paths'
 import { strings } from '../../strings'
 import { TopicTags } from '../topics/TopicTags'
 import { useTopics } from '../topics/useTopics'
@@ -9,7 +10,10 @@ import { useDocuments } from './useDocuments'
 /** The address parameter that holds the chosen topic's id, so a filtered list can be shared. */
 const topicParam = 'topic'
 
-/** The public document list (F3): anyone can see and download every document, and filter by topic (F6). */
+/**
+ * The public document list (F3): anyone can see, open and download every document, and filter by topic
+ * (F6).
+ */
 export function DocumentsPage() {
   const [searchParams, setSearchParams] = useSearchParams()
   const topicId = searchParams.get(topicParam)
@@ -54,7 +58,14 @@ export function DocumentsPage() {
             <tbody className="divide-y divide-slate-100">
               {documents.data.map((document) => (
                 <tr key={document.id}>
-                  <td className="px-4 py-3 font-medium text-slate-900">{document.name}</td>
+                  <td className="px-4 py-3 font-medium text-slate-900">
+                    <Link
+                      to={documentPath(document.id)}
+                      className="underline-offset-2 hover:underline"
+                    >
+                      {document.name}
+                    </Link>
+                  </td>
                   <td className="px-4 py-3">
                     <TopicTags topics={document.topics} />
                   </td>

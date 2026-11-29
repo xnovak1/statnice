@@ -10,10 +10,10 @@ the basis of uploaded school coursework**, using Retrieval-Augmented Generation 
 
 > Status: walking skeleton (issue #7), admin login (issue #9), PDF upload (issue #10), asking a
 > question (issue #11), Word upload (issue #12), exam topics (issue #13) and the chat's topic filter
-> (issue #16): the admin manages exam topics and uploads PDFs and Word files (converted to PDF by
-> Gotenberg) with their topics, which are extracted, chunked and embedded synchronously; visitors list them, filter the list by one topic and
-> download them, and ask one question per conversation on `/chat`, optionally limited to one exam
-> topic, answered over SSE with citations. Follow-up questions come next.
+> (issue #16) and the citation viewer (issue #15): the admin manages exam topics and uploads PDFs and Word files (converted to PDF by
+> Gotenberg) with their topics, which are extracted, chunked and embedded synchronously; visitors list them, filter the list by one topic,
+> open them in the PDF viewer and download them, and ask one question per conversation on `/chat`, optionally limited to one exam
+> topic, answered over SSE with citations that open the cited passage highlighted. Follow-up questions come next.
 
 ### Core features
 The full list of use cases and features, with acceptance criteria, is in
@@ -130,7 +130,7 @@ Run from the repository root unless a directory is given.
 | Backend formatting | `cd backend && dotnet format` (`--verify-no-changes` to check) |
 | New EF Core migration | `cd backend && dotnet tool restore && dotnet ef migrations add <Name> --project src/Statnice.Infrastructure --startup-project src/Statnice.Infrastructure --output-dir Persistence/Migrations` |
 | Frontend tests / types / lint / format | `cd frontend && npm test` / `npm run typecheck` / `npm run lint` / `npm run format:check` |
-| End-to-end smoke test | start Aspire, then `cd frontend && npm run test:e2e` (set `PLAYWRIGHT_CHROMIUM_PATH` to reuse an installed Chromium) |
+| End-to-end tests | `cd frontend && npm run fake:openrouter`, start Aspire with `OpenRouter__BaseUrl=http://localhost:4010`, then `E2E_ADMIN_PASSWORD=<password> npm run test:e2e` (set `PLAYWRIGHT_CHROMIUM_PATH` to reuse an installed Chromium) |
 | Regenerate the API client | `cd frontend && npm run generate:api` (builds the API, which writes `backend/src/Statnice.Api/openapi/statnice-api.json`, then runs `openapi-typescript`); commit both files |
 
 Notes for working in the skeleton:
@@ -186,6 +186,16 @@ Notes for working in the skeleton:
   are in `src/test/setup.ts`). Never log question or answer text: provider failures log only the
   exception type. API tests fake the chat model with `FakeChatClient`
   (`ApiFactory.Chat`, records prompts) and capture all logs in `ApiFactory.Logs`.
+- Viewer (F3, F4): `GET /api/documents/{id}` (public, `GetDocumentHandler`) gives the details; `/file`
+  serves the PDF with range requests. The frontend's `PdfViewer` (`features/viewer`, `react-pdf`,
+  loaded lazily through `LazyPdfViewer` because pdf.js is large) lays every page out at its own
+  proportions before rendering, renders only pages near the visible part, and draws a citation's
+  `regions` (PDF points from the page's top-left corner) as fractions of the page size
+  (`highlightBoxes`), so they line up at every zoom. `/documents/:id?page=n` shows a document from the
+  list; a chip in the chat opens `CitationViewer` (Radix Dialog) over the answer, scrolled to the first
+  highlight. Component tests replace `react-pdf` with `src/test/reactPdfStub.tsx` (jsdom has no pdf.js);
+  `e2e/citations.spec.ts` checks the highlight covers the rendered text in Chromium, against the fake
+  OpenRouter in `e2e/fake-openrouter.ts`.
 - Exam topics (F6): `ExamTopic` (Domain) has a unique name, trimmed with white space collapsed and
   compared ignoring case by the use cases (`TopicNames`; a unique index on `Name` is the backstop).
   `GET /api/topics` is public; create/rename/delete are under `/api/admin/topics` (problem `code`s

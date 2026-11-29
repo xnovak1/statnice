@@ -68,6 +68,7 @@ internal static class StatniceRegistration
         builder.Services.AddSingleton<Chunker>();
         builder.Services.AddScoped<UploadDocumentHandler>();
         builder.Services.AddScoped<ListDocumentsHandler>();
+        builder.Services.AddScoped<GetDocumentHandler>();
         builder.Services.AddScoped<SetDocumentTopicsHandler>();
         builder.Services.AddScoped<ListChunksHandler>();
         builder.Services.AddScoped<GetDocumentFileHandler>();

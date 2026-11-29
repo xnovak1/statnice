@@ -139,6 +139,49 @@ public sealed class DocumentsTests(PostgresFixture postgres)
         Assert.Equal(HttpStatusCode.NotFound, download.StatusCode);
     }
 
+    [Fact]
+    public async Task Visitors_get_a_documents_details_for_the_viewer()
+    {
+        await using var factory = new ApiFactory(postgres);
+        using var admin = await LogInAsync(factory);
+        var uploaded = await (await UploadAsync(admin, "Grafy.pdf", TestPdfs.WithText([(12, "Graphs and trees.")])))
+            .Content.ReadFromJsonAsync<AdminDocumentBody>(Ct);
+        using var visitor = factory.CreateBrowserClient();
+
+        var document = await visitor.GetFromJsonAsync<DocumentBody>(DocumentUri(uploaded!.Id), Ct);
+
+        Assert.Equal(new DocumentBody(uploaded.Id, "Grafy.pdf", "pdf", "pdf", "ready"), document);
+    }
+
+    [Fact]
+    public async Task The_details_of_a_document_that_does_not_exist_are_404()
+    {
+        await using var factory = new ApiFactory(postgres);
+        using var visitor = factory.CreateBrowserClient();
+
+        var response = await visitor.GetAsync(DocumentUri(Guid.NewGuid()), Ct);
+
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task The_viewer_streams_a_document_file_in_ranges()
+    {
+        await using var factory = new ApiFactory(postgres);
+        using var admin = await LogInAsync(factory);
+        var pdf = TestPdfs.WithText([(12, "Eigenvalues and eigenvectors.")]);
+        var document = await (await UploadAsync(admin, "algebra.pdf", pdf)).Content.ReadFromJsonAsync<AdminDocumentBody>(Ct);
+        using var visitor = factory.CreateBrowserClient();
+        using var request = new HttpRequestMessage(HttpMethod.Get, FileUri(document!.Id));
+        request.Headers.Range = new System.Net.Http.Headers.RangeHeaderValue(10, 19);
+
+        var part = await visitor.SendAsync(request, Ct);
+
+        Assert.Equal(HttpStatusCode.PartialContent, part.StatusCode);
+        Assert.Equal(pdf[10..20], await part.Content.ReadAsByteArrayAsync(Ct));
+        Assert.Equal(pdf.Length, part.Content.Headers.ContentRange?.Length);
+    }
+
     [Theory]
     [InlineData("notes.txt", "plain text, not a PDF")]
     [InlineData("notes.odt", "PK\u0003\u0004 an OpenDocument file")]

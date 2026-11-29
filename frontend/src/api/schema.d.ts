@@ -126,6 +126,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/documents/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A document's details with its exam topics, for the viewer. */
+        get: operations["GetDocument"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/documents/{id}/file": {
         parameters: {
             query?: never;
@@ -133,7 +150,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Downloads the document's stored file (a PDF for Word uploads) under its uploaded name. */
+        /**
+         * Downloads the document's stored file (a PDF for Word uploads) under its uploaded name.
+         * @description Supports range requests, so the viewer loads a large PDF a part at a time.
+         */
         get: operations["DownloadDocument"];
         put?: never;
         post?: never;
@@ -588,6 +608,35 @@ export interface operations {
             };
         };
     };
+    GetDocument: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocumentResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     DownloadDocument: {
         parameters: {
             query?: never;
@@ -601,6 +650,13 @@ export interface operations {
         responses: {
             /** @description OK */
             200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Partial Content */
+            206: {
                 headers: {
                     [name: string]: unknown;
                 };

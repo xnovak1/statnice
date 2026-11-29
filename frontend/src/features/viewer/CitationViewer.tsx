@@ -1,0 +1,55 @@
+import * as Dialog from '@radix-ui/react-dialog'
+import { type Citation, documentFileUrl } from '../../api/client'
+import { strings } from '../../strings'
+import { DownloadLink } from './DocumentPage'
+import { LazyPdfViewer } from './LazyPdfViewer'
+
+/**
+ * The cited document in a dialog over the chat, scrolled to the cited passage with its lines
+ * highlighted (F4). The chat stays as it is underneath; `citation` null closes it.
+ */
+export function CitationViewer({
+  citation,
+  label,
+  onClose,
+}: {
+  citation: Citation | null
+  /** The citation as its chip names it, e.g. the document and page. */
+  label: string
+  onClose: () => void
+}) {
+  return (
+    <Dialog.Root open={citation !== null} onOpenChange={(open) => !open && onClose()}>
+      <Dialog.Portal>
+        <Dialog.Overlay className="fixed inset-0 z-40 bg-slate-900/50" />
+        <Dialog.Content
+          aria-describedby={undefined}
+          className="fixed inset-2 z-50 mx-auto flex max-w-6xl flex-col overflow-hidden rounded-xl bg-white shadow-xl sm:inset-6"
+        >
+          {citation !== null && (
+            <>
+              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-4 py-3">
+                <Dialog.Title className="text-lg font-semibold text-slate-900">
+                  {label}
+                </Dialog.Title>
+                <div className="flex items-center gap-4">
+                  <DownloadLink id={citation.documentId} name={citation.documentName} />
+                  <Dialog.Close className="rounded-md border border-slate-300 px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-50">
+                    {strings.viewer.close}
+                  </Dialog.Close>
+                </div>
+              </div>
+              <div className="min-h-0 flex-1">
+                <LazyPdfViewer
+                  file={documentFileUrl(citation.documentId)}
+                  highlights={citation.regions}
+                  page={citation.page === null ? undefined : Number(citation.page)}
+                />
+              </div>
+            </>
+          )}
+        </Dialog.Content>
+      </Dialog.Portal>
+    </Dialog.Root>
+  )
+}

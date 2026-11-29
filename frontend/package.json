@@ -14,16 +14,20 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "test:e2e": "playwright test",
+    "fake:openrouter": "node e2e/fake-openrouter.ts",
     "generate:api": "dotnet build ../backend/src/Statnice.Api && npm run generate:api:client",
     "generate:api:client": "openapi-typescript ../backend/src/Statnice.Api/openapi/statnice-api.json -o src/api/schema.d.ts"
   },
   "dependencies": {
+    "@radix-ui/react-dialog": "1.3.1",
     "@radix-ui/react-select": "2.4.1",
     "@tanstack/react-query": "5.108.4",
     "openapi-fetch": "0.17.0",
+    "pdfjs-dist": "6.5.438",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "react-markdown": "10.1.0",
+    "react-pdf": "11.1.0",
     "react-router": "8.5.3"
   },
   "devDependencies": {

@@ -1,0 +1,127 @@
+/**
+ * A stand-in for OpenRouter's OpenAI-compatible API, so end-to-end tests ask questions without a key or
+ * cost. Run it with `npm run fake:openrouter` and start the stack with `OpenRouter__BaseUrl` pointing at
+ * it (see README). It is deterministic:
+ *
+ * - `POST /embeddings` returns 1536-dimensional bag-of-words vectors (each word hashed to a dimension),
+ *   so passages that share words with a question are retrieved for it.
+ * - `POST /chat/completions` streams an answer that cites the numbered source sharing the most words with
+ *   the question, quoting its first line, or says that the documents do not contain the answer.
+ */
+import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
+
+const dimensions = 1536
+const port = Number(process.env.FAKE_OPENROUTER_PORT ?? 4010)
+
+const words = (text: string) => text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []
+
+function hash(word: string) {
+  let h = 2166136261
+  for (const c of word) h = Math.imul(h ^ c.codePointAt(0)!, 16777619)
+  return (h >>> 0) % dimensions
+}
+
+function embed(text: string): Float32Array {
+  const vector = new Float32Array(dimensions)
+  for (const word of words(text)) vector[hash(word)] += 1
+  // A text without words still needs a non-zero vector for cosine distance.
+  if (vector.every((v) => v === 0)) vector[0] = 1
+  const norm = Math.hypot(...vector)
+  return vector.map((v) => v / norm)
+}
+
+const unescape = (text: string) =>
+  text
+    .replaceAll('&lt;', '<')
+    .replaceAll('&gt;', '>')
+    .replaceAll('&quot;', '"')
+    .replaceAll('&amp;', '&')
+
+/** The answer to the prompt `PromptBuilder` writes: sources in `<source>` tags, then `<question>`. */
+function answer(prompt: string): string {
+  const question = new Set(
+    words(unescape(prompt.match(/<question>\n?([\s\S]*?)\n?<\/question>/)?.[1] ?? '')),
+  )
+  let best: { number: string; text: string; shared: number } | null = null
+  for (const [, number, body] of prompt.matchAll(
+    /<source number="\[(\d+)\]"[^>]*>\n([\s\S]*?)\n<\/source>/g,
+  )) {
+    const text = unescape(body)
+    const shared = new Set(words(text).filter((w) => question.has(w))).size
+    if (shared > 0 && (best === null || shared > best.shared)) best = { number, text, shared }
+  }
+  if (best === null) return 'Nahrané dokumenty odpověď na tuto otázku neobsahují.'
+  const quote = best.text
+    .split('\n')
+    .filter((line) => line.trim() !== '')
+    .slice(-1)[0]
+  return `Podle studijních materiálů: *${quote.trim()}* [${best.number}]`
+}
+
+async function readJson(request: IncomingMessage): Promise<Record<string, unknown>> {
+  const chunks: Buffer[] = []
+  for await (const chunk of request) chunks.push(chunk as Buffer)
+  return JSON.parse(Buffer.concat(chunks).toString('utf8'))
+}
+
+function embeddings(body: Record<string, unknown>, response: ServerResponse) {
+  const inputs = Array.isArray(body.input) ? (body.input as string[]) : [body.input as string]
+  const base64 = body.encoding_format === 'base64'
+  response.writeHead(200, { 'Content-Type': 'application/json' })
+  response.end(
+    JSON.stringify({
+      object: 'list',
+      model: body.model,
+      data: inputs.map((input, index) => {
+        const vector = embed(input)
+        return {
+          object: 'embedding',
+          index,
+          embedding: base64 ? Buffer.from(vector.buffer).toString('base64') : Array.from(vector),
+        }
+      }),
+      usage: { prompt_tokens: inputs.length, total_tokens: inputs.length },
+    }),
+  )
+}
+
+function chat(body: Record<string, unknown>, response: ServerResponse) {
+  const messages = body.messages as { role: string; content: string | { text?: string }[] }[]
+  const last = messages.findLast((m) => m.role === 'user')
+  const prompt =
+    typeof last?.content === 'string'
+      ? last.content
+      : (last?.content ?? []).map((part) => part.text ?? '').join('')
+  const text = answer(prompt)
+  const chunk = (delta: Record<string, unknown>, finishReason: string | null) =>
+    `data: ${JSON.stringify({
+      id: 'fake',
+      object: 'chat.completion.chunk',
+      created: Math.floor(Date.now() / 1000),
+      model: body.model,
+      choices: [{ index: 0, delta, finish_reason: finishReason }],
+    })}\n\n`
+
+  response.writeHead(200, { 'Content-Type': 'text/event-stream' })
+  response.write(chunk({ role: 'assistant', content: '' }, null))
+  for (const piece of text.match(/.{1,12}/gsu) ?? [])
+    response.write(chunk({ content: piece }, null))
+  response.write(chunk({}, 'stop'))
+  response.end('data: [DONE]\n\n')
+}
+
+createServer(async (request, response) => {
+  try {
+    const path = new URL(request.url ?? '/', 'http://localhost').pathname
+    if (request.method === 'POST' && path.endsWith('/embeddings')) {
+      return embeddings(await readJson(request), response)
+    }
+    if (request.method === 'POST' && path.endsWith('/chat/completions')) {
+      return chat(await readJson(request), response)
+    }
+    response.writeHead(404).end()
+  } catch (error) {
+    console.error(error)
+    response.writeHead(500).end()
+  }
+}).listen(port, () => console.log(`Fake OpenRouter on http://localhost:${port}`))

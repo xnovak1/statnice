@@ -2,26 +2,44 @@
 
 /** A one-page PDF with each line set in Helvetica, 14 pt; plain ASCII text only. */
 export function pdfWithText(lines: string[]): Buffer {
-  const text = lines
-    .map(
-      (line, i) => `BT /F1 14 Tf 72 ${770 - i * 24} Td (${line.replace(/[()\\]/g, '\\$&')}) Tj ET`,
-    )
-    .join('\n')
-  return buildPdf(text, '/Font << /F1 5 0 R >>')
+  return pdfWithPages([lines])
+}
+
+/** A line of text and its size in points; a line much larger than the rest is read as a heading. */
+export type Line = string | { text: string; size: number }
+
+/** An A4 PDF with one page per entry, each line set in Helvetica (14 pt by default); ASCII text only. */
+export function pdfWithPages(pages: Line[][]): Buffer {
+  return buildPdf(
+    pages.map((lines) =>
+      lines
+        .map((line) => (typeof line === 'string' ? { text: line, size: 14 } : line))
+        .map(
+          ({ text, size }, i) =>
+            `BT /F1 ${size} Tf 72 ${770 - i * 28} Td (${text.replace(/[()\\]/g, '\\$&')}) Tj ET`,
+        )
+        .join('\n'),
+    ),
+    '/Font << /F1 3 0 R >>',
+  )
 }
 
 /** A one-page PDF with a drawn rectangle and no text, like a scan. */
 export function pdfWithoutText(): Buffer {
-  return buildPdf('72 300 300 400 re S', '')
+  return buildPdf(['72 300 300 400 re S'], '')
 }
 
-function buildPdf(content: string, resources: string): Buffer {
+/** Objects 1–3 are the catalog, the page tree and the font; then each page and its content stream. */
+function buildPdf(contents: string[], resources: string): Buffer {
+  const pageObject = (i: number) => 4 + i * 2
   const objects = [
     '<< /Type /Catalog /Pages 2 0 R >>',
-    '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
-    `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 4 0 R /Resources << ${resources} >> >>`,
-    `<< /Length ${Buffer.byteLength(content)} >>\nstream\n${content}\nendstream`,
+    `<< /Type /Pages /Kids [${contents.map((_, i) => `${pageObject(i)} 0 R`).join(' ')}] /Count ${contents.length} >>`,
     '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
+    ...contents.flatMap((content, i) => [
+      `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents ${pageObject(i) + 1} 0 R /Resources << ${resources} >> >>`,
+      `<< /Length ${Buffer.byteLength(content)} >>\nstream\n${content}\nendstream`,
+    ]),
   ]
   let pdf = '%PDF-1.4\n'
   const offsets: number[] = []

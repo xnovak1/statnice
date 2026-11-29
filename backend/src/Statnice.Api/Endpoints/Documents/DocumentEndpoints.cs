@@ -6,7 +6,7 @@ using Statnice.Application.Documents;
 
 namespace Statnice.Api.Endpoints.Documents;
 
-/// <summary>Documents: anyone lists and downloads them (F3); the admin uploads them (F2).</summary>
+/// <summary>Documents: anyone lists, opens and downloads them (F3); the admin uploads them (F2).</summary>
 internal static class DocumentEndpoints
 {
     public static IEndpointRouteBuilder MapDocuments(this IEndpointRouteBuilder routes)
@@ -17,11 +17,17 @@ internal static class DocumentEndpoints
             .WithName("ListDocuments")
             .WithSummary("All documents with their exam topics, newest first; with topicId only those of that topic.");
 
+        documents.MapGet("/{id:guid}", GetAsync)
+            .WithName("GetDocument")
+            .WithSummary("A document's details with its exam topics, for the viewer.");
+
         documents.MapGet("/{id:guid}/file", DownloadAsync)
             .WithName("DownloadDocument")
             .Produces(StatusCodes.Status200OK, contentType: "application/pdf")
+            .Produces(StatusCodes.Status206PartialContent, contentType: "application/pdf")
             .Produces(StatusCodes.Status404NotFound)
-            .WithSummary("Downloads the document's stored file (a PDF for Word uploads) under its uploaded name.");
+            .WithSummary("Downloads the document's stored file (a PDF for Word uploads) under its uploaded name.")
+            .WithDescription("Supports range requests, so the viewer loads a large PDF a part at a time.");
 
         return routes;
     }
@@ -69,10 +75,16 @@ internal static class DocumentEndpoints
         Guid? topicId, ListDocumentsHandler handler, CancellationToken cancellationToken) =>
         (await handler.HandleAsync(topicId, cancellationToken)).Select(d => d.ToResponse());
 
+    private static async Task<Results<Ok<DocumentResponse>, NotFound>> GetAsync(
+        Guid id, GetDocumentHandler handler, CancellationToken cancellationToken) =>
+        await handler.HandleAsync(id, cancellationToken) is { } document
+            ? TypedResults.Ok(document.ToResponse())
+            : TypedResults.NotFound();
+
     private static async Task<Results<FileStreamHttpResult, NotFound>> DownloadAsync(
         Guid id, GetDocumentFileHandler handler, CancellationToken cancellationToken) =>
         await handler.HandleAsync(id, cancellationToken) is { } file
-            ? TypedResults.File(file.Content, file.ContentType, file.FileName)
+            ? TypedResults.File(file.Content, file.ContentType, file.FileName, enableRangeProcessing: true)
             : TypedResults.NotFound();
 
     private static async Task<IEnumerable<AdminDocumentResponse>> ListForAdminAsync(

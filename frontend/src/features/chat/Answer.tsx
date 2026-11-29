@@ -2,13 +2,23 @@ import type { ComponentProps } from 'react'
 import Markdown from 'react-markdown'
 import type { Citation } from '../../api/client'
 import { strings } from '../../strings'
+import { citationLabel } from './citationLabel'
 import { citationNumberAttribute, remarkCitations } from './remarkCitations'
 
 /**
  * The answer's Markdown, with raw HTML skipped (never rendered) and each `[n]` shown as a chip naming
- * the cited document and page. Until the citations arrive, a chip shows just its number.
+ * the cited document and page, which opens the citation when clicked. Until the citations arrive, a chip
+ * shows just its number.
  */
-export function Answer({ text, citations }: { text: string; citations: Citation[] }) {
+export function Answer({
+  text,
+  citations,
+  onOpenCitation,
+}: {
+  text: string
+  citations: Citation[]
+  onOpenCitation: (citation: Citation) => void
+}) {
   return (
     <Markdown
       skipHtml
@@ -18,6 +28,7 @@ export function Answer({ text, citations }: { text: string; citations: Citation[
           <CitationChip
             number={Number((props as Record<string, unknown>)[citationNumberAttribute])}
             citations={citations}
+            onOpen={onOpenCitation}
           />
         ),
         p: (props: ComponentProps<'p'>) => <p className="my-2 first:mt-0 last:mb-0" {...props} />,
@@ -33,20 +44,32 @@ export function Answer({ text, citations }: { text: string; citations: Citation[
   )
 }
 
-function CitationChip({ number, citations }: { number: number; citations: Citation[] }) {
+function CitationChip({
+  number,
+  citations,
+  onOpen,
+}: {
+  number: number
+  citations: Citation[]
+  onOpen: (citation: Citation) => void
+}) {
   const citation = citations.find((c) => c.number === number)
-  const label = citation
-    ? strings.chat.citation(citation.documentName, toPage(citation.page))
-    : `[${number}]`
+  const className =
+    'mx-0.5 inline-flex items-center rounded-full border border-indigo-200 bg-indigo-50 px-2 py-0.5 align-baseline text-xs font-medium text-indigo-800 not-italic'
+  if (!citation) return <cite className={className}>{`[${number}]`}</cite>
+
+  const label = citationLabel(citation)
   return (
-    <cite
-      title={citation?.heading ?? undefined}
-      className="mx-0.5 inline-flex items-center rounded-full border border-indigo-200 bg-indigo-50 px-2 py-0.5 align-baseline text-xs font-medium text-indigo-800 not-italic"
-    >
-      {label}
+    <cite className="not-italic">
+      <button
+        type="button"
+        title={citation.heading ?? undefined}
+        aria-label={strings.viewer.openCitation(label)}
+        onClick={() => onOpen(citation)}
+        className={`${className} cursor-pointer hover:border-indigo-400 hover:bg-indigo-100`}
+      >
+        {label}
+      </button>
     </cite>
   )
 }
-
-/** Numbers in the generated schema may also be strings (System.Text.Json's web defaults). */
-const toPage = (page: Citation['page']): number | null => (page === null ? null : Number(page))

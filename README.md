@@ -5,9 +5,10 @@ Upload your school coursework and chat with an assistant that answers **based on
 your documents**, using Retrieval-Augmented Generation (RAG).
 
 > 🚧 **Status:** in development. The admin can log in, manage exam topics and upload PDFs and Word
-> files with their topics, which are processed for search; everyone can list (and filter by topic)
-> and download them, and ask a question on the chat page (`/chat`), optionally limited to one exam
-> topic, to get a streamed answer with citations. Follow-up questions and the other features in
+> files with their topics, which are processed for search; everyone can list (and filter by topic),
+> open in the in-app PDF viewer and download them, and ask a question on the chat page (`/chat`),
+> optionally limited to one exam topic, to get a streamed answer with citations; clicking a citation
+> opens the PDF at the cited passage, highlighted. Follow-up questions and the other features in
 > [`features.md`](./features.md) come next.
 
 ## Features (planned)
@@ -76,7 +77,8 @@ and prints a link to its dashboard. Open the app at <http://localhost:5173>; the
 shows the database status read from `GET /api/status`. The API applies EF Core migrations on
 startup and creates the admin account from the configured credentials if it does not exist;
 log in at <http://localhost:5173/login> to reach the admin area (`/admin`), where PDFs are
-uploaded; the public list is at `/documents` and the chat at `/chat`. There is no registration. All configuration keys are listed in [`.env.example`](./.env.example).
+uploaded; the public list is at `/documents` (each document opens in the viewer at
+`/documents/<id>`, `?page=n` for a page) and the chat at `/chat`. There is no registration. All configuration keys are listed in [`.env.example`](./.env.example).
 
 ### Test
 ```bash
@@ -86,10 +88,16 @@ cd backend && dotnet test
 # Frontend: unit/component tests, typecheck, lint, formatting
 cd frontend && npm test && npm run typecheck && npm run lint && npm run format:check
 
-# End to end: start the app with Aspire first, then
+# End to end: start the fake OpenRouter, then the app with Aspire pointed at it, then the tests
+cd frontend && npm run fake:openrouter            # keeps running; port FAKE_OPENROUTER_PORT, default 4010
+OpenRouter__BaseUrl=http://localhost:4010 dotnet run --project backend/src/Statnice.AppHost
 cd frontend && npx playwright install chromium   # first time only
-npm run test:e2e
+E2E_ADMIN_PASSWORD="<admin password>" npm run test:e2e
 ```
+The fake OpenRouter ([`frontend/e2e/fake-openrouter.ts`](./frontend/e2e/fake-openrouter.ts))
+answers without a key or cost: bag-of-words embeddings, and answers that cite the retrieved
+passage sharing the most words with the question. The tests that upload documents are skipped
+without `E2E_ADMIN_PASSWORD`.
 
 ### Continuous integration
 [`.github/workflows/ci.yml`](./.github/workflows/ci.yml) runs on every pull request and on
