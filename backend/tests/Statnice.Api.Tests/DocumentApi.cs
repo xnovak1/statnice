@@ -66,7 +66,8 @@ public static class DocumentApi
         string Status,
         long SizeBytes,
         string? Failure,
-        ProcessingSettingsBody? ProcessedWith);
+        ProcessingSettingsBody? ProcessedWith,
+        bool Outdated = false);
 
     public sealed record ProblemBody(string? Code, long? MaxFileSizeBytes, int? MaxNameLength = null);
 

@@ -196,6 +196,27 @@ export const strings = {
         'PDF neobsahuje text, který by šlo přečíst (např. sken). Nahrajte PDF s textovou vrstvou.',
       embeddingFailed:
         'Nepodařilo se připravit dokument pro vyhledávání (chyba poskytovatele AI). Nahrajte ho prosím znovu později.',
+      fileUnavailable:
+        'Uložený soubor se nepodařilo přečíst, a tak ho nešlo přeindexovat. Smažte dokument a nahrajte ho znovu.',
+    },
+    outdated: 'Zastaralé',
+    outdatedTitle: 'Zpracováno s jiným nastavením, než je nyní. Dokument je potřeba přeindexovat.',
+    reindex: {
+      heading: 'Zastaralé dokumenty',
+      description: (count: number) =>
+        `${
+          count === 1
+            ? '1 dokument byl zpracován'
+            : count >= 2 && count <= 4
+              ? `${count} dokumenty byly zpracovány`
+              : `${count} dokumentů bylo zpracováno`
+        } s jiným nastavením (model embeddingů, délka nebo překryv pasáží), než je nyní. Přeindexováním se jejich pasáže vytvoří znovu podle současného nastavení, bez nového nahrávání.`,
+      button: 'Přeindexovat',
+      running: 'Přeindexovávám…',
+      done: (reindexed: number, failed: number) =>
+        `Přeindexováno dokumentů: ${reindexed}.` +
+        (failed > 0 ? ` U ${failed} se přeindexování nezdařilo, důvod je v podrobnostech.` : ''),
+      failed: 'Přeindexování se nezdařilo. Zkuste to prosím znovu.',
     },
   },
 } as const

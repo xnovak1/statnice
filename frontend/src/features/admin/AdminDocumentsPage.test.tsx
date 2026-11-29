@@ -3,7 +3,12 @@ import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { stubAuth } from '../../test/authHandlers'
-import { failedDocument, readyDocument, stubAdminDocuments } from '../../test/documentHandlers'
+import {
+  failedDocument,
+  outdatedDocument,
+  readyDocument,
+  stubAdminDocuments,
+} from '../../test/documentHandlers'
 import { renderApp } from '../../test/renderApp'
 import { server } from '../../test/server'
 import { algebra, graphs, logic, stubTopics } from '../../test/topicHandlers'
@@ -286,5 +291,99 @@ describe('AdminDocumentsPage', () => {
     expect(await within(dialog).findByRole('alert')).toHaveTextContent(
       'Dokument se nepodařilo smazat. Zkuste to prosím znovu.',
     )
+  })
+
+  it('marks outdated documents and offers to re-index them', async () => {
+    stubAuth({ loggedInAs: 'admin' })
+    stubAdminDocuments([readyDocument, outdatedDocument, failedDocument])
+    renderApp('/admin')
+
+    await screen.findByRole('cell', { name: 'Statistika.pdf' })
+
+    expect(rowOf('Statistika.pdf').getByText('Zastaralé')).toBeInTheDocument()
+    expect(rowOf('Lineární algebra.pdf').queryByText('Zastaralé')).not.toBeInTheDocument()
+    expect(rowOf('Sken přednášky.pdf').queryByText('Zastaralé')).not.toBeInTheDocument()
+    const notice = screen.getByRole('region', { name: 'Zastaralé dokumenty' })
+    expect(notice).toHaveTextContent(
+      '1 dokument byl zpracován s jiným nastavením (model embeddingů, délka nebo překryv pasáží), než je nyní.',
+    )
+    expect(within(notice).getByRole('button', { name: 'Přeindexovat' })).toBeEnabled()
+  })
+
+  it('offers no re-index when no document is outdated', async () => {
+    stubAuth({ loggedInAs: 'admin' })
+    stubAdminDocuments([readyDocument, failedDocument])
+    renderApp('/admin')
+
+    await screen.findByRole('cell', { name: 'Lineární algebra.pdf' })
+
+    expect(screen.queryByRole('region', { name: 'Zastaralé dokumenty' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Přeindexovat' })).not.toBeInTheDocument()
+  })
+
+  it('re-indexes the outdated documents and shows the result', async () => {
+    stubAuth({ loggedInAs: 'admin' })
+    const { reindexRequests } = stubAdminDocuments([
+      readyDocument,
+      outdatedDocument,
+      { ...outdatedDocument, id: '0198c3a4-0000-7000-8000-000000000005', name: 'Logika.pdf' },
+    ])
+    const user = userEvent.setup()
+    renderApp('/admin')
+
+    const notice = await screen.findByRole('region', { name: 'Zastaralé dokumenty' })
+    expect(notice).toHaveTextContent(/^Zastaralé dokumenty2 dokumenty byly zpracovány/)
+    await user.click(within(notice).getByRole('button', { name: 'Přeindexovat' }))
+
+    expect(await screen.findByRole('status')).toHaveTextContent('Přeindexováno dokumentů: 2.')
+    expect(reindexRequests()).toBe(1)
+    await waitFor(() => expect(screen.queryByText('Zastaralé')).not.toBeInTheDocument())
+    expect(rowOf('Statistika.pdf').getByText(/512 tokenů/)).toBeInTheDocument()
+  })
+
+  it('says how many documents failed re-indexing', async () => {
+    stubAuth({ loggedInAs: 'admin' })
+    stubAdminDocuments([outdatedDocument])
+    server.use(
+      http.post('/api/admin/documents/reindex', () =>
+        HttpResponse.json({ reindexed: 2, failed: 1 }),
+      ),
+    )
+    const user = userEvent.setup()
+    renderApp('/admin')
+
+    await user.click(await screen.findByRole('button', { name: 'Přeindexovat' }))
+
+    expect(await screen.findByRole('status')).toHaveTextContent(
+      'Přeindexováno dokumentů: 2. U 1 se přeindexování nezdařilo, důvod je v podrobnostech.',
+    )
+  })
+
+  it('says when re-indexing fails', async () => {
+    stubAuth({ loggedInAs: 'admin' })
+    stubAdminDocuments([outdatedDocument])
+    server.use(
+      http.post('/api/admin/documents/reindex', () => new HttpResponse(null, { status: 500 })),
+    )
+    const user = userEvent.setup()
+    renderApp('/admin')
+
+    await user.click(await screen.findByRole('button', { name: 'Přeindexovat' }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Přeindexování se nezdařilo. Zkuste to prosím znovu.',
+    )
+  })
+
+  it('explains a document whose file could not be read when re-indexing', async () => {
+    stubAuth({ loggedInAs: 'admin' })
+    stubAdminDocuments([{ ...failedDocument, failure: 'fileUnavailable' }])
+    renderApp('/admin')
+
+    expect(
+      await screen.findByText(
+        'Uložený soubor se nepodařilo přečíst, a tak ho nešlo přeindexovat. Smažte dokument a nahrajte ho znovu.',
+      ),
+    ).toBeInTheDocument()
   })
 })

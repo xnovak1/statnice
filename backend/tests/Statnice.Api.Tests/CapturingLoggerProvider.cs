@@ -3,7 +3,10 @@ using Microsoft.Extensions.Logging;
 
 namespace Statnice.Api.Tests;
 
-/// <summary>Keeps every log message the app writes, at every level, so tests can check what is logged.</summary>
+/// <summary>
+/// Keeps every log message the app writes, at every level, so tests can check what is logged. Each message
+/// starts with its level and category, e.g. <c>Warning Statnice.Some.Category: text</c>.
+/// </summary>
 public sealed class CapturingLoggerProvider : ILoggerProvider
 {
     public ConcurrentQueue<string> Messages { get; } = new();
@@ -23,6 +26,6 @@ public sealed class CapturingLoggerProvider : ILoggerProvider
 
         public void Log<TState>(
             LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter) =>
-            messages.Enqueue($"{category}: {formatter(state, exception)} {exception}");
+            messages.Enqueue($"{logLevel} {category}: {formatter(state, exception)} {exception}");
     }
 }

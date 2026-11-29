@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Options;
 using Statnice.Application.Documents;
+using Statnice.Application.Documents.Processing;
 
 namespace Statnice.Api.Endpoints.Documents;
 
@@ -59,6 +60,14 @@ internal static class DocumentEndpoints
             .ProducesProblem(StatusCodes.Status503ServiceUnavailable)
             .WithSummary("Uploads a PDF or Word document with its exam topics and processes it; Word is converted to PDF. It ends ready or failed.");
 
+        documents.MapPost("/reindex", ReindexAsync)
+            .WithName("ReindexDocuments")
+            .WithSummary("Re-indexes the outdated documents: rebuilds their chunks and embeddings with the current settings.")
+            .WithDescription(
+                "A document is outdated when the embedding model, chunk length or chunk overlap it was processed with no longer "
+                + "match the configuration (ADR-0002). One that fails ends failed with the reason; the others are still re-indexed. "
+                + "A change of embedding dimension needs a migration instead.");
+
         documents.MapPut("/{id:guid}/topics", SetTopicsAsync)
             .WithName("SetDocumentTopics")
             .Produces(StatusCodes.Status404NotFound)
@@ -98,8 +107,17 @@ internal static class DocumentEndpoints
         await handler.HandleAsync(id, cancellationToken) ? TypedResults.NoContent() : DocumentNotFound();
 
     private static async Task<IEnumerable<AdminDocumentResponse>> ListForAdminAsync(
-        ListDocumentsHandler handler, CancellationToken cancellationToken) =>
-        (await handler.HandleAsync(topicId: null, cancellationToken)).Select(d => d.ToAdminResponse());
+        ListDocumentsHandler handler, DocumentIndexer indexer, CancellationToken cancellationToken)
+    {
+        var current = indexer.CurrentSettings;
+        return (await handler.HandleAsync(topicId: null, cancellationToken)).Select(d => d.ToAdminResponse(current));
+    }
+
+    private static async Task<ReindexResponse> ReindexAsync(ReindexDocumentsHandler handler, CancellationToken cancellationToken)
+    {
+        var result = await handler.HandleAsync(cancellationToken);
+        return new ReindexResponse(result.Reindexed, result.Failed);
+    }
 
     private static async Task<Results<Ok<IEnumerable<ChunkResponse>>, NotFound>> ListChunksAsync(
         Guid id, ListChunksHandler handler, CancellationToken cancellationToken) =>
@@ -108,17 +126,25 @@ internal static class DocumentEndpoints
             : TypedResults.NotFound();
 
     private static async Task<Results<Ok<AdminDocumentResponse>, NotFound, ProblemHttpResult>> SetTopicsAsync(
-        Guid id, SetDocumentTopicsRequest request, SetDocumentTopicsHandler handler, CancellationToken cancellationToken) =>
+        Guid id,
+        SetDocumentTopicsRequest request,
+        SetDocumentTopicsHandler handler,
+        DocumentIndexer indexer,
+        CancellationToken cancellationToken) =>
         await handler.HandleAsync(id, request.TopicIds ?? [], cancellationToken) switch
         {
-            SetDocumentTopicsResult.Updated(var document) => TypedResults.Ok(document.ToAdminResponse()),
+            SetDocumentTopicsResult.Updated(var document) => TypedResults.Ok(document.ToAdminResponse(indexer.CurrentSettings)),
             SetDocumentTopicsResult.NotFound => TypedResults.NotFound(),
             SetDocumentTopicsResult.UnknownTopic => UnknownTopic(),
             var result => throw new InvalidOperationException($"Unexpected result {result}."),
         };
 
     private static async Task<Results<Created<AdminDocumentResponse>, ProblemHttpResult>> UploadAsync(
-        HttpRequest request, UploadDocumentHandler handler, IOptions<UploadOptions> uploadOptions, CancellationToken cancellationToken)
+        HttpRequest request,
+        UploadDocumentHandler handler,
+        DocumentIndexer indexer,
+        IOptions<UploadOptions> uploadOptions,
+        CancellationToken cancellationToken)
     {
         var maxRequestBytes = MaxRequestBytes(uploadOptions.Value);
         if (request.ContentLength > maxRequestBytes)
@@ -159,7 +185,8 @@ internal static class DocumentEndpoints
         var result = await handler.HandleAsync(new UploadedFile(file.FileName, file.Length, content), topicIds, cancellationToken);
         return result switch
         {
-            UploadResult.Uploaded(var document) => TypedResults.Created($"/api/documents/{document.Id}", document.ToAdminResponse()),
+            UploadResult.Uploaded(var document) => TypedResults.Created(
+                $"/api/documents/{document.Id}", document.ToAdminResponse(indexer.CurrentSettings)),
             UploadResult.Rejected(UploadRejection.UnsupportedFileType) => Rejected(
                 StatusCodes.Status400BadRequest, UploadRejectionCodes.UnsupportedFileType, "Only PDF and Word files can be uploaded."),
             UploadResult.Rejected(UploadRejection.InvalidPdf) => Rejected(

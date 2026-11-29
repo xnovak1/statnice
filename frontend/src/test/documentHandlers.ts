@@ -18,6 +18,7 @@ export const readyDocument: AdminDocument = {
     chunkLength: 512,
     chunkOverlap: 64,
   },
+  outdated: false,
 }
 
 export const wordDocument: AdminDocument = {
@@ -40,6 +41,17 @@ export const failedDocument: AdminDocument = {
   sizeBytes: 654321,
   failure: 'noExtractableText',
   processedWith: null,
+  outdated: false,
+}
+
+/** Processed with a chunk length the configuration no longer has, so it needs re-indexing (ADR-0002). */
+export const outdatedDocument: AdminDocument = {
+  ...readyDocument,
+  id: '0198c3a4-0000-7000-8000-000000000004',
+  name: 'Statistika.pdf',
+  topics: [],
+  processedWith: { ...readyDocument.processedWith!, chunkLength: 256 },
+  outdated: true,
 }
 
 /** The view of a document visitors get, without the admin's processing details. */
@@ -108,7 +120,7 @@ export const uploadedDocument: AdminDocument = {
 }
 
 /**
- * Stubs the admin document list, upload, topic changes and deletes. A successful upload adds the returned
+ * Stubs the admin document list, upload, topic changes, deletes and re-indexing. A successful upload adds the returned
  * document to the list, like the backend; `respondToUpload` decides what the upload returns, by
  * default the uploaded document with the topics it was sent. Topic ids are looked up in `topics`.
  *
@@ -124,10 +136,20 @@ export function stubAdminDocuments(
   const uploads: { type: string; content: string; topicIds: string[] }[] = []
   const topicChanges: { documentId: string; topicIds: string[] }[] = []
   const deleted: string[] = []
+  let reindexRequests = 0
   const topicsOf = (ids: string[]) =>
     topics.filter((t) => ids.includes(t.id)).sort((a, b) => a.name.localeCompare(b.name, 'cs'))
   server.use(
     http.get('/api/admin/documents', () => HttpResponse.json(current)),
+    // Re-indexes the outdated documents with the ready document's settings, like the backend.
+    http.post('/api/admin/documents/reindex', () => {
+      reindexRequests++
+      const reindexed = current.filter((d) => d.outdated).length
+      current = current.map((d) =>
+        d.outdated ? { ...d, outdated: false, processedWith: readyDocument.processedWith } : d,
+      )
+      return HttpResponse.json({ reindexed, failed: 0 })
+    }),
     http.put('/api/admin/documents/:id/topics', async ({ request, params }) => {
       const { topicIds } = (await request.json()) as { topicIds: string[] }
       const documentId = params.id as string
@@ -163,5 +185,5 @@ export function stubAdminDocuments(
       })
     }),
   )
-  return { uploads, topicChanges, deleted }
+  return { uploads, topicChanges, deleted, reindexRequests: () => reindexRequests }
 }

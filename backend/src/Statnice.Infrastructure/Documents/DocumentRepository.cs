@@ -19,6 +19,15 @@ internal sealed class DocumentRepository(StatniceDbContext db) : IDocumentReposi
         await db.SaveChangesAsync(cancellationToken);
     }
 
+    public async Task SaveReindexedAsync(Document document, IReadOnlyCollection<Chunk> chunks, CancellationToken cancellationToken)
+    {
+        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+        await db.Chunks.Where(c => c.DocumentId == document.Id).ExecuteDeleteAsync(cancellationToken);
+        db.Chunks.AddRange(chunks);
+        await db.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+    }
+
     public async Task<IReadOnlyList<Document>> ListAsync(Guid? topicId, CancellationToken cancellationToken) =>
         await WithTopics(db.Documents.AsNoTracking())
             .Where(d => topicId == null || d.Topics.Any(t => t.Id == topicId))

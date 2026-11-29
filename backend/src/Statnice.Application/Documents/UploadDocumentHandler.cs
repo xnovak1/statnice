@@ -1,4 +1,3 @@
-using Microsoft.Extensions.AI;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Statnice.Application.Documents.Processing;
@@ -16,18 +15,12 @@ public sealed partial class UploadDocumentHandler(
     IDocumentRepository documents,
     IExamTopicRepository topics,
     IFileStorage files,
-    IPdfTextExtractor pdfTextExtractor,
     IPdfConverter pdfConverter,
-    Chunker chunker,
-    IEmbeddingGenerator<string, Embedding<float>> embeddingGenerator,
-    IOptions<ChunkingOptions> chunkingOptions,
+    DocumentIndexer indexer,
     IOptions<UploadOptions> uploadOptions,
     TimeProvider clock,
     ILogger<UploadDocumentHandler> logger)
 {
-    /// <summary>Chunks embedded per request to the AI provider.</summary>
-    private const int EmbeddingBatchSize = 64;
-
     public async Task<UploadResult> HandleAsync(
         UploadedFile file, IReadOnlyCollection<Guid> topicIds, CancellationToken cancellationToken)
     {
@@ -64,7 +57,7 @@ public sealed partial class UploadDocumentHandler(
                 content = await pdfConverter.ConvertAsync(content, Path.GetFileName(file.FileName), cancellationToken);
             }
 
-            blocks = pdfTextExtractor.Extract(content);
+            blocks = indexer.Extract(Document.StoredFormatOf(originalFormat.Value), content);
         }
         catch (UnreadableDocumentException)
         {
@@ -85,64 +78,17 @@ public sealed partial class UploadDocumentHandler(
 
         await documents.AddAsync(document, cancellationToken);
 
-        var chunks = await ProcessAsync(document, blocks, cancellationToken);
+        var chunks = await indexer.IndexAsync(document, blocks, cancellationToken);
         await documents.SaveProcessedAsync(document, chunks, cancellationToken);
         LogProcessed(document.Id, document.Status, chunks.Count);
         return new UploadResult.Uploaded((await documents.FindAsync(document.Id, cancellationToken))!);
     }
-
-    /// <summary>Chunks and embeds the text, and marks the document ready, or failed with the reason.</summary>
-    private async Task<IReadOnlyCollection<Chunk>> ProcessAsync(
-        Document document, IReadOnlyList<TextBlock> blocks, CancellationToken cancellationToken)
-    {
-        var settings = new ChunkingSettings(chunkingOptions.Value.Length, chunkingOptions.Value.Overlap);
-        var drafts = chunker.Split(blocks, settings);
-        if (drafts.Count == 0)
-        {
-            document.MarkFailed(DocumentFailure.NoExtractableText);
-            return [];
-        }
-
-        try
-        {
-            var chunks = await EmbedAsync(document, drafts, cancellationToken);
-            document.MarkReady(new ProcessingSettings(EmbeddingModel(), settings.Length, settings.Overlap));
-            return chunks;
-        }
-        catch (Exception exception) when (exception is not OperationCanceledException)
-        {
-            LogEmbeddingFailed(exception, document.Id);
-            document.MarkFailed(DocumentFailure.EmbeddingFailed);
-            return [];
-        }
-    }
-
-    private async Task<List<Chunk>> EmbedAsync(
-        Document document, IReadOnlyList<ChunkDraft> drafts, CancellationToken cancellationToken)
-    {
-        var chunks = new List<Chunk>(drafts.Count);
-        foreach (var batch in drafts.Chunk(EmbeddingBatchSize))
-        {
-            var embeddings = await embeddingGenerator.GenerateAsync(batch.Select(d => d.Text), cancellationToken: cancellationToken);
-            chunks.AddRange(batch.Zip(embeddings, (draft, embedding) =>
-                new Chunk(document.Id, chunks.Count, draft.Text, draft.Location, embedding.Vector)));
-        }
-
-        return chunks;
-    }
-
-    private string EmbeddingModel() =>
-        embeddingGenerator.GetService<EmbeddingGeneratorMetadata>()?.DefaultModelId
-        ?? throw new InvalidOperationException("The embedding generator does not report its model.");
 
     [LoggerMessage(LogLevel.Information, "Processed document {DocumentId}: {Status} with {ChunkCount} chunks")]
     private partial void LogProcessed(Guid documentId, DocumentStatus status, int chunkCount);
 
     [LoggerMessage(LogLevel.Error, "Converting an uploaded file to PDF failed")]
     private partial void LogConversionFailed(Exception exception);
-
-    [LoggerMessage(LogLevel.Error, "Embedding the chunks of document {DocumentId} failed")]
-    private partial void LogEmbeddingFailed(Exception exception, Guid documentId);
 
     /// <summary>Reads the file into memory, or returns <c>null</c> once it turns out longer than allowed.</summary>
     private static async Task<byte[]?> ReadAsync(Stream content, long maxBytes, CancellationToken cancellationToken)

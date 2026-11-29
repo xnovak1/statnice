@@ -49,7 +49,7 @@ public sealed class ApiFactory(
     /// <summary>Configuration on top of the valid defaults; a <c>null</c> value removes a setting.</summary>
     public Dictionary<string, string?> Settings { get; } = [];
 
-    public FakeEmbeddingGenerator Embeddings { get; } = new(EmbeddingModel);
+    public FakeEmbeddingGenerator Embeddings { get; init; } = new(EmbeddingModel);
 
     public FakeChatClient Chat { get; } = new(ChatModel);
 

@@ -14,6 +14,7 @@ import {
   UploadRejectedError,
   useAdminDocuments,
   useDeleteDocument,
+  useReindexDocuments,
   useSetDocumentTopics,
   useUploadDocument,
 } from './useAdminDocuments'
@@ -22,13 +23,15 @@ const dateFormat = new Intl.DateTimeFormat('cs-CZ', { dateStyle: 'medium', timeS
 
 /**
  * The admin's documents (F2): upload a PDF or Word file with its exam topics (F6), see each document's
- * status and why it failed, change its topics, and delete it after confirming.
+ * status and why it failed, change its topics, and delete it after confirming. Documents processed with
+ * other settings than the current ones are marked outdated and re-indexed with one button (ADR-0002).
  */
 export function AdminDocumentsPage() {
   return (
     <main className="mx-auto flex max-w-5xl flex-col gap-8 px-4 py-12">
       <h1 className="text-3xl font-bold tracking-tight text-slate-900">{strings.admin.heading}</h1>
       <UploadForm />
+      <Reindex />
       <DocumentTable />
     </main>
   )
@@ -172,6 +175,58 @@ function describeRejection(rejection: UploadRejection): string {
           : Math.floor(rejection.maxFileSizeBytes / (1024 * 1024)),
       )
   }
+}
+
+/** When documents are outdated, says so and re-indexes them; then reports how it went. */
+function Reindex() {
+  const documents = useAdminDocuments()
+  const reindex = useReindexDocuments()
+  const s = strings.admin.reindex
+  const outdated = documents.data?.filter((d) => d.outdated).length ?? 0
+
+  if (outdated === 0 && reindex.isIdle) {
+    return null
+  }
+  return (
+    <div className="flex flex-col gap-4">
+      {outdated > 0 && (
+        <section
+          aria-labelledby="reindex-heading"
+          className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-amber-300 bg-amber-50 p-6"
+        >
+          <div className="flex max-w-2xl flex-col gap-1">
+            <h2 id="reindex-heading" className="text-lg font-semibold text-amber-900">
+              {s.heading}
+            </h2>
+            <p className="text-sm text-amber-900">{s.description(outdated)}</p>
+          </div>
+          <button
+            type="button"
+            disabled={reindex.isPending}
+            onClick={() => reindex.mutate()}
+            className="rounded-md bg-amber-700 px-4 py-2 font-medium text-white hover:bg-amber-800 disabled:opacity-60"
+          >
+            {reindex.isPending ? s.running : s.button}
+          </button>
+        </section>
+      )}
+      {reindex.isError && (
+        <p role="alert" className="rounded-md bg-red-50 p-3 text-sm text-red-800">
+          {s.failed}
+        </p>
+      )}
+      {reindex.isSuccess && (
+        <p
+          role="status"
+          className={`rounded-md p-3 text-sm ${
+            reindex.data.failed > 0 ? 'bg-amber-50 text-amber-900' : 'bg-green-50 text-green-800'
+          }`}
+        >
+          {s.done(reindex.data.reindexed, reindex.data.failed)}
+        </p>
+      )}
+    </div>
+  )
 }
 
 function DocumentTable() {
@@ -401,9 +456,19 @@ function Details({ document }: { document: AdminDocument }) {
   if (document.processedWith) {
     const { embeddingModel, chunkLength, chunkOverlap } = document.processedWith
     return (
-      <span className="text-slate-600">
-        {strings.admin.processedWith(embeddingModel, chunkLength, chunkOverlap)}
-      </span>
+      <div className="flex flex-col items-start gap-1">
+        {document.outdated && (
+          <span
+            title={strings.admin.outdatedTitle}
+            className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-900"
+          >
+            {strings.admin.outdated}
+          </span>
+        )}
+        <span className="text-slate-600">
+          {strings.admin.processedWith(embeddingModel, chunkLength, chunkOverlap)}
+        </span>
+      </div>
     )
   }
   return null
