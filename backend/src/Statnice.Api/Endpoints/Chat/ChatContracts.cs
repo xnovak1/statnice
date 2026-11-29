@@ -63,5 +63,5 @@ internal static class ChatContractMapping
             citation.DocumentName,
             citation.Location.Page,
             citation.Location.Heading,
-            [.. citation.Location.Regions.Select(r => new RegionResponse(r.Page, r.X, r.Y, r.Width, r.Height))]);
+            [.. citation.Location.Regions.Select(r => r.ToResponse())]);
 }

@@ -137,6 +137,22 @@ public sealed class ChatTests(PostgresFixture postgres)
     }
 
     [Fact]
+    public async Task A_provider_timeout_is_a_provider_error_not_a_cut_off_stream()
+    {
+        await using var factory = new ApiFactory(postgres);
+        factory.Chat.Answer = ["The beginning ", "and the rest."];
+        // HttpClient reports a timeout as a cancellation, although the request was not cancelled.
+        factory.Chat.Failure = new TaskCanceledException("The request was canceled due to the configured HttpClient.Timeout.");
+        factory.Chat.FailAfter = 1;
+        using var visitor = factory.CreateBrowserClient();
+
+        var events = await ServerSentEvents.ReadAllAsync(await AskAsync(visitor, "What is a matrix?"), Ct);
+
+        Assert.Equal(["delta", "error"], events.Select(e => e.Type));
+        Assert.Equal("providerError", events[1].Data.GetProperty("code").GetString());
+    }
+
+    [Fact]
     public async Task A_question_that_cannot_be_embedded_sends_a_provider_error_without_asking_the_model()
     {
         await using var factory = new ApiFactory(postgres);

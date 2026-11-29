@@ -37,7 +37,7 @@ public sealed partial class AskQuestionHandler(
         }
 
         // A try block with a catch clause cannot yield, so each provider call is wrapped on its own.
-        var retrieved = await TryAsync(() => RetrieveAsync(question, cancellationToken));
+        var retrieved = await TryAsync(() => RetrieveAsync(question, cancellationToken), cancellationToken);
         if (!retrieved.Succeeded)
         {
             yield return new AnswerEvent.Failed(AnswerFailure.ProviderError);
@@ -53,7 +53,7 @@ public sealed partial class AskQuestionHandler(
         {
             while (true)
             {
-                var next = await TryAsync(async () => await updates.MoveNextAsync() ? updates.Current : null);
+                var next = await TryAsync(async () => await updates.MoveNextAsync() ? updates.Current : null, cancellationToken);
                 if (!next.Succeeded)
                 {
                     yield return new AnswerEvent.Failed(AnswerFailure.ProviderError);
@@ -92,14 +92,17 @@ public sealed partial class AskQuestionHandler(
         return await passageSearch.FindSimilarAsync(embedding.Vector, retrievalOptions.Value.TopK, cancellationToken);
     }
 
-    /// <summary>Runs a provider call; a failure is logged, without any question or answer text.</summary>
-    private async Task<Attempt<T>> TryAsync<T>(Func<Task<T>> call)
+    /// <summary>
+    /// Runs a provider call; a failure is logged, without any question or answer text. Only the asker
+    /// leaving cancels: a provider timeout also surfaces as a cancellation, but it is a failure.
+    /// </summary>
+    private async Task<Attempt<T>> TryAsync<T>(Func<Task<T>> call, CancellationToken cancellationToken)
     {
         try
         {
             return new Attempt<T>(true, await call());
         }
-        catch (Exception exception) when (exception is not OperationCanceledException)
+        catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
         {
             // Only the exception's type: provider messages may echo the prompt back.
             LogProviderFailed(exception.GetType().FullName);

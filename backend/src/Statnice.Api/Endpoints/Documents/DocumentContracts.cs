@@ -85,8 +85,11 @@ internal static class DocumentContractMapping
             chunk.Text,
             chunk.Location.Page,
             chunk.Location.Heading,
-            [.. chunk.Location.Regions.Select(r => new RegionResponse(r.Page, r.X, r.Y, r.Width, r.Height))],
+            [.. chunk.Location.Regions.Select(r => r.ToResponse())],
             chunk.Embedding.Length);
+
+    public static RegionResponse ToResponse(this Region region) =>
+        new(region.Page, region.X, region.Y, region.Width, region.Height);
 
     private static DocumentFormatResponse ToResponse(DocumentFormat format) => format switch
     {
