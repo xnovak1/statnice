@@ -7,7 +7,10 @@ namespace Statnice.Application.Documents.Processing;
 /// Use case of the background worker (L3): claims the next processing job and runs it. A <c>Process</c> job turns
 /// the staged original upload into the canonical file (a Word file converted to PDF, an HTML file sanitized),
 /// stores that and deletes the original, then extracts, chunks and embeds it through <see cref="DocumentIndexer"/>;
-/// the document ends ready, or failed with the reason. A job whose document was deleted does nothing.
+/// the document ends ready, or failed with the reason. A <c>Reindex</c> job rebuilds a re-indexing document's chunks
+/// from its stored file with the current settings (ADR-0002), replacing the old ones in one transaction, so answers use
+/// the old chunks until then; a missing or unreadable file ends it failed with <c>fileUnavailable</c>, without chunks.
+/// A job whose document was deleted does nothing.
 /// </summary>
 /// <remarks>
 /// Running a job again is safe: once the original is gone, the stored canonical file is indexed instead, and a
@@ -44,7 +47,8 @@ public sealed partial class ProcessDocumentJobHandler(
             outcome = job.Kind switch
             {
                 ProcessingJobKind.Process => await ProcessAsync(job, cancellationToken),
-                _ => throw new NotSupportedException($"Processing jobs of kind {job.Kind} are not supported yet."),
+                ProcessingJobKind.Reindex => await ReindexAsync(job, cancellationToken),
+                _ => throw new NotSupportedException($"Processing jobs of kind {job.Kind} are not supported."),
             };
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -76,6 +80,43 @@ public sealed partial class ProcessDocumentJobHandler(
         var chunks = await StoreAndIndexAsync(document, cancellationToken);
         await documents.SaveProcessedAsync(document, chunks, cancellationToken);
         return document.Failure is { } failure ? $"{document.Status} ({failure})" : document.Status.ToString();
+    }
+
+    private async Task<string> ReindexAsync(ProcessingJob job, CancellationToken cancellationToken)
+    {
+        var document = await documents.FindForUpdateAsync(job.DocumentId, cancellationToken);
+        if (document is null)
+        {
+            return "documentDeleted";
+        }
+
+        if (document.Status != DocumentStatus.Processing)
+        {
+            return $"alreadyProcessed ({document.Status})";
+        }
+
+        var chunks = await RebuildAsync(document, cancellationToken);
+        await documents.SaveReindexedAsync(document, chunks, cancellationToken);
+        return document.Failure is { } failure ? $"{document.Status} ({failure})" : document.Status.ToString();
+    }
+
+    private async Task<IReadOnlyCollection<Chunk>> RebuildAsync(Document document, CancellationToken cancellationToken)
+    {
+        IReadOnlyList<TextBlock> blocks;
+        try
+        {
+            var stored = await ReadAsync(DocumentFiles.StorageKey(document), cancellationToken)
+                ?? throw new FileNotFoundException($"The stored file of document {document.Id} is missing.");
+            blocks = indexer.Extract(document.Format, stored);
+        }
+        catch (Exception exception) when (exception is UnreadableDocumentException or IOException)
+        {
+            LogFileUnavailable(exception, document.Id);
+            document.MarkFailed(DocumentFailure.FileUnavailable);
+            return [];
+        }
+
+        return await indexer.IndexAsync(document, blocks, cancellationToken);
     }
 
     private async Task<IReadOnlyCollection<Chunk>> StoreAndIndexAsync(Document document, CancellationToken cancellationToken)
@@ -179,6 +220,9 @@ public sealed partial class ProcessDocumentJobHandler(
 
     [LoggerMessage(LogLevel.Information, "Processing job {JobId} for document {DocumentId} was interrupted and goes back to the queue: {Kind}")]
     private partial void LogReleased(Guid jobId, Guid documentId, ProcessingJobKind kind);
+
+    [LoggerMessage(LogLevel.Error, "The stored file of document {DocumentId} could not be read for re-indexing")]
+    private partial void LogFileUnavailable(Exception exception, Guid documentId);
 
     [LoggerMessage(LogLevel.Error, "Converting the file of document {DocumentId} to PDF failed")]
     private partial void LogConversionFailed(Exception exception, Guid documentId);

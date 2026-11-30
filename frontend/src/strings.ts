@@ -274,9 +274,16 @@ export const strings = {
         } s jiným nastavením (model embeddingů, délka nebo překryv pasáží), než je nyní. Přeindexováním se jejich pasáže vytvoří znovu podle současného nastavení, bez nového nahrávání.`,
       button: 'Přeindexovat',
       running: 'Přeindexovávám…',
-      done: (reindexed: number, failed: number) =>
-        `Přeindexováno dokumentů: ${reindexed}.` +
-        (failed > 0 ? ` U ${failed} se přeindexování nezdařilo, důvod je v podrobnostech.` : ''),
+      queued: (count: number) =>
+        count === 0
+          ? 'Žádný dokument už není potřeba přeindexovat.'
+          : `K přeindexování ${
+              count === 1
+                ? 'zařazen 1 dokument. Zpracuje'
+                : count >= 2 && count <= 4
+                  ? `zařazeny ${count} dokumenty. Zpracují`
+                  : `zařazeno ${count} dokumentů. Zpracuje`
+            } se na pozadí, seznam se sám obnovuje.`,
       failed: 'Přeindexování se nezdařilo. Zkuste to prosím znovu.',
     },
   },

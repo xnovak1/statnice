@@ -413,32 +413,60 @@ describe('AdminDocumentsPage', () => {
     expect(screen.queryByRole('button', { name: 'Přeindexovat' })).not.toBeInTheDocument()
   })
 
-  it('re-indexes the outdated documents and shows the result', async () => {
-    stubAuth({ loggedInAs: 'admin' })
-    const { reindexRequests } = stubAdminDocuments([
-      readyDocument,
-      outdatedDocument,
-      { ...outdatedDocument, id: '0198c3a4-0000-7000-8000-000000000005', name: 'Logika.pdf' },
-    ])
-    const user = userEvent.setup()
-    renderApp('/admin')
+  describe('when re-indexing', () => {
+    beforeEach(() => {
+      vi.useFakeTimers({ shouldAdvanceTime: true })
+    })
 
-    const notice = await screen.findByRole('region', { name: 'Zastaralé dokumenty' })
-    expect(notice).toHaveTextContent(/^Zastaralé dokumenty2 dokumenty byly zpracovány/)
-    await user.click(within(notice).getByRole('button', { name: 'Přeindexovat' }))
+    afterEach(() => {
+      vi.useRealTimers()
+    })
 
-    expect(await screen.findByRole('status')).toHaveTextContent('Přeindexováno dokumentů: 2.')
-    expect(reindexRequests()).toBe(1)
-    await waitFor(() => expect(screen.queryByText('Zastaralé')).not.toBeInTheDocument())
-    expect(rowOf('Statistika.pdf').getByText(/512 tokenů/)).toBeInTheDocument()
+    it('queues the outdated documents, shows how many and refreshes them until they are rebuilt', async () => {
+      stubAuth({ loggedInAs: 'admin' })
+      const logic = {
+        ...outdatedDocument,
+        id: '0198c3a4-0000-7000-8000-000000000005',
+        name: 'Logika.pdf',
+      }
+      const { reindexRequests, finishProcessing } = stubAdminDocuments([
+        readyDocument,
+        outdatedDocument,
+        logic,
+      ])
+      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
+      renderApp('/admin')
+
+      const notice = await screen.findByRole('region', { name: 'Zastaralé dokumenty' })
+      expect(notice).toHaveTextContent(/^Zastaralé dokumenty2 dokumenty byly zpracovány/)
+      await user.click(within(notice).getByRole('button', { name: 'Přeindexovat' }))
+
+      expect(await screen.findByRole('status')).toHaveTextContent(
+        'K přeindexování zařazeny 2 dokumenty. Zpracují se na pozadí, seznam se sám obnovuje.',
+      )
+      expect(reindexRequests()).toBe(1)
+      expect(await rowOf('Statistika.pdf').findByText('Zpracovává se')).toBeInTheDocument()
+      expect(rowOf('Logika.pdf').getByText('Zpracovává se')).toBeInTheDocument()
+      expect(screen.queryByText('Zastaralé')).not.toBeInTheDocument()
+
+      for (const document of [outdatedDocument, logic]) {
+        finishProcessing(document.id, {
+          status: 'ready',
+          processedWith: readyDocument.processedWith,
+        })
+      }
+      await vi.advanceTimersByTimeAsync(2000)
+      expect(await rowOf('Statistika.pdf').findByText('Připraveno')).toBeInTheDocument()
+      expect(rowOf('Statistika.pdf').getByText(/512 tokenů/)).toBeInTheDocument()
+    })
   })
 
-  it('says how many documents failed re-indexing', async () => {
+  it('says when no document needed re-indexing any more', async () => {
     stubAuth({ loggedInAs: 'admin' })
     stubAdminDocuments([outdatedDocument])
     server.use(
       http.post('/api/admin/documents/reindex', () =>
-        HttpResponse.json({ reindexed: 2, failed: 1 }),
+        HttpResponse.json({ queued: 0 }, { status: 202 }),
       ),
     )
     const user = userEvent.setup()
@@ -447,7 +475,7 @@ describe('AdminDocumentsPage', () => {
     await user.click(await screen.findByRole('button', { name: 'Přeindexovat' }))
 
     expect(await screen.findByRole('status')).toHaveTextContent(
-      'Přeindexováno dokumentů: 2. U 1 se přeindexování nezdařilo, důvod je v podrobnostech.',
+      'Žádný dokument už není potřeba přeindexovat.',
     )
   })
 

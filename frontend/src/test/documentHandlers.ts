@@ -175,14 +175,17 @@ export function stubAdminDocuments(
       listRequests++
       return HttpResponse.json(current)
     }),
-    // Re-indexes the outdated documents with the ready document's settings, like the backend.
+    // Queues the outdated documents for re-indexing, like the backend: each is processing until
+    // `finishProcessing` is called for it.
     http.post('/api/admin/documents/reindex', () => {
       reindexRequests++
-      const reindexed = current.filter((d) => d.outdated).length
+      const queued = current.filter((d) => d.outdated).length
       current = current.map((d) =>
-        d.outdated ? { ...d, outdated: false, processedWith: readyDocument.processedWith } : d,
+        d.outdated
+          ? { ...d, status: 'processing' as const, outdated: false, processedWith: null }
+          : d,
       )
-      return HttpResponse.json({ reindexed, failed: 0 })
+      return HttpResponse.json({ queued }, { status: 202 })
     }),
     http.put('/api/admin/documents/:id/topics', async ({ request, params }) => {
       const { topicIds } = (await request.json()) as { topicIds: string[] }

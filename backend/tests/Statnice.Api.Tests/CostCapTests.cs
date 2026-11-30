@@ -66,10 +66,13 @@ public sealed class CostCapTests(PostgresFixture postgres)
         var storage = Path.Combine(Path.GetTempPath(), $"statnice-cap-{Guid.NewGuid():N}");
         try
         {
+            Guid id;
             await using (var before = new ApiFactory(connectionString) { Settings = { ["Storage:Path"] = storage } })
             {
                 using var admin = await LogInAsync(before);
-                Assert.Equal("ready", (await UploadProcessedAsync(admin, "Matice.pdf", TestPdfs.WithText([(12, "A matrix.")]))).Status);
+                var document = await UploadProcessedAsync(admin, "Matice.pdf", TestPdfs.WithText([(12, "A matrix.")]));
+                Assert.Equal("ready", document.Status);
+                id = document.Id;
             }
 
             // Another chunk length outdates the document; only re-indexing costs anything now.
@@ -80,7 +83,8 @@ public sealed class CostCapTests(PostgresFixture postgres)
             using var client = await LogInAsync(after);
             after.Embeddings.CostPerCall = 0.01m;
             var reindex = await client.PostAsync(new Uri("/api/admin/documents/reindex", UriKind.Relative), null, Ct);
-            Assert.Equal(HttpStatusCode.OK, reindex.StatusCode);
+            Assert.Equal(HttpStatusCode.Accepted, reindex.StatusCode);
+            Assert.Equal("ready", (await WaitUntilProcessedAsync(client, id)).Status);
 
             await AssertCapReachedAsync(await AskAsync(client, "What is a matrix?"));
         }

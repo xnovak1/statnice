@@ -8,7 +8,8 @@ namespace Statnice.Infrastructure.Chat;
 
 /// <summary>
 /// pgvector search: <c>ORDER BY embedding &lt;=&gt; query LIMIT k</c> uses the HNSW index with cosine distance
-/// (ADR-0002). Only ready documents have chunks, so every result is searchable.
+/// (ADR-0002). Only ready documents and those being re-indexed (still with their old chunks) have chunks, so every
+/// result is searchable.
 /// </summary>
 internal sealed class PassageSearch(StatniceDbContext db) : IPassageSearch
 {

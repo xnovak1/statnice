@@ -71,8 +71,11 @@ The admin can upload new documents and delete existing ones.
 - **Re-indexing** ([ADR-0002](./docs/adr/0002-fixed-vector-dimension-and-reindexing.md)): a
   document is *outdated* when the embedding model, chunk length or chunk overlap it was
   processed with no longer match the configuration. The admin documents page marks outdated
-  documents and re-indexes them all with one button, without re-uploading; a document that
-  fails ends *failed* with the reason and the others are still re-indexed. Startup logs a
+  documents and queues them all for re-indexing with one button, without re-uploading; the
+  button returns at once and says how many were queued. Each document shows *processing* until
+  the background worker has rebuilt it (the list refreshes itself), and until then the chatbot
+  keeps answering from its old chunks, which are replaced in one step. A document whose file is
+  missing or unreadable ends *failed* (`fileUnavailable`); the others are still re-indexed. Startup logs a
   warning with the number of outdated documents. A change of embedding dimension still needs
   a migration.
 
@@ -293,9 +296,8 @@ once (202). The admin never has to wait for processing to finish.
   outcome, never the document's text.
 
 **Still to come**
-- Leases renewed while a job runs and retries of transient failures (#44), re-indexing
-  through the queue (#45), deleting a document while it is processing and `documentNotReady`
-  for visitors (#46).
+- Leases renewed while a job runs and retries of transient failures (#44), deleting a
+  document while it is processing and `documentNotReady` for visitors (#46).
 
 ---
 

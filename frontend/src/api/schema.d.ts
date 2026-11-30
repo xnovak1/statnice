@@ -254,8 +254,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Re-indexes the outdated documents: rebuilds their chunks and embeddings with the current settings.
-         * @description A document is outdated when the embedding model, chunk length or chunk overlap it was processed with no longer match the configuration (ADR-0002). One that fails ends failed with the reason; the others are still re-indexed. A change of embedding dimension needs a migration instead.
+         * Queues the outdated documents for re-indexing: rebuilding their chunks and embeddings with the current settings.
+         * @description A document is outdated when the embedding model, chunk length or chunk overlap it was processed with no longer match the configuration (ADR-0002). Each one becomes processing and a background worker rebuilds it from its stored file; answers use its old chunks until then. It ends ready, or failed with fileUnavailable when its file is missing or unreadable. A change of embedding dimension needs a migration instead.
          */
         post: operations["ReindexDocuments"];
         delete?: never;
@@ -577,12 +577,10 @@ export interface components {
             /** Format: double */
             height: number | string;
         };
-        /** @description How many outdated documents were re-indexed, and how many failed and are now `failed`. */
+        /** @description How many outdated documents were queued for re-indexing; each is `processing` until it is rebuilt. */
         ReindexResponse: {
             /** Format: int32 */
-            reindexed: number | string;
-            /** Format: int32 */
-            failed: number | string;
+            queued: number | string;
         };
         /** @description The exam topics a document belongs to from now on; an empty list removes them all. */
         SetDocumentTopicsRequest: {
@@ -1105,8 +1103,8 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description OK */
-            200: {
+            /** @description Accepted */
+            202: {
                 headers: {
                     [name: string]: unknown;
                 };

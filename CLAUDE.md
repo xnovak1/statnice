@@ -15,7 +15,7 @@ the basis of uploaded school coursework**, using Retrieval-Augmented Generation 
 > asynchronous processing through a persistent queue (issue #43): the admin
 > manages exam topics, uploads PDFs, HTML pages (sanitized) and Word files (converted to PDF by
 > Gotenberg) with their topics, deletes documents after confirming and re-indexes those processed with old settings; uploads are
-> queued and converted, extracted, chunked and embedded by a background worker (re-indexing is still synchronous); visitors list them, filter the list by one topic, open them in the viewer (PDF, or HTML in a
+> queued and converted, extracted, chunked and embedded by a background worker, which also re-indexes (issue #45); visitors list them, filter the list by one topic, open them in the viewer (PDF, or HTML in a
 > sandboxed frame) and download them, and
 > chat on `/chat`, optionally limited to one exam topic, with follow-up questions answered over SSE with citations that open the cited
 > passage highlighted; conversations are kept only in the browser, listed in a history sidebar; each visitor's
@@ -203,16 +203,21 @@ Notes for working in the skeleton:
   embedding up (e.g. to restart the app mid-job in `AsyncProcessingTests`). The admin list refetches every 2 s while a
   document is processing (`useAdminDocuments`, `refetchInterval`); e2e uploads wait with `waitUntilProcessed` in `e2e/admin.ts`.
 - Re-indexing (ADR-0002): extraction, chunking and embedding of a stored file live in `DocumentIndexer`
-  (`Extract` by stored format, `IndexAsync`, `CurrentSettings`), shared by `ProcessDocumentJobHandler` and
-  `ReindexDocumentsHandler`, so a new format only needs a branch in `Extract`. `Document.IsOutdated(current)`
+  (`Extract` by stored format, `IndexAsync`, `CurrentSettings`), shared by the `Process` and `Reindex` jobs of
+  `ProcessDocumentJobHandler`, so a new format only needs a branch in `Extract`. `Document.IsOutdated(current)`
   is true for a ready document whose `ProcessedWith` differs from the current embedding model, chunk length
-  or overlap; the admin list returns it as `outdated`. `POST /api/admin/documents/reindex` rebuilds each
-  outdated document from its stored file (`StartReindexing`, then `SaveReindexedAsync` replaces its chunks in
-  one transaction) and returns `{ reindexed, failed }`; a missing or unreadable file ends it `failed` with
-  `fileUnavailable`, without chunks. `OutdatedDocumentsWarning` (hosted service after the migrator) logs a
+  or overlap; the admin list returns it as `outdated`. `POST /api/admin/documents/reindex` (`ReindexDocumentsHandler`)
+  marks each outdated document `processing` (`StartReindexing`) and enqueues a `ProcessingJob.Reindex` with it, then
+  returns **202** `{ queued }` (0 when another request already queued them). The worker's `ProcessDocumentJobHandler`
+  rebuilds it from its stored file and `SaveReindexedAsync` replaces its chunks in one transaction, so chat retrieval
+  (`PassageSearch`, which does not filter by status) keeps answering from the old chunks until then; a missing or
+  unreadable file ends it `failed` with `fileUnavailable`, without chunks. The quiz (`QuizPassages`) only uses ready
+  documents, so it skips a document while it is re-indexed. `OutdatedDocumentsWarning` (hosted service after the migrator) logs a
   warning with the count at startup. A change of embedding dimension still needs a migration. API tests
   in `ReindexTests` run the app twice over one database and storage folder; `ApiFactory.Embeddings` can be
-  replaced to change the model, and `ApiFactory.Logs` messages start with the log level.
+  replaced to change the model, and `ApiFactory.Logs` messages start with the log level. To hold a re-index job while
+  the chat still embeds questions, set `FakeEmbeddingGenerator.Gate` with `Gated` matching only the document's texts.
+  The admin page says how many were queued and the list refreshes while they are processing.
 - Deleting (F2): `DELETE /api/admin/documents/{id}` (`DeleteDocumentHandler`) deletes the row, which
   the database cascades to its chunks and topic links, then the stored file (`IFileStorage.DeleteAsync`).
   A missing document is a 404 problem with `code` `documentNotFound`, also from `GET /api/documents/{id}`
