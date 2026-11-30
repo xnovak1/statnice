@@ -45,7 +45,7 @@ public sealed class QuizTests(PostgresFixture postgres)
         factory.Chat.Answer = ["Co je ", "matice?"];
         using var visitor = factory.CreateBrowserClient();
 
-        var response = await visitor.PostAsJsonAsync(QuestionsUri, new { }, Ct);
+        var response = await GenerateAsync(visitor);
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var question = (await response.Content.ReadFromJsonAsync<QuestionBody>(Ct))!;
@@ -98,7 +98,7 @@ public sealed class QuizTests(PostgresFixture postgres)
         await using var factory = Factory();
         using var visitor = factory.CreateBrowserClient();
 
-        var response = await visitor.PostAsJsonAsync(QuestionsUri, new { }, Ct);
+        var response = await GenerateAsync(visitor);
 
         await AssertRejectedAsync(response, HttpStatusCode.Conflict, "noPassages");
         Assert.Empty(factory.Chat.Prompts);
@@ -124,7 +124,7 @@ public sealed class QuizTests(PostgresFixture postgres)
         // A topic without documents has nothing to ask about.
         var prompts = factory.Chat.Prompts.Count;
         await AssertRejectedAsync(
-            await visitor.PostAsJsonAsync(QuestionsUri, new { topicId = biology.Id }, Ct), HttpStatusCode.Conflict, "noPassages");
+            await GenerateAsync(visitor, new { topicId = biology.Id }), HttpStatusCode.Conflict, "noPassages");
         Assert.Equal(prompts, factory.Chat.Prompts.Count);
     }
 
@@ -152,7 +152,7 @@ public sealed class QuizTests(PostgresFixture postgres)
         await UploadedAsync(admin, "Matice.pdf", TestPdfs.WithText([(12, "A matrix is a rectangular array of numbers.")]));
         using var visitor = factory.CreateBrowserClient();
 
-        var response = await visitor.PostAsJsonAsync(QuestionsUri, new { topicId = Guid.NewGuid() }, Ct);
+        var response = await GenerateAsync(visitor, new { topicId = Guid.NewGuid() });
 
         await AssertRejectedAsync(response, HttpStatusCode.BadRequest, "unknownTopic");
         Assert.Empty(factory.Chat.Prompts);
@@ -191,8 +191,7 @@ public sealed class QuizTests(PostgresFixture postgres)
         using var visitor = factory.CreateBrowserClient();
 
         await GeneratedAsync(visitor, new { excludeChunkIds = Enumerable.Range(0, 50).Select(_ => Guid.NewGuid()) });
-        var response = await visitor.PostAsJsonAsync(
-            QuestionsUri, new { excludeChunkIds = Enumerable.Range(0, 51).Select(_ => Guid.NewGuid()) }, Ct);
+        var response = await GenerateAsync(visitor, new { excludeChunkIds = Enumerable.Range(0, 51).Select(_ => Guid.NewGuid()) });
 
         await AssertRejectedAsync(response, HttpStatusCode.BadRequest, "invalidQuiz");
         Assert.Single(factory.Chat.Prompts);
@@ -227,10 +226,10 @@ public sealed class QuizTests(PostgresFixture postgres)
         using var visitor = factory.CreateBrowserClient();
 
         factory.Chat.Answer = ["  "];
-        await AssertRejectedAsync(await visitor.PostAsJsonAsync(QuestionsUri, new { }, Ct), HttpStatusCode.BadGateway, "providerError");
+        await AssertRejectedAsync(await GenerateAsync(visitor), HttpStatusCode.BadGateway, "providerError");
 
         factory.Chat.Failure = new HttpRequestException("OpenRouter is down");
-        await AssertRejectedAsync(await visitor.PostAsJsonAsync(QuestionsUri, new { }, Ct), HttpStatusCode.BadGateway, "providerError");
+        await AssertRejectedAsync(await GenerateAsync(visitor), HttpStatusCode.BadGateway, "providerError");
     }
 
     [Fact]
@@ -395,7 +394,7 @@ public sealed class QuizTests(PostgresFixture postgres)
         await AssertRejectedAsync(await EvaluateAsync(visitor, question.Question, question.ChunkIds, " "), HttpStatusCode.BadRequest, "emptyAnswer");
         Assert.Equal(HttpStatusCode.OK, (await EvaluateAsync(visitor, question.Question, question.ChunkIds, "Pole.")).StatusCode);
 
-        var limited = await visitor.PostAsJsonAsync(QuestionsUri, new { }, Ct);
+        var limited = await GenerateAsync(visitor);
         await AssertRejectedAsync(limited, HttpStatusCode.TooManyRequests, "rateLimited");
         Assert.NotNull(limited.Headers.RetryAfter);
         await AssertRejectedAsync(
@@ -420,7 +419,7 @@ public sealed class QuizTests(PostgresFixture postgres)
         factory.Chat.Cost = 0.006m;
         Assert.Equal(HttpStatusCode.OK, (await EvaluateAsync(visitor, question.Question, question.ChunkIds, "Pole.")).StatusCode);
 
-        await AssertRejectedAsync(await visitor.PostAsJsonAsync(QuestionsUri, new { }, Ct), HttpStatusCode.TooManyRequests, "dailyCapReached");
+        await AssertRejectedAsync(await GenerateAsync(visitor), HttpStatusCode.TooManyRequests, "dailyCapReached");
         await AssertRejectedAsync(
             await EvaluateAsync(visitor, question.Question, question.ChunkIds, "Pole."), HttpStatusCode.TooManyRequests, "dailyCapReached");
 
@@ -455,8 +454,18 @@ public sealed class QuizTests(PostgresFixture postgres)
         Assert.NotEmpty(await DatabaseText.RowsContainingAsync(connectionString, "rectangular array"));
     }
 
+    /// <summary>Asks for a question as a visitor does (with the fields of <paramref name="request"/>), with a solved CAPTCHA challenge (L2).</summary>
+    private static async Task<HttpResponseMessage> GenerateAsync(HttpClient client, object? request = null)
+    {
+        var body = JsonSerializer.SerializeToNode(request ?? new { }, JsonSerializerOptions.Web)!.AsObject();
+        body["captcha"] = await CaptchaApi.SolveAsync(client);
+        return await client.PostAsJsonAsync(QuestionsUri, body, Ct);
+    }
+
+    /// <summary>Sends an answer as a visitor does, with a solved CAPTCHA challenge (L2).</summary>
     private static async Task<HttpResponseMessage> EvaluateAsync(HttpClient client, string? question, IEnumerable<Guid>? chunkIds, string? answer) =>
-        await client.PostAsJsonAsync(EvaluationsUri, new { question, chunkIds, answer }, Ct);
+        await client.PostAsJsonAsync(
+            EvaluationsUri, new { question, chunkIds, answer, captcha = await CaptchaApi.SolveAsync(client) }, Ct);
 
     private ApiFactory Factory(Dictionary<string, string?>? settings = null)
     {
@@ -471,7 +480,7 @@ public sealed class QuizTests(PostgresFixture postgres)
 
     private static async Task<QuestionBody> GeneratedAsync(HttpClient client, object? request = null)
     {
-        var response = await client.PostAsJsonAsync(QuestionsUri, request ?? new { }, Ct);
+        var response = await GenerateAsync(client, request);
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         return (await response.Content.ReadFromJsonAsync<QuestionBody>(Ct))!;
     }

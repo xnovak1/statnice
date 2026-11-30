@@ -194,7 +194,7 @@ export interface paths {
         put?: never;
         /**
          * Generates a quiz question from a few consecutive passages of a random ready document.
-         * @description Returns the question (in Czech) and the ids of the chunks it was generated from; send both back with the answer. With `topicId`, only the documents of that exam topic are used; an unknown topic is rejected with code `unknownTopic`. `excludeChunkIds` (the chunks already used in this quiz, at most 50; more is rejected with code `invalidQuiz`) are avoided while other chunks exist. Without any ready document (in the topic) it is rejected with 409 and code `noPassages`. Each client address shares the chat's limit on questions per window (the logged-in admin is not limited); over it the request is rejected with 429, code `rateLimited`, `retryAt` and `Retry-After`. Only requests that passed every other check count. Once the day's AI cost reaches the daily cap, it is rejected with 429 and code `dailyCapReached` until midnight (Europe/Prague). When the AI provider fails, the response is 502 with code `providerError`.
+         * @description Returns the question (in Czech) and the ids of the chunks it was generated from; send both back with the answer. With `topicId`, only the documents of that exam topic are used; an unknown topic is rejected with code `unknownTopic`. `excludeChunkIds` (the chunks already used in this quiz, at most 50; more is rejected with code `invalidQuiz`) are avoided while other chunks exist. Without any ready document (in the topic) it is rejected with 409 and code `noPassages`. Everyone but the logged-in admin sends `captcha`, the solution of a challenge from `GET /api/captcha/challenge`; a missing, invalid, expired or already used one is rejected with 403 and code `captchaFailed` (after the checks above, before the limits below, so it uses up neither). Each client address shares the chat's limit on questions per window (the logged-in admin is not limited); over it the request is rejected with 429, code `rateLimited`, `retryAt` and `Retry-After`. Only requests that passed every other check count. Once the day's AI cost reaches the daily cap, it is rejected with 429 and code `dailyCapReached` until midnight (Europe/Prague). When the AI provider fails, the response is 502 with code `providerError`.
          */
         post: operations["GenerateQuizQuestion"];
         delete?: never;
@@ -214,7 +214,7 @@ export interface paths {
         put?: never;
         /**
          * Evaluates the answer to a quiz question against the passages it was generated from.
-         * @description Returns the verdict, Markdown feedback in the language of the answer with [n] markers, and the citations they point to. An empty answer is rejected with code `emptyAnswer`, one longer than 2000 characters with `answerTooLong`, and a question or chunk ids that the question endpoint cannot have returned with `invalidQuiz` (all 400). When a passage no longer exists (its document was deleted), it is rejected with 409 and code `quizSourcesGone`. Each client address shares the chat's limit on questions per window (the logged-in admin is not limited); over it the request is rejected with 429, code `rateLimited`, `retryAt` and `Retry-After`. Only requests that passed every other check count. Once the day's AI cost reaches the daily cap, it is rejected with 429 and code `dailyCapReached` until midnight (Europe/Prague). When the AI provider fails, the response is 502 with code `providerError`.
+         * @description Returns the verdict, Markdown feedback in the language of the answer with [n] markers, and the citations they point to. An empty answer is rejected with code `emptyAnswer`, one longer than 2000 characters with `answerTooLong`, and a question or chunk ids that the question endpoint cannot have returned with `invalidQuiz` (all 400). When a passage no longer exists (its document was deleted), it is rejected with 409 and code `quizSourcesGone`. Everyone but the logged-in admin sends `captcha`, the solution of a challenge from `GET /api/captcha/challenge`; a missing, invalid, expired or already used one is rejected with 403 and code `captchaFailed` (after the checks above, before the limits below, so it uses up neither). Each client address shares the chat's limit on questions per window (the logged-in admin is not limited); over it the request is rejected with 429, code `rateLimited`, `retryAt` and `Retry-After`. Only requests that passed every other check count. Once the day's AI cost reaches the daily cap, it is rejected with 429 and code `dailyCapReached` until midnight (Europe/Prague). When the AI provider fails, the response is 502 with code `providerError`.
          */
         post: operations["EvaluateQuizAnswer"];
         delete?: never;
@@ -507,22 +507,26 @@ export interface components {
         DocumentStatusResponse: "processing" | "ready" | "failed";
         /**
          * @description The visitor's answer to a quiz question: the `question` and `chunkIds` exactly as
-         *     `POST /api/quiz/questions` returned them, and the `answer`, in Czech or English.
+         *     `POST /api/quiz/questions` returned them, and the `answer`, in Czech or English. `captcha` is the
+         *     solution of a new challenge, as for a question.
          */
         EvaluateQuizAnswerRequest: {
             question: null | string;
             chunkIds: null | string[];
             answer: null | string;
+            captcha?: null | string;
         };
         /**
          * @description A request for a new quiz question: `topicId` limits it to that exam topic's documents (omit it for all
          *     documents, those with no topic included); `excludeChunkIds` lists the chunk ids already used in this quiz (at
-         *     most 50), avoided while other chunks exist.
+         *     most 50), avoided while other chunks exist. `captcha` is the solution of a challenge from
+         *     `GET /api/captcha/challenge`, required from everyone but the logged-in admin.
          */
         GenerateQuizQuestionRequest: {
             /** Format: uuid */
             topicId?: null | string;
             excludeChunkIds?: null | string[];
+            captcha?: null | string;
         };
         /** Format: binary */
         IFormFile: string;
@@ -925,6 +929,15 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
             /** @description Conflict */
             409: {
                 headers: {
@@ -978,6 +991,15 @@ export interface operations {
             };
             /** @description Bad Request */
             400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };
