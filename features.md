@@ -184,6 +184,27 @@ limited.
   was reached and when they can ask again.
 - Rate limiting needs only counts per IP; no question text is stored (see F8).
 
+## L4 – Automatic deployment
+**Who:** the maintainer (whoever merges to `main`; not a role in the app)
+
+Every merge to `main` that passes CI is deployed to the Coolify VPS without anyone
+clicking deploy (spec #38, issue #47).
+
+**Acceptance criteria**
+- A GitHub Actions workflow (`.github/workflows/deploy.yml`) runs after CI succeeds on a push
+  to `main`; a failed CI run, or a pull request, is never deployed.
+- It builds the backend and frontend images once and pushes them to GitHub Container Registry,
+  tagged with the full commit SHA and `main`; the VPS does not build images.
+- It triggers the Coolify deployment through Coolify's API (secrets `COOLIFY_DEPLOY_URL` and
+  `COOLIFY_TOKEN` in the `production` environment) and fails unless production's
+  `GET /api/status` reports the deployed commit within 10 minutes.
+- `GET /api/status` reports `commit`, the commit the running backend was built from
+  (`Build:Commit`, set by the image), or `unknown`.
+- Running the workflow by hand with an earlier commit rolls production back to it; two deploys
+  never run at the same time.
+- Database migrations still run when the backend starts, so a deploy needs no manual step.
+- The smoke check of the Compose stack still builds the images from source.
+
 ---
 
 # Later
@@ -225,11 +246,6 @@ once (202). The admin never has to wait for processing to finish.
 - Leases renewed while a job runs and retries of transient failures (#44), re-indexing
   through the queue (#45), deleting a document while it is processing and `documentNotReady`
   for visitors (#46).
-
-## L4 – Automatic deployment
-
-A GitHub Actions workflow builds the images, pushes them to GitHub Container Registry and
-deploys to the Coolify VPS on merge to `main`. Until then, deployment is manual.
 
 ---
 

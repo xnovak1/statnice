@@ -13,8 +13,8 @@ your documents**, using Retrieval-Augmented Generation (RAG).
 > document's section), highlighted. Follow-up questions are answered in the context of
 > the conversation, and conversations are kept only in the browser (`localStorage`), listed in a
 > history sidebar and can be cleared. Each visitor's IP address may ask 20 questions per hour
-> (configurable; the logged-in admin is not limited). It deploys to Coolify with Docker Compose (see
-> [Deploy to Coolify](#deploy-to-coolify)). The other features in [`features.md`](./features.md) come next.
+> (configurable; the logged-in admin is not limited). Every merge to `main` that passes CI is deployed
+> to Coolify automatically (see [Deploy to Coolify](#deploy-to-coolify)). The other features in [`features.md`](./features.md) come next.
 
 ## Features (planned)
 See [`features.md`](./features.md) for the detailed list of use cases and features.
@@ -136,12 +136,13 @@ Commit both the OpenAPI document and `frontend/src/api/schema.d.ts`.
 ## Deploy to Coolify
 Production runs on a VPS with [Coolify](https://coolify.io/) from the hand-written
 [`deploy/docker-compose.yml`](./deploy/docker-compose.yml) ([ADR-0004](./docs/adr/0004-aspire-locally-handwritten-compose-for-coolify.md)).
-Deployment is manual for now.
+Every merge to `main` that passes CI is deployed automatically by
+[`.github/workflows/deploy.yml`](./.github/workflows/deploy.yml) (see [Automatic deployment](#automatic-deployment)).
 
 | Service    | Image / build                                   | Reachable from                              |
 |------------|-------------------------------------------------|---------------------------------------------|
-| `frontend` | [`frontend/Dockerfile`](./frontend/Dockerfile): Node builds the SPA, nginx serves it | the internet (the only published port) |
-| `backend`  | [`backend/Dockerfile`](./backend/Dockerfile): `Statnice.Api` on port 8080 | nginx only (`/api`)                         |
+| `frontend` | `ghcr.io/xnovak1/statnice-frontend`, from [`frontend/Dockerfile`](./frontend/Dockerfile): Node builds the SPA, nginx serves it | the internet (the only published port) |
+| `backend`  | `ghcr.io/xnovak1/statnice-backend`, from [`backend/Dockerfile`](./backend/Dockerfile): `Statnice.Api` on port 8080 | nginx only (`/api`)                         |
 | `postgres` | `pgvector/pgvector:0.8.7-pg17`, volume `postgres-data` | the backend only (network without internet access) |
 | `gotenberg`| `gotenberg/gotenberg:9.10.3`                    | the backend only (network without internet access) |
 
@@ -153,8 +154,12 @@ kept in the `storage` volume. The backend applies EF Core migrations when it sta
 requests; EF Core holds a migration lock while it does) and creates the admin account if it does not
 exist, so a deployment needs no separate migration step.
 
+The app images are not built on the VPS: Coolify pulls them from GitHub Container Registry with the
+tag `STATNICE_IMAGE_TAG` (default `main`). One-time setup:
+
 1. In Coolify, create a resource from this Git repository with the **Docker Compose** build pack,
-   base directory `/` and Docker Compose location `/deploy/docker-compose.yml`.
+   base directory `/` and Docker Compose location `/deploy/docker-compose.yml`. Turn its
+   **Auto Deploy** (deploy on push) off: the deploy workflow triggers deployments once the images exist.
 2. Set the environment variables. Every key is explained in [`.env.example`](./.env.example);
    `POSTGRES_PASSWORD`, `Admin__Password` (at least 12 characters) and `OpenRouter__ApiKey` are
    required, the rest have defaults. Set `POSTGRES_PASSWORD` before the first deployment: the
@@ -162,29 +167,72 @@ exist, so a deployment needs no separate migration step.
 3. Give the `frontend` service the domain (port 80 in the container); Coolify's proxy provides
    HTTPS. The admin cookie is `Secure`, so the app must be opened over HTTPS. Do not give a domain or
    a port to the other services.
-4. Deploy. Log in at `https://<domain>/login` with `Admin__UserName` / `Admin__Password`.
-5. Optionally check that answers stream through the proxies: `cd frontend && SMOKE_BASE_URL=https://<domain> npm run smoke:stream`
+4. Let the VPS pull the private images: on the VPS, as the user that runs Docker for Coolify, run
+   `docker login ghcr.io -u <GitHub user>` with a GitHub personal access token (classic) that has only
+   the `read:packages` scope (or add the same credentials as a registry in Coolify, if your version has
+   registry settings). The packages appear after the first run of the deploy workflow.
+5. Set up the deploy workflow (next section), then run it once by hand (Actions → Deploy → Run workflow).
+   Log in at `https://<domain>/login` with `Admin__UserName` / `Admin__Password`.
+6. Optionally check that answers stream through the proxies: `cd frontend && SMOKE_BASE_URL=https://<domain> npm run smoke:stream`
    (asks one question, so it makes one paid OpenRouter request).
 
-To redeploy, deploy again in Coolify; the volumes keep the database and the uploaded files. There
-are no backups yet.
+The volumes keep the database and the uploaded files across deployments. There are no backups yet.
 
-Without Coolify, the same file runs with Docker Compose:
-`cp .env.example deploy/.env`, fill it in, then `docker compose -f deploy/docker-compose.yml up -d --build`;
+Without Coolify, the same file runs with Docker Compose: `cp .env.example deploy/.env`, fill it in, then
+`docker compose -f deploy/docker-compose.yml up -d` (pulls the images; needs the `docker login ghcr.io`
+above), or build them from source with
+`docker compose -f deploy/docker-compose.yml -f deploy/docker-compose.build.yml up -d --build`;
 the app is on `http://localhost:${FRONTEND_PORT:-8080}`.
 
+### Automatic deployment
+After the CI workflow succeeds on a push to `main` (never for a failed run or a pull request),
+[`.github/workflows/deploy.yml`](./.github/workflows/deploy.yml), one run at a time:
+
+1. builds the backend and frontend images with the commit as the backend's `BUILD_COMMIT` build argument
+   and pushes them to `ghcr.io/<owner>/statnice-backend` and `…/statnice-frontend`, tagged with the full
+   commit SHA and `main` (when the commit's images already exist, it only moves `main` to them);
+2. calls Coolify's deploy endpoint, which pulls `main` and replaces the containers (migrations run when
+   the backend starts);
+3. polls `PRODUCTION_URL/api/status` until its `commit` is the deployed commit, and fails after 10 minutes.
+
+Coolify's deploy API (`POST /api/v1/deploy?uuid=<resource>`, bearer token with the `deploy` permission;
+the older `GET` form now answers 405) can choose an image tag only for preview deployments, so
+production always runs the `main` tag and the workflow moves it
+([`DeployController`](https://github.com/coollabsio/coolify/blob/main/app/Http/Controllers/Api/DeployController.php), checked against Coolify 4.7.10's source).
+
+**Roll back** by running the workflow by hand (Actions → Deploy → Run workflow) with `ref` set to an
+earlier commit deployed by this workflow: `main` moves back to its images and production redeploys them.
+The next merge to `main` deploys the latest code again. A rollback does not undo database migrations,
+and Coolify still reads the Compose file from the tip of `main`.
+
+One-time setup in GitHub (Settings → Environments → **New environment** `production`; restrict it to
+the `main` branch if you like):
+
+| Kind     | Name                 | Value                                                                    |
+|----------|----------------------|--------------------------------------------------------------------------|
+| Secret   | `COOLIFY_DEPLOY_URL` | The resource's **Deploy webhook URL** from Coolify (Webhooks page): `https://<coolify>/api/v1/deploy?uuid=<uuid>&force=false` |
+| Secret   | `COOLIFY_TOKEN`      | A Coolify API token (Keys & Tokens → API tokens) with only the `deploy` permission; enable **API access** in Coolify's settings |
+| Variable | `PRODUCTION_URL`     | The public address of the app, e.g. `https://statnice.example.com`        |
+
+The workflow pushes with the run's `GITHUB_TOKEN` (`packages: write`); no registry secret is needed.
+If the first push of a package fails with a permission error, allow the repository write access in the
+package's settings (Packages → statnice-backend → Package settings → Manage Actions access). The
+packages stay private.
+
 ### Smoke check of the Compose stack
-Run this by hand before deploying a change to the Compose file, the Dockerfiles or the nginx
-configuration; CI does not run it (deployment is manual and the images are large).
+Run this by hand before merging a change to the Compose file, the Dockerfiles or the nginx
+configuration; CI does not run it (the images are large).
 ```bash
 deploy/smoke-check.sh
 ```
-It builds and starts the Compose stack on port `SMOKE_PORT` (default 8088) with the fake OpenRouter
-in place of the real one ([`deploy/docker-compose.smoke.yml`](./deploy/docker-compose.smoke.yml),
-pausing 150 ms between pieces of the answer), checks that `/` and a client-side route serve the SPA,
+It builds the images from source ([`deploy/docker-compose.build.yml`](./deploy/docker-compose.build.yml),
+with the checked-out commit as the backend's commit) and starts the Compose stack on port `SMOKE_PORT`
+(default 8088) with the fake OpenRouter in place of the real one ([`deploy/docker-compose.smoke.yml`](./deploy/docker-compose.smoke.yml),
+pausing 150 ms between pieces of the answer), checks that `/api/status` reports that commit (with
+[`deploy/wait-for-commit.sh`](./deploy/wait-for-commit.sh), as the deploy workflow does), that `/` and a client-side route serve the SPA,
 asks a question through nginx and fails unless the answer arrives as several `delta` events read
 at different times ([`frontend/e2e/stream-smoke-check.ts`](./frontend/e2e/stream-smoke-check.ts)),
-then removes the stack and its volumes. It needs Docker with Compose and Node.js.
+then removes the stack and its volumes. It needs Docker with Compose, Node.js, curl and jq.
 
 ## Working with AI assistants
 This repository is set up for [Claude Code](https://claude.com/claude-code):

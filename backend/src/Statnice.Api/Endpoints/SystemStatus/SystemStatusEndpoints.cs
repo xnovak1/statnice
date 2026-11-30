@@ -9,7 +9,7 @@ internal static class SystemStatusEndpoints
         routes.MapGet("/status", GetStatusAsync)
             .WithName("GetSystemStatus")
             .WithTags("System")
-            .WithSummary("Application name and database readiness.");
+            .WithSummary("Application name, the commit it was built from and database readiness.");
         return routes;
     }
 
@@ -19,7 +19,8 @@ internal static class SystemStatusEndpoints
         var status = await handler.HandleAsync(cancellationToken);
         return new SystemStatusResponse(
             status.ApplicationName,
-            new DatabaseStatusResponse(ToResponse(status.Database.State), status.Database.PgvectorVersion));
+            new DatabaseStatusResponse(ToResponse(status.Database.State), status.Database.PgvectorVersion),
+            status.Commit);
     }
 
     private static DatabaseStateResponse ToResponse(DatabaseState state) => state switch

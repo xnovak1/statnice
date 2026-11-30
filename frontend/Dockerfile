@@ -1,5 +1,6 @@
 # The production frontend (ADR-0005): build the SPA with Node, serve it with nginx, which also proxies
-# /api to the backend. Built by deploy/docker-compose.yml.
+# /api to the backend. Built by .github/workflows/deploy.yml (pushed to GHCR) or, from source, by
+# deploy/docker-compose.build.yml.
 FROM node:22.23.5-alpine AS build
 WORKDIR /app
 COPY package.json package-lock.json ./

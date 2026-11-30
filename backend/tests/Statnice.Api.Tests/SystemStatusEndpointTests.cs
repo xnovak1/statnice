@@ -21,7 +21,34 @@ public sealed class SystemStatusEndpointTests(PostgresFixture postgres)
         Assert.Equal("0.8.7", body.Database.PgvectorVersion);
     }
 
-    private sealed record StatusBody(string ApplicationName, DatabaseBody Database);
+    [Fact]
+    public async Task Reports_the_commit_the_app_was_built_from()
+    {
+        await using var factory = new ApiFactory(postgres);
+        factory.Settings["Build:Commit"] = "0123456789abcdef0123456789abcdef01234567";
+        using var client = factory.CreateClient();
+
+        var body = await client.GetFromJsonAsync<StatusBody>(
+            new Uri("/api/status", UriKind.Relative), TestContext.Current.CancellationToken);
+
+        Assert.NotNull(body);
+        Assert.Equal("0123456789abcdef0123456789abcdef01234567", body.Commit);
+    }
+
+    [Fact]
+    public async Task Reports_an_unknown_commit_when_the_build_did_not_set_one()
+    {
+        await using var factory = new ApiFactory(postgres);
+        using var client = factory.CreateClient();
+
+        var body = await client.GetFromJsonAsync<StatusBody>(
+            new Uri("/api/status", UriKind.Relative), TestContext.Current.CancellationToken);
+
+        Assert.NotNull(body);
+        Assert.Equal("unknown", body.Commit);
+    }
+
+    private sealed record StatusBody(string ApplicationName, DatabaseBody Database, string? Commit = null);
 
     private sealed record DatabaseBody(string State, string? PgvectorVersion);
 }
