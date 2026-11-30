@@ -38,6 +38,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/captcha/challenge": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Issues a proof-of-work challenge to solve before asking a question.
+         * @description The solution is sent base64-encoded as the `captcha` field of a request that requires one: the JSON `{ algorithm, challenge, number, salt, signature }`. A challenge can be used once, until it expires.
+         */
+        get: operations["GetCaptchaChallenge"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/chat": {
         parameters: {
             query?: never;
@@ -49,7 +69,7 @@ export interface paths {
         put?: never;
         /**
          * Answers a question from the documents as Server-Sent Events.
-         * @description Streams `delta` events with the answer's Markdown, then `citations` for the [n] markers left in it, then `done`. On failure it sends `error` instead, e.g. code `providerError`, and nothing follows. With `topicId`, only the documents of that exam topic are searched; an unknown topic is rejected with code `unknownTopic`. `history` carries the earlier turns of the conversation (at most 10), so a follow-up is answered and searched in their context; an invalid history is rejected with code `invalidHistory`. Each client address may ask a limited number of questions per window (the logged-in admin is not limited); over it the question is rejected with 429, code `rateLimited`, `retryAt` (when to ask again) and `Retry-After`. Once the day's AI cost (from midnight Europe/Prague) reaches the daily cap, every question, the admin's too, is rejected with 429 and code `dailyCapReached` until midnight. The response schema lists the data of each event type by its name.
+         * @description Streams `delta` events with the answer's Markdown, then `citations` for the [n] markers left in it, then `done`. On failure it sends `error` instead, e.g. code `providerError`, and nothing follows. With `topicId`, only the documents of that exam topic are searched; an unknown topic is rejected with code `unknownTopic`. `history` carries the earlier turns of the conversation (at most 10), so a follow-up is answered and searched in their context; an invalid history is rejected with code `invalidHistory`. Everyone but the logged-in admin sends `captcha`, the solution of a challenge from `GET /api/captcha/challenge`; a missing, invalid, expired or already used one is rejected with 403 and code `captchaFailed` (after the checks above, before the limits below, so it uses up neither). Each client address may ask a limited number of questions per window (the logged-in admin is not limited); over it the question is rejected with 429, code `rateLimited`, `retryAt` (when to ask again) and `Retry-After`. Once the day's AI cost (from midnight Europe/Prague) reaches the daily cap, every question, the admin's too, is rejected with 429 and code `dailyCapReached` until midnight. The response schema lists the data of each event type by its name.
          */
         post: operations["AskQuestion"];
         delete?: never;
@@ -381,13 +401,28 @@ export interface components {
          * @description A question to answer from the documents, in Czech or English: only from those of the exam topic
          *     `topicId`, or from every document when it is left out. `history` holds the earlier turns of the
          *     conversation, oldest first (at most 10), so a follow-up question is answered in their context; the server
-         *     stores no conversation.
+         *     stores no conversation. `captcha` is the solution of a challenge from `GET /api/captcha/challenge`,
+         *     required from everyone but the logged-in admin.
          */
         AskQuestionRequest: {
             question: null | string;
             /** Format: uuid */
             topicId?: null | string;
             history?: null | components["schemas"]["ConversationTurnRequest"][];
+            captcha?: null | string;
+        };
+        /**
+         * @description A proof-of-work challenge (ALTCHA, L2): find `number` between 0 and `maxnumber` such that the hex
+         *     SHA-256 of `salt` followed by the number in decimal is `challenge`. `signature` is the server's
+         *     HMAC of the challenge; the salt carries the expiry.
+         */
+        ChallengeResponse: {
+            algorithm: string;
+            challenge: string;
+            /** Format: int32 */
+            maxnumber: number | string;
+            salt: string;
+            signature: string;
         };
         /**
          * @description A searchable passage of a document. int? ChunkResponse.Page is where it starts and IReadOnlyList&lt;RegionResponse&gt; ChunkResponse.Regions are
@@ -629,6 +664,26 @@ export interface operations {
             };
         };
     };
+    GetCaptchaChallenge: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChallengeResponse"];
+                };
+            };
+        };
+    };
     AskQuestion: {
         parameters: {
             query?: never;
@@ -653,6 +708,15 @@ export interface operations {
             };
             /** @description Bad Request */
             400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };

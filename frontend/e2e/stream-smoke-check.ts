@@ -7,8 +7,11 @@
  * Run it against a running stack (`SMOKE_BASE_URL`, default http://localhost:8080):
  *   npm run smoke:stream
  * `deploy/smoke-check.sh` builds the Compose stack with a fake OpenRouter that streams slowly and runs
- * this check against it. Against a real deployment it asks one real question (one OpenRouter request).
+ * this check against it. Against a real deployment it asks one real question (one OpenRouter request),
+ * solving a CAPTCHA challenge first like a visitor's browser.
  */
+import { type Challenge, solveChallenge } from './captcha.ts'
+
 const baseUrl = process.env.SMOKE_BASE_URL ?? 'http://localhost:8080'
 const question = process.env.SMOKE_QUESTION ?? 'Co je normalizace databáze?'
 
@@ -24,11 +27,19 @@ function fail(message: string): never {
   process.exit(1)
 }
 
+const challenge = await fetch(new URL('/api/captcha/challenge', baseUrl))
+  .then((response) => {
+    if (!response.ok) fail(`GET /api/captcha/challenge answered ${response.status}`)
+    return response.json() as Promise<Challenge>
+  })
+  .catch((error: unknown) => fail(`cannot reach ${baseUrl}: ${String(error)}`))
+const captcha = solveChallenge(challenge)
+
 const start = performance.now()
 const response = await fetch(new URL('/api/chat', baseUrl), {
   method: 'POST',
   headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' },
-  body: JSON.stringify({ question }),
+  body: JSON.stringify({ question, captcha }),
 }).catch((error: unknown) => fail(`cannot reach ${baseUrl}: ${String(error)}`))
 
 if (response.status !== 200) fail(`POST /api/chat answered ${response.status}`)

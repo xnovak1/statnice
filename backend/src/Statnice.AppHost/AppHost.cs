@@ -23,6 +23,11 @@ var adminPassword = builder.AddParameter("admin-password", secret: true);
 // `dotnet user-secrets set Parameters:openrouter-api-key "<key>" --project backend/src/Statnice.AppHost`.
 var openRouterApiKey = builder.AddParameter("openrouter-api-key", secret: true);
 
+// Signs the CAPTCHA's proof-of-work challenges (L2). Generated once and kept in the AppHost's user secrets,
+// so nothing needs setting up locally.
+var captchaHmacKey = builder.AddParameter(
+    "captcha-hmac-key", new GenerateParameterDefault { MinLength = 48, Special = false }, secret: true, persist: true);
+
 // Uploaded files are kept outside the repository, in the AppHost user's local application data.
 var storagePath = Path.Combine(
     Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "statnice", "storage");
@@ -32,6 +37,9 @@ var api = builder.AddDotnetProject("api", "../Statnice.Api/Statnice.Api.csproj")
     .WithEnvironment("Admin__UserName", adminUserName)
     .WithEnvironment("Admin__Password", adminPassword)
     .WithEnvironment("OpenRouter__ApiKey", openRouterApiKey)
+    .WithEnvironment("Captcha__HmacKey", captchaHmacKey)
+    // Easy challenges locally and in the Playwright runs, which use this stack; production keeps the default.
+    .WithEnvironment("Captcha__MaxNumber", "10000")
     .WithEnvironment("Storage__Path", storagePath)
     .WithEnvironment("Gotenberg__BaseUrl", gotenberg.GetEndpoint("http"))
     .WaitFor(database)

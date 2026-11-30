@@ -179,7 +179,7 @@ public sealed class QuestionRateLimitTests(PostgresFixture postgres)
     {
         using var request = new HttpRequestMessage(HttpMethod.Post, ChatUri)
         {
-            Content = JsonContent.Create(new { question, topicId }),
+            Content = JsonContent.Create(new { question, topicId, captcha = await CaptchaApi.SolveAsync(client) }),
         };
         request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("text/event-stream"));
         if (forwardedFor is not null)

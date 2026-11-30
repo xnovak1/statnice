@@ -49,6 +49,22 @@ public sealed class StartupConfigurationTests
     }
 
     [Theory]
+    [InlineData("Captcha:HmacKey", null, "'Captcha:HmacKey' is required")]
+    [InlineData("Captcha:HmacKey", " ", "'Captcha:HmacKey' is required")]
+    [InlineData("Captcha:HmacKey", "a-key-of-only-31-characters-xyz", "'Captcha:HmacKey' must be at least 32 characters long")]
+    [InlineData("Captcha:MaxNumber", "0", "'Captcha:MaxNumber' must be between 1 and 100000000")]
+    [InlineData("Captcha:MaxNumber", "100000001", "'Captcha:MaxNumber' must be between 1 and 100000000")]
+    [InlineData("Captcha:ChallengeLifetimeMinutes", "0", "'Captcha:ChallengeLifetimeMinutes' must be a positive number of minutes")]
+    public void Startup_fails_with_a_clear_error_when_a_captcha_setting_is_invalid(string key, string? value, string message)
+    {
+        using var factory = new ApiFactory("Host=localhost;Database=statnice") { Settings = { [key] = value } };
+
+        var exception = Assert.Throws<OptionsValidationException>(() => factory.CreateClient());
+
+        Assert.Contains(message, exception.Message, StringComparison.Ordinal);
+    }
+
+    [Theory]
     [InlineData("OpenRouter:ApiKey", null, "'OpenRouter:ApiKey' is required")]
     [InlineData("OpenRouter:EmbeddingModel", null, "'OpenRouter:EmbeddingModel' is required")]
     [InlineData("OpenRouter:EmbeddingModel", " ", "'OpenRouter:EmbeddingModel' is required")]

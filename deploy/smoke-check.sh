@@ -18,6 +18,7 @@ port="${SMOKE_PORT:-8088}"
 export POSTGRES_PASSWORD=smoke-check-only
 export Admin__Password=smoke-check-only-password
 export OpenRouter__ApiKey=smoke-check-only
+export Captcha__HmacKey=smoke-check-only-captcha-key-of-32-chars
 export FRONTEND_PORT="$port"
 # The commit the backend image is built with; checked below as the deploy workflow does in production.
 commit="$(git -C "$here/.." rev-parse HEAD 2>/dev/null || echo smoke-check)"

@@ -19,6 +19,7 @@ import {
   stubDocument,
   stubHtmlFile,
 } from '../../test/documentHandlers'
+import { decodeSolution } from '../../test/captchaHandlers'
 import { stubPdf } from '../../test/reactPdfStub'
 import { renderApp } from '../../test/renderApp'
 import { algebra, graphs, stubTopics } from '../../test/topicHandlers'
@@ -369,6 +370,63 @@ describe('ChatPage', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'Dnešní limit nákladů na AI je vyčerpaný. Asistent bude znovu k dispozici zítra (po půlnoci).',
     )
+  })
+
+  it('prepares a CAPTCHA solution as soon as the page opens and sends it with the question', async () => {
+    stubAuth({ loggedInAs: null })
+    const stream = stubAnswer([delta('Odpověď.'), citations([]), done])
+    renderApp('/chat')
+
+    await waitFor(() => expect(stream.challenges.count).toBe(1))
+    await ask('Co je matice?')
+
+    expect(await screen.findByText('Odpověď.')).toBeInTheDocument()
+    expect(decodeSolution(stream.captchas[0])).toMatchObject({
+      challenge: 'challenge-1',
+      number: 42,
+      signature: 'signature-1',
+    })
+    // The next question gets a fresh solution, prepared right away.
+    await waitFor(() => expect(stream.challenges.count).toBe(2))
+  })
+
+  it('asks again with a new solution when the server refuses one, without the visitor noticing', async () => {
+    stubAuth({ loggedInAs: null })
+    const stream = stubAnswer([delta('Odpověď.'), citations([]), done], { refuseCaptchas: 1 })
+    renderApp('/chat')
+
+    await ask('Co je matice?')
+
+    expect(await screen.findByText('Odpověď.')).toBeInTheDocument()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    expect(stream.captchas.map((c) => decodeSolution(c)?.challenge)).toEqual([
+      'challenge-1',
+      'challenge-2',
+    ])
+  })
+
+  it('asks the visitor to reload the page when the new solution is refused too', async () => {
+    stubAuth({ loggedInAs: null })
+    stubAnswer([done], { refuseCaptchas: 2 })
+    renderApp('/chat')
+
+    await ask('Co je matice?')
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Nepodařilo se ověřit, že otázku posílá člověk. Načtěte prosím stránku znovu.',
+    )
+  })
+
+  it('sends no CAPTCHA solution for the logged-in admin', async () => {
+    stubAuth({ loggedInAs: 'admin' })
+    const stream = stubAnswer([delta('Odpověď.'), citations([]), done])
+    renderApp('/chat')
+
+    await ask('Co je matice?')
+
+    expect(await screen.findByText('Odpověď.')).toBeInTheDocument()
+    expect(stream.captchas).toEqual([null])
+    expect(stream.challenges.count).toBe(0)
   })
 
   it('does not send an empty question', async () => {

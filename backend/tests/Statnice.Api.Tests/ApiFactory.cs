@@ -36,6 +36,9 @@ public sealed class ApiFactory(
 
     public const string ChatModel = "test/chat-model";
 
+    /// <summary>Signs CAPTCHA challenges; with <c>Captcha:MaxNumber</c> 1000 tests solve them at once (<see cref="CaptchaApi"/>).</summary>
+    public const string CaptchaHmacKey = "test-captcha-key-of-at-least-32-characters";
+
     /// <summary>A Gotenberg address nothing listens on (port 9 is the discard service).</summary>
     public const string UnreachableGotenberg = "http://127.0.0.1:9";
 
@@ -61,6 +64,12 @@ public sealed class ApiFactory(
     /// <see cref="Embeddings"/> and <see cref="Chat"/> (see <see cref="FakeOpenRouterServer"/>).
     /// </summary>
     public bool UseRealAiClients { get; init; }
+
+    /// <summary>
+    /// Whether CAPTCHA challenges hide a number of at most 1000, so <see cref="CaptchaApi"/> solves them at once
+    /// (default); otherwise the app's own default difficulty applies.
+    /// </summary>
+    public bool EasyCaptcha { get; init; } = true;
 
     /// <summary>The app's clock (<see cref="TimeProvider"/>), which a test can move forward.</summary>
     public FakeClock Clock { get; } = new();
@@ -98,6 +107,11 @@ public sealed class ApiFactory(
         builder.UseSetting("OpenRouter:ChatModel", ChatModel);
         builder.UseSetting("Storage:Path", _storagePath);
         builder.UseSetting("Gotenberg:BaseUrl", UnreachableGotenberg);
+        builder.UseSetting("Captcha:HmacKey", CaptchaHmacKey);
+        if (EasyCaptcha)
+        {
+            builder.UseSetting("Captcha:MaxNumber", "1000");
+        }
         foreach (var (key, value) in Settings)
         {
             builder.UseSetting(key, value);

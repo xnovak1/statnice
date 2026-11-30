@@ -1,3 +1,4 @@
+using Statnice.Api.Endpoints.Captcha;
 using Statnice.Api.Endpoints.Documents;
 using Statnice.Application.Chat;
 
@@ -7,10 +8,14 @@ namespace Statnice.Api.Endpoints.Chat;
 /// A question to answer from the documents, in Czech or English: only from those of the exam topic
 /// <c>topicId</c>, or from every document when it is left out. <c>history</c> holds the earlier turns of the
 /// conversation, oldest first (at most 10), so a follow-up question is answered in their context; the server
-/// stores no conversation.
+/// stores no conversation. <c>captcha</c> is the solution of a challenge from <c>GET /api/captcha/challenge</c>,
+/// required from everyone but the logged-in admin.
 /// </summary>
 public sealed record AskQuestionRequest(
-    string? Question, Guid? TopicId = null, IReadOnlyList<ConversationTurnRequest?>? History = null);
+    string? Question,
+    Guid? TopicId = null,
+    IReadOnlyList<ConversationTurnRequest?>? History = null,
+    string? Captcha = null);
 
 /// <summary>An earlier question of the conversation and the answer it got, as the browser shows it.</summary>
 public sealed record ConversationTurnRequest(string? Question, string? Answer);
@@ -72,6 +77,9 @@ public static class QuestionRejectionCodes
     public const string QuestionTooLong = "questionTooLong";
     public const string UnknownTopic = "unknownTopic";
     public const string InvalidHistory = "invalidHistory";
+
+    /// <summary>A visitor sent no CAPTCHA solution, or an invalid, expired or used one (403).</summary>
+    public const string CaptchaFailed = CaptchaProblems.CaptchaFailed;
 
     /// <summary>The client address asked too many questions in the current window (429, with <c>retryAt</c>).</summary>
     public const string RateLimited = "rateLimited";

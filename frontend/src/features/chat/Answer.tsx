@@ -1,5 +1,5 @@
-import type { ComponentProps } from 'react'
-import Markdown from 'react-markdown'
+import { type ComponentProps, useMemo } from 'react'
+import Markdown, { type Components } from 'react-markdown'
 import type { Citation } from '../../api/client'
 import { strings } from '../../strings'
 import { citationLabel } from './citationLabel'
@@ -19,30 +19,34 @@ export function Answer({
   citations: Citation[]
   onOpenCitation: (citation: Citation) => void
 }) {
+  // Stable while the citations are, so a re-render of the page does not remount (and detach) the chips.
+  const components = useMemo<Components>(
+    () => ({
+      cite: (props) => (
+        <CitationChip
+          number={Number((props as Record<string, unknown>)[citationNumberAttribute])}
+          citations={citations}
+          onOpen={onOpenCitation}
+        />
+      ),
+      p: (props: ComponentProps<'p'>) => <p className="my-2 first:mt-0 last:mb-0" {...props} />,
+      ul: (props: ComponentProps<'ul'>) => <ul className="my-2 list-disc pl-6" {...props} />,
+      ol: (props: ComponentProps<'ol'>) => <ol className="my-2 list-decimal pl-6" {...props} />,
+      code: (props: ComponentProps<'code'>) => (
+        <code className="rounded bg-slate-100 px-1 py-0.5 font-mono text-sm" {...props} />
+      ),
+    }),
+    [citations, onOpenCitation],
+  )
+
   return (
-    <Markdown
-      skipHtml
-      remarkPlugins={[remarkCitations]}
-      components={{
-        cite: (props) => (
-          <CitationChip
-            number={Number((props as Record<string, unknown>)[citationNumberAttribute])}
-            citations={citations}
-            onOpen={onOpenCitation}
-          />
-        ),
-        p: (props: ComponentProps<'p'>) => <p className="my-2 first:mt-0 last:mb-0" {...props} />,
-        ul: (props: ComponentProps<'ul'>) => <ul className="my-2 list-disc pl-6" {...props} />,
-        ol: (props: ComponentProps<'ol'>) => <ol className="my-2 list-decimal pl-6" {...props} />,
-        code: (props: ComponentProps<'code'>) => (
-          <code className="rounded bg-slate-100 px-1 py-0.5 font-mono text-sm" {...props} />
-        ),
-      }}
-    >
+    <Markdown skipHtml remarkPlugins={remarkPlugins} components={components}>
       {text}
     </Markdown>
   )
 }
+
+const remarkPlugins = [remarkCitations]
 
 function CitationChip({
   number,
