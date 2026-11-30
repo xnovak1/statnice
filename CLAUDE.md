@@ -20,8 +20,8 @@ the basis of uploaded school coursework**, using Retrieval-Augmented Generation 
 > passage highlighted; conversations are kept only in the browser, listed in a history sidebar; each visitor's
 > address may ask 20 questions per hour (the admin is not limited), and a daily cap on AI cost (issue #19)
 > refuses every question once the day's spending reaches it, until midnight Europe/Prague. The quiz (issue #39) on `/quiz` asks questions generated from the documents and
-> evaluates free-text answers with citations, under the same limits. A visitor's chat question carries a solved
-> proof-of-work CAPTCHA challenge (issue #41, L2). The production stack (issue #20) is
+> evaluates free-text answers with citations, under the same limits. A visitor's chat question and quiz requests carry a solved
+> proof-of-work CAPTCHA challenge (issues #41, #42, L2). The production stack (issue #20) is
 > `deploy/docker-compose.yml` for Coolify, deployed automatically after CI passes on `main` (issue #47).
 
 ### Core features
@@ -249,17 +249,20 @@ Notes for working in the skeleton:
   `HumanVerification.PassesAsync(Requester)` passes `Requester.Admin` and checks a `Requester.Visitor`'s base64 solution
   (well-formed, signed, not expired by `TimeProvider`, solved, then marked used through `IUsedChallenges`, in memory in
   Infrastructure until it expires); endpoints build the requester with `HttpContext.Requester(captcha)` and answer a
-  failure with `CaptchaProblems.Failed()` (403, code `captchaFailed`), so other endpoints (the L1 quiz) reuse it.
-  The chat checks it in `AskQuestionHandler.CheckAsync` after validation and the topic, before the daily cap, and the
-  rate-limit permit comes after both. Settings: `Captcha:HmacKey` (required, ≥ 32 characters; the build-time OpenAPI
+  failure with `CaptchaProblems.Failed()` (403, code `captchaFailed`). The chat checks it in
+  `AskQuestionHandler.CheckAsync` after validation and the topic, the quiz in both handlers' `PrepareAsync(requester, …)`
+  after validation and the passages (`QuizRejection.CaptchaFailed`), always before the daily cap, and the rate-limit
+  permit comes after both. Settings: `Captcha:HmacKey` (required, ≥ 32 characters; the build-time OpenAPI
   generator skips its start-up validation), `Captcha:MaxNumber` (default 100 000), `Captcha:ChallengeLifetimeMinutes`
   (default 10); Aspire generates the key and sets `MaxNumber` 10 000. API tests run with `ApiFactory.CaptchaHmacKey`
-  and `MaxNumber` 1000 (`EasyCaptcha = false` for the defaults); every chat request in them sends
-  `CaptchaApi.SolveAsync(client)`, which brute-forces a fetched challenge. The frontend's `features/captcha` module
+  and `MaxNumber` 1000 (`EasyCaptcha = false` for the defaults); every visitor's chat and quiz request in them sends
+  `CaptchaApi.SolveAsync(client)`, which brute-forces a fetched challenge (`CaptchaTests`, `QuizCaptchaTests`). The frontend's `features/captcha` module
   (`createCaptcha`, `useCaptcha`) prepares a solution when the page opens and after each request, attaches it, and on
-  `captchaFailed` retries once with a new one; a second refusal shows `strings.chat.errors.captchaFailed`. The admin
+  `captchaFailed` retries once with a new one; a second refusal shows `strings.chat.errors.captchaFailed` (the quiz:
+  `strings.quiz.errors.captchaFailed`). The chat (`useConversation`) and `QuizPage` send through `useCaptcha`; the admin
   sends none. `solveInWorkers` (altcha-lib's v1 worker via Vite's `?worker`) is mocked in `src/test/setup.ts` (jsdom has
-  no workers); MSW stubs the challenge endpoint (`src/test/captchaHandlers.ts`, also through `stubAnswer`). E2E specs and
+  no workers); MSW stubs the challenge endpoint (`src/test/captchaHandlers.ts`, also through `stubAnswer` and
+  `stubQuizQuestions`, which record each request's `captcha` apart from its body and can refuse the first ones). E2E specs and
   the stream smoke check that call the API directly solve challenges with `e2e/captcha.ts`.
 - Viewer (F3, F4): `GET /api/documents/{id}` (public, `GetDocumentHandler`) gives the details; `/file`
   serves the PDF with range requests. The frontend's `PdfViewer` (`features/viewer`, `react-pdf`,
@@ -334,7 +337,7 @@ Notes for working in the skeleton:
   against `FakeOpenRouterServer` (`ApiFactory.UseRealAiClients`). A question is checked against the cap before it takes a rate-limit permit. The frontend shows
   `dailyCapReached` beside `rateLimited` in `ChatPage`'s `describeError` (`strings.chat.errors`).
 - Quiz (L1, spec #38): `POST /api/quiz/questions` and `POST /api/quiz/evaluations` (`Endpoints/Quiz`), plain JSON,
-  no server state. Each handler has `PrepareAsync` (validation → passages → daily cap, no AI call; returns a `QuizPreparation`
+  no server state. Each handler has `PrepareAsync` (validation → passages → CAPTCHA (L2) → daily cap, no AI call; returns a `QuizPreparation`
   with a `QuizRejection` or the passages), then the endpoint takes a `QuestionRateLimiter` permit, then `GenerateAsync` /
   `EvaluateAsync` (`null` = `providerError`, 502). `GenerateQuizQuestionHandler` picks a random chunk of a ready document
   (`IQuizPassages.PickRandomAsync`, `ORDER BY random()` in `QuizPassages`) and up to `Quiz:PassagesPerQuestion` (1–10, default 3)

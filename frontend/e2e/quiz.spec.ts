@@ -3,7 +3,12 @@ import { adminPassword, logIn, needsAdminPassword, uploadPdf } from './admin'
 import { pdfWithPages } from './pdfs'
 
 // Needs the stack started with the fake OpenRouter (`npm run fake:openrouter`, see README), which answers the
-// quiz's prompts: a fixed question, and a partly correct evaluation citing passage [1].
+// quiz's prompts: a fixed question, and a partly correct evaluation citing passage [1]. As a visitor, the page
+// solves a real CAPTCHA challenge (L2, low difficulty in Aspire) for each request.
+
+/** Whether a quiz request carried a CAPTCHA solution (base64 JSON with the solved number). */
+const solvedNumber = (captcha: unknown) =>
+  typeof captcha === 'string' ? (JSON.parse(atob(captcha)) as { number: unknown }).number : null
 
 test('a quiz question is answered, evaluated, and its citation opens the passage highlighted', async ({
   page,
@@ -21,14 +26,23 @@ test('a quiz question is answered, evaluated, and its citation opens the passage
 
   await page.getByRole('link', { name: 'Kvíz' }).click()
   await expect(page.getByRole('heading', { level: 1, name: 'Kvíz' })).toBeVisible()
+  const questionResponse = page.waitForResponse('**/api/quiz/questions')
   await page.getByRole('button', { name: 'Začít kvíz' }).click()
+  const questionRequest = (await questionResponse).request()
+  expect((await questionResponse).status()).toBe(200)
+  expect(solvedNumber(questionRequest.postDataJSON().captcha)).toEqual(expect.any(Number))
 
   await expect(
     page.getByRole('heading', { name: 'Co říkají studijní materiály o tomto tématu?' }),
   ).toBeVisible()
   await expect(page.getByRole('button', { name: 'Odeslat odpověď' })).toBeDisabled()
   await page.getByLabel('Vaše odpověď').fill('Je to tabulka čísel.')
+  const evaluationResponse = page.waitForResponse('**/api/quiz/evaluations')
   await page.getByRole('button', { name: 'Odeslat odpověď' }).click()
+  expect((await evaluationResponse).status()).toBe(200)
+  expect(solvedNumber((await evaluationResponse).request().postDataJSON().captcha)).toEqual(
+    expect.any(Number),
+  )
 
   const evaluation = page.getByRole('article', { name: 'Hodnocení' })
   await expect(evaluation.getByText('Částečně správně')).toBeVisible()

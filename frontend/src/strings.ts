@@ -98,6 +98,8 @@ export const strings = {
       answerTooLong: (maxLength: number) =>
         `Odpověď je příliš dlouhá. Zkraťte ji prosím na nejvýše ${maxLength} znaků.`,
       invalidQuiz: 'Otázku se nepodařilo ohodnotit. Vyžádejte si prosím novou otázku.',
+      /** The CAPTCHA solution was refused twice (L2); a reload starts over with a new challenge. */
+      captchaFailed: 'Nepodařilo se ověřit, že kvíz používá člověk. Načtěte prosím stránku znovu.',
       failed: 'Kvíz se nepodařilo načíst. Zkuste to prosím znovu.',
     },
   },

@@ -5,23 +5,31 @@ import { AnswerRequestError } from '../chat/answerStream'
 export const maxAnswerLength = 2000
 
 /**
- * Asks for a new quiz question (L1). Rejects with an {@link AnswerRequestError} carrying the problem's
- * `code` (and `retryAt` for a limit) when no question comes back.
+ * Asks for a new quiz question (L1), with a visitor's CAPTCHA solution (L2; `undefined` for the admin). Rejects
+ * with an {@link AnswerRequestError} carrying the problem's `code` (and `retryAt` for a limit) when no question
+ * comes back.
  */
-export async function generateQuestion(signal?: AbortSignal): Promise<QuizQuestion> {
-  const { data, error } = await api.POST('/api/quiz/questions', { body: {}, signal })
+export async function generateQuestion(
+  captcha: string | undefined,
+  signal?: AbortSignal,
+): Promise<QuizQuestion> {
+  const { data, error } = await api.POST('/api/quiz/questions', { body: { captcha }, signal })
   if (data === undefined) throw AnswerRequestError.fromProblem(error)
   return data
 }
 
-/** Has the answer to a quiz question evaluated; the question and its chunk ids go back as they came. */
+/**
+ * Has the answer to a quiz question evaluated; the question and its chunk ids go back as they came, with a
+ * visitor's CAPTCHA solution.
+ */
 export async function evaluateAnswer(
   question: QuizQuestion,
   answer: string,
+  captcha: string | undefined,
   signal?: AbortSignal,
 ): Promise<QuizEvaluation> {
   const { data, error } = await api.POST('/api/quiz/evaluations', {
-    body: { question: question.question, chunkIds: question.chunkIds, answer },
+    body: { question: question.question, chunkIds: question.chunkIds, answer, captcha },
     signal,
   })
   if (data === undefined) throw AnswerRequestError.fromProblem(error)

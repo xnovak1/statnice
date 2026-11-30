@@ -1,6 +1,7 @@
 import { type FormEvent, useEffect, useRef, useState } from 'react'
 import type { Citation, QuizEvaluation, QuizQuestion, QuizVerdict } from '../../api/client'
 import { strings } from '../../strings'
+import { useCaptcha } from '../captcha/useCaptcha'
 import { Answer } from '../chat/Answer'
 import { AnswerRequestError } from '../chat/answerStream'
 import { askAgainAt } from '../chat/askAgainAt'
@@ -22,7 +23,8 @@ type Failure = { code: string; retryAt: number | null }
 /**
  * Quiz mode (L1): the visitor gets a question generated from the documents, answers it in free text and
  * reads the evaluation, whose citations open the cited passages in the viewer. The score lives only in this
- * page's state: the server stores no quiz, and the browser keeps none either.
+ * page's state: the server stores no quiz, and the browser keeps none either. A visitor's requests carry a CAPTCHA
+ * solution (L2), retried once with a new one when the server refuses it.
  */
 export function QuizPage() {
   const [stage, setStage] = useState<Stage>({ kind: 'idle' })
@@ -31,6 +33,7 @@ export function QuizPage() {
   const [score, setScore] = useState({ correct: 0, answered: 0 })
   const [openCitation, setOpenCitation] = useState<Citation | null>(null)
   const inFlight = useRef<AbortController | null>(null)
+  const captcha = useCaptcha()
 
   useEffect(() => () => inFlight.current?.abort(), [])
 
@@ -46,7 +49,7 @@ export function QuizPage() {
     setStage({ kind: 'generating' })
     setDraft('')
     try {
-      const question = await generateQuestion(signal)
+      const question = await captcha.send((solution) => generateQuestion(solution, signal))
       setStage({ kind: 'question', question })
     } catch (error) {
       if (signal.aborted) return
@@ -63,7 +66,9 @@ export function QuizPage() {
     const signal = begin()
     setStage({ kind: 'evaluating', question, answer })
     try {
-      const evaluation = await evaluateAnswer(question, answer, signal)
+      const evaluation = await captcha.send((solution) =>
+        evaluateAnswer(question, answer, solution, signal),
+      )
       setStage({ kind: 'evaluated', question, answer, evaluation })
       setScore((s) => ({
         correct: s.correct + (evaluation.verdict === 'correct' ? 1 : 0),
@@ -249,6 +254,8 @@ function describeFailure({ code, retryAt }: Failure): string {
       return strings.quiz.errors.answerTooLong(maxAnswerLength)
     case 'invalidQuiz':
       return strings.quiz.errors.invalidQuiz
+    case 'captchaFailed':
+      return strings.quiz.errors.captchaFailed
     default:
       return strings.quiz.errors.failed
   }
