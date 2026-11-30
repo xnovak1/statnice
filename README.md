@@ -13,7 +13,9 @@ your documents**, using Retrieval-Augmented Generation (RAG).
 > document's section), highlighted. Follow-up questions are answered in the context of
 > the conversation, and conversations are kept only in the browser (`localStorage`), listed in a
 > history sidebar and can be cleared. Each visitor's IP address may ask 20 questions per hour
-> (configurable; the logged-in admin is not limited). It deploys to Coolify with Docker Compose (see
+> (configurable; the logged-in admin is not limited). On the quiz page (`/quiz`) a visitor answers questions
+> generated from the documents and gets an evaluation (correct / partly correct / incorrect) with cited
+> feedback; the quiz shares the limits of the chat. It deploys to Coolify with Docker Compose (see
 > [Deploy to Coolify](#deploy-to-coolify)). The other features in [`features.md`](./features.md) come next.
 
 ## Features (planned)
@@ -24,6 +26,7 @@ See [`features.md`](./features.md) for the detailed list of use cases and featur
   - **HTML**
   - **Microsoft Word** (`.doc`, `.docx`) — automatically converted to PDF on upload
 - 💬 Chat with an AI assistant grounded in the uploaded materials
+- 📝 Quiz: questions generated from the materials, free-text answers evaluated with citations
 - 🔎 Semantic search over document chunks via vector embeddings
 - 📚 Answers with citations pointing to the source document and page
 
@@ -84,7 +87,7 @@ startup and creates the admin account from the configured credentials if it does
 log in at <http://localhost:5173/login> to reach the admin area (`/admin`), where PDF, HTML and Word files are
 uploaded, deleted and re-indexed after a settings change (the API also logs a warning at startup when
 documents are outdated); the public list is at `/documents` (each document opens in the viewer at
-`/documents/<id>`, `?page=n` for a page) and the chat at `/chat`. There is no registration. All configuration keys are listed in [`.env.example`](./.env.example).
+`/documents/<id>`, `?page=n` for a page), the chat at `/chat` and the quiz at `/quiz`. There is no registration. All configuration keys are listed in [`.env.example`](./.env.example).
 
 ### Test
 ```bash

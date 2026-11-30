@@ -7,7 +7,8 @@ namespace Statnice.Api.Tests;
 
 /// <summary>
 /// Stands in for OpenRouter at the chat port: records every prompt it receives and streams
-/// <see cref="Answer"/> back in the given pieces, the last of them reporting <see cref="Cost"/> like the real adapter.
+/// <see cref="Answer"/> back in the given pieces, the last of them reporting <see cref="Cost"/> like the real adapter, or
+/// returns it in one piece when the response is not streamed (the quiz).
 /// </summary>
 public sealed class FakeChatClient(string modelId) : IChatClient
 {
@@ -34,14 +35,35 @@ public sealed class FakeChatClient(string modelId) : IChatClient
     /// <summary>The single prompt sent so far.</summary>
     public IReadOnlyList<ChatMessage> Prompt => Assert.Single(Prompts);
 
-    public Task<ChatResponse> GetResponseAsync(
-        IEnumerable<ChatMessage> messages, ChatOptions? options = null, CancellationToken cancellationToken = default) =>
-        throw new NotSupportedException("Answers are streamed.");
+    /// <summary>The options of every call, in the order of <see cref="Prompts"/>.</summary>
+    public ConcurrentQueue<ChatOptions?> Options { get; } = new();
+
+    /// <summary>A response that is not streamed: <see cref="Answer"/> in one piece, reporting <see cref="Cost"/>.</summary>
+    public async Task<ChatResponse> GetResponseAsync(
+        IEnumerable<ChatMessage> messages, ChatOptions? options = null, CancellationToken cancellationToken = default)
+    {
+        Prompts.Enqueue([.. messages]);
+        Options.Enqueue(options);
+        if (Failure is not null)
+        {
+            throw Failure;
+        }
+
+        await Task.Yield();
+        var response = new ChatResponse(new ChatMessage(ChatRole.Assistant, string.Concat(Answer))) { ModelId = modelId };
+        if (Cost is { } cost)
+        {
+            response.AdditionalProperties = new() { [ProviderCost.PropertyName] = cost };
+        }
+
+        return response;
+    }
 
     public async IAsyncEnumerable<ChatResponseUpdate> GetStreamingResponseAsync(
         IEnumerable<ChatMessage> messages, ChatOptions? options = null, [EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
         Prompts.Enqueue([.. messages]);
+        Options.Enqueue(options);
         if (Failure is not null && FailAfter is null)
         {
             throw Failure;

@@ -5,6 +5,7 @@ export const strings = {
   nav: {
     label: 'Hlavní navigace',
     chat: 'Chat',
+    quiz: 'Kvíz',
     documents: 'Dokumenty',
     admin: 'Správa',
     adminTopics: 'Témata',
@@ -69,6 +70,34 @@ export const strings = {
     /** When a limit lets the visitor ask again: the time, with the date when it is not today. */
     askAgainAt: (time: string, date: string | null) =>
       date === null ? `v ${time}` : `${date} v ${time}`,
+  },
+  /** Quiz mode (L1): a question from the documents, the visitor's answer and its evaluation. */
+  quiz: {
+    heading: 'Kvíz',
+    intro:
+      'Asistent vám položí otázku z nahraných studijních materiálů a ohodnotí vaši odpověď. U hodnocení uvede, kde si chybějící látku přečíst. Odpovídat můžete česky nebo anglicky.',
+    start: 'Začít kvíz',
+    generating: 'Připravuji otázku…',
+    question: 'Otázka',
+    answer: 'Vaše odpověď',
+    placeholder: 'Odpovězte vlastními slovy, jako u zkoušky.',
+    submit: 'Odeslat odpověď',
+    evaluating: 'Hodnotím odpověď…',
+    evaluation: 'Hodnocení',
+    yourAnswer: 'Vaše odpověď',
+    skip: 'Přeskočit',
+    next: 'Další otázka',
+    retry: 'Zkusit znovu',
+    /** How many of the evaluated answers were correct in this quiz. */
+    score: (correct: number, answered: number) => `Správně: ${correct} / ${answered}`,
+    verdicts: { correct: 'Správně', partial: 'Částečně správně', incorrect: 'Špatně' },
+    errors: {
+      emptyAnswer: 'Napište prosím odpověď.',
+      answerTooLong: (maxLength: number) =>
+        `Odpověď je příliš dlouhá. Zkraťte ji prosím na nejvýše ${maxLength} znaků.`,
+      invalidQuiz: 'Otázku se nepodařilo ohodnotit. Vyžádejte si prosím novou otázku.',
+      failed: 'Kvíz se nepodařilo načíst. Zkuste to prosím znovu.',
+    },
   },
   /** The in-app PDF viewer: a document from the list, or a cited passage (F3, F4). */
   viewer: {

@@ -19,7 +19,8 @@ the basis of uploaded school coursework**, using Retrieval-Augmented Generation 
 > chat on `/chat`, optionally limited to one exam topic, with follow-up questions answered over SSE with citations that open the cited
 > passage highlighted; conversations are kept only in the browser, listed in a history sidebar; each visitor's
 > address may ask 20 questions per hour (the admin is not limited), and a daily cap on AI cost (issue #19)
-> refuses every question once the day's spending reaches it, until midnight Europe/Prague. The production stack (issue #20) is
+> refuses every question once the day's spending reaches it, until midnight Europe/Prague. The quiz (issue #39) on `/quiz` asks questions generated from the documents and
+> evaluates free-text answers with citations, under the same limits. The production stack (issue #20) is
 > `deploy/docker-compose.yml` for Coolify.
 
 ### Core features
@@ -102,7 +103,7 @@ it in dependency injection (composition root).
 | Project                   | Contains                                                         | May depend on |
 |---------------------------|------------------------------------------------------------------|---------------|
 | `Statnice.Domain`         | Entities and value objects (Document, Chunk, ExamTopic, Citation, …) and their invariants; no framework code | nothing |
-| `Statnice.Application`    | Use cases (ask a question, upload/delete a document, manage topics, re-index), ports (interfaces such as `IDocumentRepository`, `IFileStorage`, `IPdfConverter`, `IPdfTextExtractor`, `IHtmlTextExtractor`, `IUsageLedger`), the chunker and citation mapping | Domain, `Microsoft.Extensions.AI.Abstractions`, `Microsoft.Extensions.Logging.Abstractions`, `Microsoft.Extensions.Options` |
+| `Statnice.Application`    | Use cases (ask a question, generate/evaluate a quiz question, upload/delete a document, manage topics, re-index), ports (interfaces such as `IDocumentRepository`, `IFileStorage`, `IPdfConverter`, `IPdfTextExtractor`, `IHtmlTextExtractor`, `IUsageLedger`, `IQuizPassages`), the chunker and citation mapping | Domain, `Microsoft.Extensions.AI.Abstractions`, `Microsoft.Extensions.Logging.Abstractions`, `Microsoft.Extensions.Options` |
 | `Statnice.Infrastructure` | Adapters for the ports: EF Core `DbContext`, migrations and pgvector, ASP.NET Identity stores, OpenRouter clients, PdfPig, AngleSharp/HtmlSanitizer, Gotenberg client, file storage on the volume | Application, Domain |
 | `Statnice.Api`            | Minimal API endpoints, request/response contracts, SSE, auth, rate limiting, OpenAPI, DI composition | Application (+ Infrastructure for DI only) |
 
@@ -298,6 +299,23 @@ Notes for working in the skeleton:
   `FakeEmbeddingGenerator.CostPerCall`, move time with `ApiFactory.Clock` (`FakeClock.Set`/`Advance`), and test the real adapters
   against `FakeOpenRouterServer` (`ApiFactory.UseRealAiClients`). A question is checked against the cap before it takes a rate-limit permit. The frontend shows
   `dailyCapReached` beside `rateLimited` in `ChatPage`'s `describeError` (`strings.chat.errors`).
+- Quiz (F10, from L1 of spec #38): `POST /api/quiz/questions` and `POST /api/quiz/evaluations` (`Endpoints/Quiz`), plain JSON,
+  no server state. Each handler has `PrepareAsync` (validation → passages → daily cap, no AI call; returns a `QuizPreparation`
+  with a `QuizRejection` or the passages), then the endpoint takes a `QuestionRateLimiter` permit, then `GenerateAsync` /
+  `EvaluateAsync` (`null` = `providerError`, 502). `GenerateQuizQuestionHandler` picks a random chunk of a ready document
+  (`IQuizPassages.PickRandomAsync`, `ORDER BY random()` in `QuizPassages`) and up to `Quiz:PassagesPerQuestion` (1–10, default 3)
+  consecutive chunks around it (`QuizPassageWindow.Around`, with the injected `Random`, `Random.Shared` in production; Application
+  tests pass a fixed one); the response carries the `chunkIds`. `EvaluateQuizAnswerHandler` re-loads the chunks by id in the
+  order given (`invalidQuiz` for missing/repeated/too many ids or an empty/too long question, `emptyAnswer`, `answerTooLong`
+  over 2000 characters, `quizSourcesGone` 409 when a chunk is gone), asks for structured output (`ChatResponseFormat.ForJsonSchema`
+  with `verdict` and `feedback`; anything else is `providerError`) and runs the feedback through `CitationFilter`, so citations
+  have the chat's `CitationResponse` shape. Prompts are `PromptBuilder.BuildQuizQuestion`/`BuildQuizEvaluation`
+  (`PromptBuilder.Quiz.cs`): same `<source>` fences, the browser's question and the answer in escaped `<question>`/`<answer>`.
+  Costs are recorded as `QuizQuestion`/`QuizEvaluation` (in a `finally`, as for the chat). The frontend's `features/quiz`
+  (`QuizPage`, `quizApi.ts` on the typed client; problems become `AnswerRequestError.fromProblem`) reuses `Answer` for the
+  feedback and `CitationViewer`; the score is component state. `FakeChatClient.GetResponseAsync` returns `Answer` in one piece
+  and records `Options`; `FakeOpenRouterServer` and `e2e/fake-openrouter.ts` answer non-streamed calls (the latter tells the quiz
+  prompts apart by their system message). MSW stubs are in `src/test/quizHandlers.ts`; the e2e spec is `e2e/quiz.spec.ts`.
 - Running the stack without an OpenRouter key: point `OpenRouter:BaseUrl` at any
   OpenAI-compatible endpoint with `/embeddings` (1536-dimensional vectors) and streaming
   `/chat/completions`.

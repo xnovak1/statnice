@@ -56,6 +56,8 @@ public sealed class StartupConfigurationTests
     [InlineData("OpenRouter:ChatModel", " ", "'OpenRouter:ChatModel' is required")]
     [InlineData("Retrieval:TopK", "0", "'Retrieval:TopK' must be between 1 and 50")]
     [InlineData("Retrieval:TopK", "51", "'Retrieval:TopK' must be between 1 and 50")]
+    [InlineData("Quiz:PassagesPerQuestion", "0", "'Quiz:PassagesPerQuestion' must be between 1 and 10")]
+    [InlineData("Quiz:PassagesPerQuestion", "11", "'Quiz:PassagesPerQuestion' must be between 1 and 10")]
     [InlineData("CostCap:DailyLimit", "0", "'CostCap:DailyLimit' must be a positive amount of US dollars")]
     [InlineData("CostCap:DailyLimit", "-0.5", "'CostCap:DailyLimit' must be a positive amount of US dollars")]
     [InlineData("Storage:Path", null, "'Storage:Path' is required")]

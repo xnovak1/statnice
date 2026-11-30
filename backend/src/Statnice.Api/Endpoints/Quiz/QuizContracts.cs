@@ -1,0 +1,49 @@
+using Statnice.Api.Endpoints.Chat;
+
+namespace Statnice.Api.Endpoints.Quiz;
+
+/// <summary>A request for a new quiz question; it has no settings yet, so an empty object.</summary>
+public sealed record GenerateQuizQuestionRequest;
+
+/// <summary>
+/// A quiz question in Czech, with the ids of the chunks it was generated from. Send both back with the answer:
+/// the server stores no quiz.
+/// </summary>
+public sealed record QuizQuestionResponse(string Question, IReadOnlyList<Guid> ChunkIds);
+
+/// <summary>
+/// The visitor's answer to a quiz question: the <c>question</c> and <c>chunkIds</c> exactly as
+/// <c>POST /api/quiz/questions</c> returned them, and the <c>answer</c>, in Czech or English.
+/// </summary>
+public sealed record EvaluateQuizAnswerRequest(string? Question, IReadOnlyList<Guid>? ChunkIds, string? Answer);
+
+/// <summary>
+/// How the answer did: the <see cref="Verdict"/>, the <see cref="Feedback"/> in Markdown (in the language of the
+/// answer) with <c>[n]</c> markers, and what each marker points to, like the chat's <c>citations</c> event.
+/// </summary>
+public sealed record QuizEvaluationResponse(
+    QuizVerdictResponse Verdict, string Feedback, IReadOnlyList<CitationResponse> Citations);
+
+public enum QuizVerdictResponse
+{
+    Correct,
+    Partial,
+    Incorrect,
+}
+
+/// <summary>The machine-readable <c>code</c> of a rejected quiz request's problem response.</summary>
+public static class QuizRejectionCodes
+{
+    public const string EmptyAnswer = "emptyAnswer";
+    public const string AnswerTooLong = "answerTooLong";
+    public const string InvalidQuiz = "invalidQuiz";
+
+    /// <summary>No ready document to generate a question from (409).</summary>
+    public const string NoPassages = "noPassages";
+
+    /// <summary>A passage of the quiz question no longer exists (409); ask for a new question.</summary>
+    public const string QuizSourcesGone = "quizSourcesGone";
+
+    /// <summary>The AI provider failed or answered with something unusable (502).</summary>
+    public const string ProviderError = AnswerErrorCodes.ProviderError;
+}

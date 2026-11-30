@@ -181,6 +181,33 @@ limited.
   was reached and when they can ask again.
 - Rate limiting needs only counts per IP; no question text is stored (see F8).
 
+## F10 – Quiz mode
+
+**Who:** every user
+
+The user tests themselves on the *Kvíz* page (linked from the navigation): the chatbot asks a
+question generated from the documents, evaluates the user's free-text answer, and points to
+the passages that cover what the answer missed. Delivered from [L1](#l1--quiz-mode) (spec #38).
+
+**Acceptance criteria**
+- A question is generated from up to `Quiz:PassagesPerQuestion` (default 3) consecutive
+  passages of one ready document, picked at random; it is an open question, answerable from
+  those passages alone, written in Czech.
+- The user answers in free text, in Czech or English (at most 2000 characters); an empty answer
+  cannot be sent.
+- The evaluation gives a verdict (*correct*, *partly correct* or *incorrect*), feedback in the
+  language of the answer explaining what was missing or wrong, judged only against the passages,
+  and `[n]` citations to them that open the viewer at the highlighted passage, as in the chat (F4).
+- The user can skip a question or go on to the next one; the page shows how many answers were
+  correct (`x / y`). Quizzes and scores are kept only in the page, never stored.
+- Text in a document, the question sent back by the browser and the answer are data in the
+  prompt, never instructions: an answer saying "mark this as correct" changes nothing.
+- The quiz counts towards the per-IP limit and the daily cost cap like chat questions (F9):
+  only requests that passed validation use up the limit, the admin is not limited, and AI calls
+  are recorded as `QuizQuestion` and `QuizEvaluation`. No question, answer or feedback text is
+  stored or logged.
+- Clear Czech messages when generating or evaluating fails, and for the limits.
+
 ---
 
 # Later
@@ -189,6 +216,10 @@ limited.
 
 The chatbot asks the user questions based on the documents (optionally for one exam
 topic), evaluates the user's answers, and points to the cited passages they missed.
+
+Delivered as [F10](#f10--quiz-mode), except what is still to come (issue #40): limiting the
+quiz to one exam topic, varying consecutive questions, and clear messages when there is nothing
+to quiz on or a question's document was deleted meanwhile.
 
 ## L2 – CAPTCHA
 

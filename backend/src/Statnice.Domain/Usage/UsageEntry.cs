@@ -11,6 +11,12 @@ public enum AiCallKind
 
     /// <summary>Embedding a document's chunks, at upload or re-indexing.</summary>
     DocumentEmbedding,
+
+    /// <summary>Generating a quiz question (L1).</summary>
+    QuizQuestion,
+
+    /// <summary>Evaluating the answer to a quiz question (L1).</summary>
+    QuizEvaluation,
 }
 
 /// <summary>

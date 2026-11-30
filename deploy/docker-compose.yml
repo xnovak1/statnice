@@ -43,6 +43,7 @@ services:
       Chunking__Length: ${Chunking__Length:-512}
       Chunking__Overlap: ${Chunking__Overlap:-64}
       Retrieval__TopK: ${Retrieval__TopK:-8}
+      Quiz__PassagesPerQuestion: ${Quiz__PassagesPerQuestion:-3}
       QuestionRateLimit__PermitLimit: ${QuestionRateLimit__PermitLimit:-20}
       QuestionRateLimit__WindowMinutes: ${QuestionRateLimit__WindowMinutes:-60}
       CostCap__DailyLimit: ${CostCap__DailyLimit:-1.00}
