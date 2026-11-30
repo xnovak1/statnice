@@ -29,6 +29,7 @@ internal static class QuizEndpoints
 
         quiz.MapPost("/questions", GenerateQuestion)
             .WithName("GenerateQuizQuestion")
+            .ProducesProblem(StatusCodes.Status400BadRequest)
             .ProducesProblem(StatusCodes.Status403Forbidden)
             .ProducesProblem(StatusCodes.Status409Conflict)
             .ProducesProblem(StatusCodes.Status429TooManyRequests)
@@ -36,7 +37,11 @@ internal static class QuizEndpoints
             .WithSummary("Generates a quiz question from a few consecutive passages of a random ready document.")
             .WithDescription(
                 "Returns the question (in Czech) and the ids of the chunks it was generated from; send both back with " +
-                "the answer. Without any ready document it is rejected with 409 and code `noPassages`. " + LimitsDescription);
+                "the answer. With `topicId`, only the documents of that exam topic are used; an unknown topic is rejected " +
+                "with code `unknownTopic`. `excludeChunkIds` (the chunks already used in this quiz, at most " +
+                $"{GenerateQuizQuestionHandler.MaxExcludedChunks}; more is rejected with code `invalidQuiz`) are avoided " +
+                "while other chunks exist. Without any ready document (in the topic) it is rejected with 409 and code " +
+                "`noPassages`. " + LimitsDescription);
 
         quiz.MapPost("/evaluations", EvaluateAnswer)
             .WithName("EvaluateQuizAnswer")
@@ -59,7 +64,10 @@ internal static class QuizEndpoints
     private static async Task<Results<Ok<QuizQuestionResponse>, ProblemHttpResult>> GenerateQuestion(
         GenerateQuizQuestionRequest request, GenerateQuizQuestionHandler handler, QuestionRateLimiter rateLimiter, HttpContext context)
     {
-        var preparation = await handler.PrepareAsync(context.Requester(request.Captcha), context.RequestAborted);
+        var preparation = await handler.PrepareAsync(
+            context.Requester(request.Captcha),
+            new QuizQuestionRequest(request.TopicId, request.ExcludeChunkIds),
+            context.RequestAborted);
         if (preparation.Rejection is { } rejection)
         {
             return Rejected(rejection);
@@ -113,6 +121,7 @@ internal static class QuizEndpoints
             $"The answer is longer than {EvaluateQuizAnswerHandler.MaxAnswerLength} characters."),
         QuizRejection.InvalidQuiz => Problem(
             QuizRejectionCodes.InvalidQuiz, "The quiz question or its chunk ids are not ones the quiz returned."),
+        QuizRejection.UnknownTopic => Problem(QuestionRejectionCodes.UnknownTopic, "There is no such topic."),
         QuizRejection.NoPassages => Problem(
             QuizRejectionCodes.NoPassages, "There is no ready document to ask about.", StatusCodes.Status409Conflict),
         QuizRejection.SourcesGone => Problem(

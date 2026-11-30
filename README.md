@@ -14,7 +14,7 @@ your documents**, using Retrieval-Augmented Generation (RAG).
 > the conversation, and conversations are kept only in the browser (`localStorage`), listed in a
 > history sidebar and can be cleared. Each visitor's IP address may ask 20 questions per hour
 > (configurable; the logged-in admin is not limited). On the quiz page (`/quiz`) a visitor answers questions
-> generated from the documents and gets an evaluation (correct / partly correct / incorrect) with cited
+> generated from the documents (optionally of one exam topic) and gets an evaluation (correct / partly correct / incorrect) with cited
 > feedback; the quiz shares the limits of the chat. Each visitor's chat question and quiz request carries a
 > proof-of-work CAPTCHA challenge that the browser solves in the background. Every merge to `main` that passes CI is deployed
 > to Coolify automatically (see [Deploy to Coolify](#deploy-to-coolify)). The other features in [`features.md`](./features.md) come next.

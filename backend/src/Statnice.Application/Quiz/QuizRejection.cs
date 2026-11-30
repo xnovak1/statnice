@@ -13,9 +13,13 @@ public enum QuizRejection
 
     /// <summary>
     /// The quiz question sent back is empty or too long, or its chunk ids are missing, repeated or more than
-    /// <see cref="QuizOptions.PassagesPerQuestion"/>; the browser never sends such a quiz.
+    /// <see cref="QuizOptions.PassagesPerQuestion"/>, or a request for a question excludes more than
+    /// <see cref="GenerateQuizQuestionHandler.MaxExcludedChunks"/> chunks; the browser never sends such a quiz.
     /// </summary>
     InvalidQuiz,
+
+    /// <summary>The exam topic to limit the quiz to does not exist.</summary>
+    UnknownTopic,
 
     /// <summary>There is no ready document to generate a question from.</summary>
     NoPassages,

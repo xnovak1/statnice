@@ -90,6 +90,7 @@ export const strings = {
     skip: 'Přeskočit',
     next: 'Další otázka',
     retry: 'Zkusit znovu',
+    newQuestion: 'Nová otázka',
     /** How many of the evaluated answers were correct in this quiz. */
     score: (correct: number, answered: number) => `Správně: ${correct} / ${answered}`,
     verdicts: { correct: 'Správně', partial: 'Částečně správně', incorrect: 'Špatně' },
@@ -100,6 +101,11 @@ export const strings = {
       invalidQuiz: 'Otázku se nepodařilo ohodnotit. Vyžádejte si prosím novou otázku.',
       /** The CAPTCHA solution was refused twice (L2); a reload starts over with a new challenge. */
       captchaFailed: 'Nepodařilo se ověřit, že kvíz používá člověk. Načtěte prosím stránku znovu.',
+      noPassages: 'Zatím nejsou připravené žádné dokumenty, ze kterých by šlo položit otázku.',
+      noPassagesInTopic:
+        'K tomuto tématu zatím nejsou připravené žádné dokumenty, ze kterých by šlo položit otázku. Vyberte prosím jiné téma.',
+      sourcesGone:
+        'Dokument, ze kterého otázka vznikla, mezitím někdo smazal. Vyžádejte si prosím novou otázku.',
       failed: 'Kvíz se nepodařilo načíst. Zkuste to prosím znovu.',
     },
   },

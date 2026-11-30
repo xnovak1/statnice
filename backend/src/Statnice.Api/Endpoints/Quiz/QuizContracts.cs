@@ -4,10 +4,13 @@ using Statnice.Api.Endpoints.Chat;
 namespace Statnice.Api.Endpoints.Quiz;
 
 /// <summary>
-/// A request for a new quiz question. <c>captcha</c> is the solution of a challenge from
+/// A request for a new quiz question: <c>topicId</c> limits it to that exam topic's documents (omit it for all
+/// documents, those with no topic included); <c>excludeChunkIds</c> lists the chunk ids already used in this quiz (at
+/// most 50), avoided while other chunks exist. <c>captcha</c> is the solution of a challenge from
 /// <c>GET /api/captcha/challenge</c>, required from everyone but the logged-in admin.
 /// </summary>
-public sealed record GenerateQuizQuestionRequest(string? Captcha = null);
+public sealed record GenerateQuizQuestionRequest(
+    Guid? TopicId = null, IReadOnlyList<Guid>? ExcludeChunkIds = null, string? Captcha = null);
 
 /// <summary>
 /// A quiz question in Czech, with the ids of the chunks it was generated from. Send both back with the answer:
