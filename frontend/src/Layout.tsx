@@ -20,6 +20,9 @@ export function Layout() {
           <NavLink to={paths.chat} className={navLinkClassName}>
             {strings.nav.chat}
           </NavLink>
+          <NavLink to={paths.quiz} className={navLinkClassName}>
+            {strings.nav.quiz}
+          </NavLink>
           <NavLink to={paths.documents} className={navLinkClassName}>
             {strings.nav.documents}
           </NavLink>

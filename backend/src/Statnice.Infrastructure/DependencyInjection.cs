@@ -12,6 +12,7 @@ using Statnice.Application.Captcha;
 using Statnice.Application.Chat;
 using Statnice.Application.Documents;
 using Statnice.Application.Documents.Processing;
+using Statnice.Application.Quiz;
 using Statnice.Application.SystemStatus;
 using Statnice.Application.Topics;
 using Statnice.Application.Usage;
@@ -21,6 +22,7 @@ using Statnice.Infrastructure.Chat;
 using Statnice.Infrastructure.Documents;
 using Statnice.Infrastructure.Identity;
 using Statnice.Infrastructure.Persistence;
+using Statnice.Infrastructure.Quiz;
 using Statnice.Infrastructure.Topics;
 using Statnice.Infrastructure.Usage;
 
@@ -67,6 +69,7 @@ public static class DependencyInjection
         services.AddSingleton<IHtmlTextExtractor, AngleSharpHtmlTextExtractor>();
         services.AddSingleton<ITokenCounter, TiktokenTokenCounter>();
         services.AddScoped<IPassageSearch, PassageSearch>();
+        services.AddScoped<IQuizPassages, QuizPassages>();
         services.AddHostedService<OutdatedDocumentsWarning>();
         services.AddGotenberg(configuration);
     }

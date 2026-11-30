@@ -11,6 +11,7 @@ using Statnice.Application.Captcha;
 using Statnice.Application.Chat;
 using Statnice.Application.Documents;
 using Statnice.Application.Documents.Processing;
+using Statnice.Application.Quiz;
 using Statnice.Application.SystemStatus;
 using Statnice.Application.Topics;
 using Statnice.Application.Usage;
@@ -40,6 +41,7 @@ internal static class StatniceRegistration
 
         // Use cases are plain handler classes (ADR-0006); register each one here.
         builder.Services.AddScoped<GetSystemStatusHandler>();
+        builder.Services.AddOptions<BuildOptions>().Bind(builder.Configuration.GetSection(BuildOptions.SectionName));
         builder.Services.AddScoped<EnsureAdminAccountHandler>();
         builder.Services.AddScoped<LogInHandler>();
         builder.Services.TryAddSingleton(TimeProvider.System);
@@ -50,6 +52,7 @@ internal static class StatniceRegistration
         builder.AddDocumentUseCases();
         builder.AddTopicUseCases();
         builder.AddChatUseCases();
+        builder.AddQuizUseCases();
 
         // The build-time OpenAPI generator starts the app without a database; adapters are not needed for it.
         if (!IsGeneratingOpenApiDocument())
@@ -128,6 +131,19 @@ internal static class StatniceRegistration
         builder.Services.AddSingleton<IValidateOptions<RetrievalOptions>, RetrievalOptionsValidator>();
 
         builder.Services.AddScoped<AskQuestionHandler>();
+    }
+
+    private static void AddQuizUseCases(this WebApplicationBuilder builder)
+    {
+        builder.Services.AddOptions<QuizOptions>()
+            .Bind(builder.Configuration.GetSection(QuizOptions.SectionName))
+            .ValidateOnStart();
+        builder.Services.AddSingleton<IValidateOptions<QuizOptions>, QuizOptionsValidator>();
+
+        // The quiz's random source; Random.Shared is safe to use from every request at once.
+        builder.Services.TryAddSingleton(Random.Shared);
+        builder.Services.AddScoped<GenerateQuizQuestionHandler>();
+        builder.Services.AddScoped<EvaluateQuizAnswerHandler>();
     }
 
     /// <summary>Cookie authentication for the single admin (F7); Identity itself is registered by Infrastructure.</summary>

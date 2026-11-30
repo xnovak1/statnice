@@ -181,14 +181,58 @@ limited.
   was reached and when they can ask again.
 - Rate limiting needs only counts per IP; no question text is stored (see F8).
 
+## L1 – Quiz mode
+**Who:** every user
+
+The user tests themselves on the *Kvíz* page (linked from the navigation): the chatbot asks a
+question generated from the documents, evaluates the user's free-text answer, and points to
+the passages that cover what the answer missed (spec #38, issue #39). Still to come (issue #40):
+limiting the quiz to one exam topic, varying consecutive questions, and clear messages when there
+is nothing to quiz on or a question's document was deleted meanwhile.
+
+**Acceptance criteria**
+- A question is generated from up to `Quiz:PassagesPerQuestion` (default 3) consecutive
+  passages of one ready document, picked at random; it is an open question, answerable from
+  those passages alone, written in Czech.
+- The user answers in free text, in Czech or English (at most 2000 characters); an empty answer
+  cannot be sent.
+- The evaluation gives a verdict (*correct*, *partly correct* or *incorrect*), feedback in the
+  language of the answer explaining what was missing or wrong, judged only against the passages,
+  and `[n]` citations to them that open the viewer at the highlighted passage, as in the chat (F4).
+- The user can skip a question or go on to the next one; the page shows how many answers were
+  correct (`x / y`). Quizzes and scores are kept only in the page, never stored.
+- Text in a document, the question sent back by the browser and the answer are data in the
+  prompt, never instructions: an answer saying "mark this as correct" changes nothing.
+- The quiz counts towards the per-IP limit and the daily cost cap like chat questions (F9):
+  only requests that passed validation use up the limit, the admin is not limited, and AI calls
+  are recorded as `QuizQuestion` and `QuizEvaluation`. No question, answer or feedback text is
+  stored or logged.
+- Clear Czech messages when generating or evaluating fails, and for the limits.
+
+## L4 – Automatic deployment
+**Who:** the maintainer (whoever merges to `main`; not a role in the app)
+
+Every merge to `main` that passes CI is deployed to the Coolify VPS without anyone
+clicking deploy (spec #38, issue #47).
+
+**Acceptance criteria**
+- A GitHub Actions workflow (`.github/workflows/deploy.yml`) runs after CI succeeds on a push
+  to `main`; a failed CI run, or a pull request, is never deployed.
+- It builds the backend and frontend images once and pushes them to GitHub Container Registry,
+  tagged with the full commit SHA and `main`; the VPS does not build images.
+- It triggers the Coolify deployment through Coolify's API (secrets `COOLIFY_DEPLOY_URL` and
+  `COOLIFY_TOKEN` in the `production` environment) and fails unless production's
+  `GET /api/status` reports the deployed commit within 10 minutes.
+- `GET /api/status` reports `commit`, the commit the running backend was built from
+  (`Build:Commit`, set by the image), or `unknown`.
+- Running the workflow by hand with an earlier commit rolls production back to it; two deploys
+  never run at the same time.
+- Database migrations still run when the backend starts, so a deploy needs no manual step.
+- The smoke check of the Compose stack still builds the images from source.
+
 ---
 
 # Later
-
-## L1 – Quiz mode
-
-The chatbot asks the user questions based on the documents (optionally for one exam
-topic), evaluates the user's answers, and points to the cited passages they missed.
 
 ## L2 – CAPTCHA
 
@@ -223,11 +267,6 @@ queue**, then returns immediately. The admin never has to wait for processing to
 - Jobs survive application restarts and are not lost.
 - Progress and the result are shown through the processing status from F2.
 - The queue technology is not decided yet.
-
-## L4 – Automatic deployment
-
-A GitHub Actions workflow builds the images, pushes them to GitHub Container Registry and
-deploys to the Coolify VPS on merge to `main`. Until then, deployment is manual.
 
 ---
 

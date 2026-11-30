@@ -1,0 +1,51 @@
+import { expect, test } from '@playwright/test'
+import { adminPassword, logIn, needsAdminPassword, uploadPdf } from './admin'
+import { pdfWithPages } from './pdfs'
+
+// Needs the stack started with the fake OpenRouter (`npm run fake:openrouter`, see README), which answers the
+// quiz's prompts: a fixed question, and a partly correct evaluation citing passage [1].
+
+test('a quiz question is answered, evaluated, and its citation opens the passage highlighted', async ({
+  page,
+}) => {
+  test.skip(!adminPassword, needsAdminPassword)
+  test.setTimeout(60_000)
+  // At least one ready document; the quiz picks one at random, so any document of the stack may be cited.
+  await logIn(page)
+  await uploadPdf(
+    page,
+    `Kviz ${Date.now()}.pdf`,
+    pdfWithPages([[{ text: 'Matrices', size: 22 }, 'A matrix is a rectangular array of numbers.']]),
+  )
+  await page.getByRole('button', { name: 'Odhlásit se' }).click()
+
+  await page.getByRole('link', { name: 'Kvíz' }).click()
+  await expect(page.getByRole('heading', { level: 1, name: 'Kvíz' })).toBeVisible()
+  await page.getByRole('button', { name: 'Začít kvíz' }).click()
+
+  await expect(
+    page.getByRole('heading', { name: 'Co říkají studijní materiály o tomto tématu?' }),
+  ).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Odeslat odpověď' })).toBeDisabled()
+  await page.getByLabel('Vaše odpověď').fill('Je to tabulka čísel.')
+  await page.getByRole('button', { name: 'Odeslat odpověď' }).click()
+
+  const evaluation = page.getByRole('article', { name: 'Hodnocení' })
+  await expect(evaluation.getByText('Částečně správně')).toBeVisible()
+  await expect(page.getByText('Správně: 0 / 1')).toBeVisible()
+
+  await evaluation.getByRole('button', { name: /^Otevřít / }).click()
+  const viewer = page.getByRole('dialog')
+  await expect(viewer).toBeVisible()
+  // A PDF passage is drawn over the page; an HTML passage is marked inside the sandboxed frame.
+  await expect(
+    viewer
+      .getByTestId('citation-highlight')
+      .or(viewer.frameLocator('iframe').locator('[data-cited]'))
+      .first(),
+  ).toBeVisible()
+
+  await viewer.getByRole('button', { name: 'Zavřít' }).click()
+  await page.getByRole('button', { name: 'Další otázka' }).click()
+  await expect(page.getByLabel('Vaše odpověď')).toHaveValue('')
+})

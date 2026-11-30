@@ -1,6 +1,10 @@
 # Production stack for Coolify (ADR-0004), written by hand; local development uses Aspire instead
 # (backend/src/Statnice.AppHost), so keep the two in sync. See README.md, "Deploy to Coolify".
 #
+# The app images are built by .github/workflows/deploy.yml and pulled from GitHub Container Registry, tagged
+# with the commit and `main`; STATNICE_IMAGE_TAG picks one (default `main`). To build them from source
+# instead (the smoke check, or running without the registry), add docker-compose.build.yml.
+#
 # Only the frontend (nginx, ADR-0005) publishes a port; the backend, Postgres and Gotenberg are reachable
 # only from inside the stack. Every setting comes from the environment: each variable used below is
 # listed and explained in .env.example, and the ones marked :? are required.
@@ -8,7 +12,7 @@ name: statnice
 
 services:
   frontend:
-    build: ../frontend
+    image: ghcr.io/xnovak1/statnice-frontend:${STATNICE_IMAGE_TAG:-main}
     restart: unless-stopped
     depends_on:
       - backend
@@ -25,7 +29,7 @@ services:
       retries: 3
 
   backend:
-    build: ../backend
+    image: ghcr.io/xnovak1/statnice-backend:${STATNICE_IMAGE_TAG:-main}
     restart: unless-stopped
     depends_on:
       postgres:
@@ -43,6 +47,7 @@ services:
       Chunking__Length: ${Chunking__Length:-512}
       Chunking__Overlap: ${Chunking__Overlap:-64}
       Retrieval__TopK: ${Retrieval__TopK:-8}
+      Quiz__PassagesPerQuestion: ${Quiz__PassagesPerQuestion:-3}
       QuestionRateLimit__PermitLimit: ${QuestionRateLimit__PermitLimit:-20}
       QuestionRateLimit__WindowMinutes: ${QuestionRateLimit__WindowMinutes:-60}
       CostCap__DailyLimit: ${CostCap__DailyLimit:-1.00}

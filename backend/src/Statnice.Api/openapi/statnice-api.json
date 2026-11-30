@@ -10,7 +10,7 @@
         "tags": [
           "System"
         ],
-        "summary": "Application name and database readiness.",
+        "summary": "Application name, the commit it was built from and database readiness.",
         "operationId": "GetSystemStatus",
         "responses": {
           "200": {
@@ -307,6 +307,140 @@
           },
           "404": {
             "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/quiz/questions": {
+      "post": {
+        "tags": [
+          "Quiz"
+        ],
+        "summary": "Generates a quiz question from a few consecutive passages of a random ready document.",
+        "description": "Returns the question (in Czech) and the ids of the chunks it was generated from; send both back with the answer. Without any ready document it is rejected with 409 and code `noPassages`. Each client address shares the chat's limit on questions per window (the logged-in admin is not limited); over it the request is rejected with 429, code `rateLimited`, `retryAt` and `Retry-After`. Only requests that passed every other check count. Once the day's AI cost reaches the daily cap, it is rejected with 429 and code `dailyCapReached` until midnight (Europe/Prague). When the AI provider fails, the response is 502 with code `providerError`.",
+        "operationId": "GenerateQuizQuestion",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GenerateQuizQuestionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QuizQuestionResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Bad Gateway",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/quiz/evaluations": {
+      "post": {
+        "tags": [
+          "Quiz"
+        ],
+        "summary": "Evaluates the answer to a quiz question against the passages it was generated from.",
+        "description": "Returns the verdict, Markdown feedback in the language of the answer with [n] markers, and the citations they point to. An empty answer is rejected with code `emptyAnswer`, one longer than 2000 characters with `answerTooLong`, and a question or chunk ids that the question endpoint cannot have returned with `invalidQuiz` (all 400). When a passage no longer exists (its document was deleted), it is rejected with 409 and code `quizSourcesGone`. Each client address shares the chat's limit on questions per window (the logged-in admin is not limited); over it the request is rejected with 429, code `rateLimited`, `retryAt` and `Retry-After`. Only requests that passed every other check count. Once the day's AI cost reaches the daily cap, it is rejected with 429 and code `dailyCapReached` until midnight (Europe/Prague). When the AI provider fails, the response is 502 with code `providerError`.",
+        "operationId": "EvaluateQuizAnswer",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EvaluateQuizAnswerRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QuizEvaluationResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Bad Gateway",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -1254,6 +1388,43 @@
           "failed"
         ]
       },
+      "EvaluateQuizAnswerRequest": {
+        "required": [
+          "question",
+          "chunkIds",
+          "answer"
+        ],
+        "type": "object",
+        "properties": {
+          "question": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "chunkIds": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "answer": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "description": "The visitor's answer to a quiz question: the `question` and `chunkIds` exactly as\n`POST /api/quiz/questions` returned them, and the `answer`, in Czech or English."
+      },
+      "GenerateQuizQuestionRequest": {
+        "type": "object",
+        "description": "A request for a new quiz question; it has no settings yet, so an empty object."
+      },
       "IFormFile": {
         "type": "string",
         "format": "binary"
@@ -1346,6 +1517,56 @@
             "format": "int32"
           }
         }
+      },
+      "QuizEvaluationResponse": {
+        "required": [
+          "verdict",
+          "feedback",
+          "citations"
+        ],
+        "type": "object",
+        "properties": {
+          "verdict": {
+            "$ref": "#/components/schemas/QuizVerdictResponse"
+          },
+          "feedback": {
+            "type": "string"
+          },
+          "citations": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CitationResponse"
+            }
+          }
+        },
+        "description": "How the answer did: the QuizVerdictResponse QuizEvaluationResponse.Verdict, the string QuizEvaluationResponse.Feedback in Markdown (in the language of the\nanswer) with `[n]` markers, and what each marker points to, like the chat's `citations` event."
+      },
+      "QuizQuestionResponse": {
+        "required": [
+          "question",
+          "chunkIds"
+        ],
+        "type": "object",
+        "properties": {
+          "question": {
+            "type": "string"
+          },
+          "chunkIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        },
+        "description": "A quiz question in Czech, with the ids of the chunks it was generated from. Send both back with the answer:\nthe server stores no quiz."
+      },
+      "QuizVerdictResponse": {
+        "enum": [
+          "correct",
+          "partial",
+          "incorrect"
+        ]
       },
       "RegionResponse": {
         "required": [
@@ -1447,15 +1668,22 @@
       "SystemStatusResponse": {
         "required": [
           "applicationName",
-          "database"
+          "database",
+          "commit"
         ],
         "type": "object",
         "properties": {
           "applicationName": {
-            "type": "string"
+            "type": "string",
+            "description": "Name of the application."
           },
           "database": {
+            "description": "Whether the database is ready.",
             "$ref": "#/components/schemas/DatabaseStatusResponse"
+          },
+          "commit": {
+            "type": "string",
+            "description": "The Git commit the running build was made from (`Build:Commit`), or `unknown`; the deploy workflow\nwaits until production reports the commit it deployed."
           }
         },
         "description": "Status shown on the home page."
@@ -1535,6 +1763,9 @@
     },
     {
       "name": "Documents"
+    },
+    {
+      "name": "Quiz"
     },
     {
       "name": "Admin"

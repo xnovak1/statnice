@@ -1,7 +1,10 @@
 namespace Statnice.Application.SystemStatus;
 
 /// <summary>What the home page shows about the running system.</summary>
-public sealed record SystemStatus(string ApplicationName, DatabaseStatus Database);
+/// <param name="ApplicationName">Name of the application.</param>
+/// <param name="Commit">The Git commit the running build was made from, or <c>unknown</c>.</param>
+/// <param name="Database">Whether the database is ready.</param>
+public sealed record SystemStatus(string ApplicationName, string Commit, DatabaseStatus Database);
 
 public sealed record DatabaseStatus(DatabaseState State, string? PgvectorVersion);
 

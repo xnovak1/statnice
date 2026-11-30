@@ -11,7 +11,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Application name and database readiness. */
+        /** Application name, the commit it was built from and database readiness. */
         get: operations["GetSystemStatus"];
         put?: never;
         post?: never;
@@ -177,6 +177,46 @@ export interface paths {
         get: operations["DownloadDocument"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/quiz/questions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Generates a quiz question from a few consecutive passages of a random ready document.
+         * @description Returns the question (in Czech) and the ids of the chunks it was generated from; send both back with the answer. Without any ready document it is rejected with 409 and code `noPassages`. Each client address shares the chat's limit on questions per window (the logged-in admin is not limited); over it the request is rejected with 429, code `rateLimited`, `retryAt` and `Retry-After`. Only requests that passed every other check count. Once the day's AI cost reaches the daily cap, it is rejected with 429 and code `dailyCapReached` until midnight (Europe/Prague). When the AI provider fails, the response is 502 with code `providerError`.
+         */
+        post: operations["GenerateQuizQuestion"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/quiz/evaluations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Evaluates the answer to a quiz question against the passages it was generated from.
+         * @description Returns the verdict, Markdown feedback in the language of the answer with [n] markers, and the citations they point to. An empty answer is rejected with code `emptyAnswer`, one longer than 2000 characters with `answerTooLong`, and a question or chunk ids that the question endpoint cannot have returned with `invalidQuiz` (all 400). When a passage no longer exists (its document was deleted), it is rejected with 409 and code `quizSourcesGone`. Each client address shares the chat's limit on questions per window (the logged-in admin is not limited); over it the request is rejected with 429, code `rateLimited`, `retryAt` and `Retry-After`. Only requests that passed every other check count. Once the day's AI cost reaches the daily cap, it is rejected with 429 and code `dailyCapReached` until midnight (Europe/Prague). When the AI provider fails, the response is 502 with code `providerError`.
+         */
+        post: operations["EvaluateQuizAnswer"];
         delete?: never;
         options?: never;
         head?: never;
@@ -462,6 +502,17 @@ export interface components {
         };
         /** @enum {unknown} */
         DocumentStatusResponse: "processing" | "ready" | "failed";
+        /**
+         * @description The visitor's answer to a quiz question: the `question` and `chunkIds` exactly as
+         *     `POST /api/quiz/questions` returned them, and the `answer`, in Czech or English.
+         */
+        EvaluateQuizAnswerRequest: {
+            question: null | string;
+            chunkIds: null | string[];
+            answer: null | string;
+        };
+        /** @description A request for a new quiz question; it has no settings yet, so an empty object. */
+        GenerateQuizQuestionRequest: Record<string, never>;
         /** Format: binary */
         IFormFile: string;
         /** @description Admin log-in form. */
@@ -484,6 +535,25 @@ export interface components {
             /** Format: int32 */
             chunkOverlap: number | string;
         };
+        /**
+         * @description How the answer did: the QuizVerdictResponse QuizEvaluationResponse.Verdict, the string QuizEvaluationResponse.Feedback in Markdown (in the language of the
+         *     answer) with `[n]` markers, and what each marker points to, like the chat's `citations` event.
+         */
+        QuizEvaluationResponse: {
+            verdict: components["schemas"]["QuizVerdictResponse"];
+            feedback: string;
+            citations: components["schemas"]["CitationResponse"][];
+        };
+        /**
+         * @description A quiz question in Czech, with the ids of the chunks it was generated from. Send both back with the answer:
+         *     the server stores no quiz.
+         */
+        QuizQuestionResponse: {
+            question: string;
+            chunkIds: string[];
+        };
+        /** @enum {unknown} */
+        QuizVerdictResponse: "correct" | "partial" | "incorrect";
         RegionResponse: {
             /** Format: int32 */
             page: number | string;
@@ -509,8 +579,15 @@ export interface components {
         };
         /** @description Status shown on the home page. */
         SystemStatusResponse: {
+            /** @description Name of the application. */
             applicationName: string;
+            /** @description Whether the database is ready. */
             database: components["schemas"]["DatabaseStatusResponse"];
+            /**
+             * @description The Git commit the running build was made from (`Build:Commit`), or `unknown`; the deploy workflow
+             *     waits until production reports the commit it deployed.
+             */
+            commit: string;
         };
         /** @description The name of a topic to create, or a topic's new name. */
         TopicNameRequest: {
@@ -799,6 +876,117 @@ export interface operations {
             };
             /** @description Not Found */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    GenerateQuizQuestion: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GenerateQuizQuestionRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QuizQuestionResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Bad Gateway */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    EvaluateQuizAnswer: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EvaluateQuizAnswerRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QuizEvaluationResponse"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Bad Gateway */
+            502: {
                 headers: {
                     [name: string]: unknown;
                 };

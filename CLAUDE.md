@@ -19,9 +19,10 @@ the basis of uploaded school coursework**, using Retrieval-Augmented Generation 
 > chat on `/chat`, optionally limited to one exam topic, with follow-up questions answered over SSE with citations that open the cited
 > passage highlighted; conversations are kept only in the browser, listed in a history sidebar; each visitor's
 > address may ask 20 questions per hour (the admin is not limited), and a daily cap on AI cost (issue #19)
-> refuses every question once the day's spending reaches it, until midnight Europe/Prague; a visitor's question carries
-> a solved proof-of-work CAPTCHA challenge (issue #41, L2). The production stack (issue #20) is
-> `deploy/docker-compose.yml` for Coolify.
+> refuses every question once the day's spending reaches it, until midnight Europe/Prague. The quiz (issue #39) on `/quiz` asks questions generated from the documents and
+> evaluates free-text answers with citations, under the same limits. A visitor's chat question carries a solved
+> proof-of-work CAPTCHA challenge (issue #41, L2). The production stack (issue #20) is
+> `deploy/docker-compose.yml` for Coolify, deployed automatically after CI passes on `main` (issue #47).
 
 ### Core features
 The full list of use cases and features, with acceptance criteria, is in
@@ -89,10 +90,10 @@ first added, then pin it.
 | Concern       | Choice                                                                       |
 |---------------|------------------------------------------------------------------------------|
 | Hosting       | VPS with **Coolify** (handles HTTPS certificates)                            |
-| Deployment    | Hand-written `deploy/docker-compose.yml` deployed by Coolify, manually for now ([ADR-0004](./docs/adr/0004-aspire-locally-handwritten-compose-for-coolify.md)) |
+| Deployment    | Hand-written `deploy/docker-compose.yml` deployed by Coolify; `.github/workflows/deploy.yml` pushes the images to GHCR and triggers Coolify after CI passes on `main` ([ADR-0004](./docs/adr/0004-aspire-locally-handwritten-compose-for-coolify.md)) |
 | Network       | Only the frontend container is public; backend, Postgres and Gotenberg are internal |
 | Database      | PostgreSQL with pgvector (`pgvector/pgvector` image), not reachable from the internet |
-| CI            | GitHub Actions on every PR: build, lint, tests                               |
+| CI            | GitHub Actions on every PR: build, lint, tests, `actionlint` on the workflows |
 | Dependencies  | Dependabot, weekly                                                            |
 | Backups       | None for now                                                                  |
 
@@ -104,7 +105,7 @@ it in dependency injection (composition root).
 | Project                   | Contains                                                         | May depend on |
 |---------------------------|------------------------------------------------------------------|---------------|
 | `Statnice.Domain`         | Entities and value objects (Document, Chunk, ExamTopic, Citation, …) and their invariants; no framework code | nothing |
-| `Statnice.Application`    | Use cases (ask a question, upload/delete a document, manage topics, re-index, issue/verify CAPTCHA challenges), ports (interfaces such as `IDocumentRepository`, `IFileStorage`, `IPdfConverter`, `IPdfTextExtractor`, `IHtmlTextExtractor`, `IUsageLedger`, `IUsedChallenges`), the chunker and citation mapping | Domain, `Microsoft.Extensions.AI.Abstractions`, `Microsoft.Extensions.Logging.Abstractions`, `Microsoft.Extensions.Options` |
+| `Statnice.Application`    | Use cases (ask a question, generate/evaluate a quiz question, upload/delete a document, manage topics, re-index, issue/verify CAPTCHA challenges), ports (interfaces such as `IDocumentRepository`, `IFileStorage`, `IPdfConverter`, `IPdfTextExtractor`, `IHtmlTextExtractor`, `IUsageLedger`, `IQuizPassages`, `IUsedChallenges`), the chunker and citation mapping | Domain, `Microsoft.Extensions.AI.Abstractions`, `Microsoft.Extensions.Logging.Abstractions`, `Microsoft.Extensions.Options` |
 | `Statnice.Infrastructure` | Adapters for the ports: EF Core `DbContext`, migrations and pgvector, ASP.NET Identity stores, OpenRouter clients, PdfPig, AngleSharp/HtmlSanitizer, Gotenberg client, file storage on the volume | Application, Domain |
 | `Statnice.Api`            | Minimal API endpoints, request/response contracts, SSE, auth, rate limiting, OpenAPI, DI composition | Application (+ Infrastructure for DI only) |
 
@@ -125,9 +126,12 @@ backend/
   Statnice.slnx
 frontend/                    # Vite + React + TS, Dockerfile with nginx (nginx/default.conf.template)
 backend/Dockerfile           # Statnice.Api image
-deploy/docker-compose.yml    # for Coolify
-deploy/smoke-check.sh        # builds the stack with docker-compose.smoke.yml, checks SSE streams through nginx
+deploy/docker-compose.yml    # for Coolify: GHCR images, tag ${STATNICE_IMAGE_TAG:-main}
+deploy/docker-compose.build.yml  # overlay: build the app images from source
+deploy/smoke-check.sh        # builds the stack (build + smoke overlays), checks the commit and SSE streams through nginx
+deploy/wait-for-commit.sh    # polls /api/status until it reports a commit (deploy workflow, smoke check)
 .github/workflows/ci.yml
+.github/workflows/deploy.yml # after CI on main: push images to GHCR, trigger Coolify, wait for the commit
 ```
 
 ### Commands
@@ -143,6 +147,7 @@ Run from the repository root unless a directory is given.
 | Frontend tests / types / lint / format | `cd frontend && npm test` / `npm run typecheck` / `npm run lint` / `npm run format:check` |
 | End-to-end tests | `cd frontend && npm run fake:openrouter`, start Aspire with `OpenRouter__BaseUrl=http://localhost:4010`, then `E2E_ADMIN_PASSWORD=<password> npm run test:e2e` (set `PLAYWRIGHT_CHROMIUM_PATH` to reuse an installed Chromium) |
 | Smoke check of the production Compose stack | `deploy/smoke-check.sh` (Docker + Node; frontend on port `SMOKE_PORT`, default 8088) |
+| Lint the GitHub Actions workflows | `docker run --rm -v "$PWD:/repo" --workdir /repo rhysd/actionlint:1.7.12 -color` |
 | Regenerate the API client | `cd frontend && npm run generate:api` (builds the API, which writes `backend/src/Statnice.Api/openapi/statnice-api.json`, then runs `openapi-typescript`); commit both files |
 
 Notes for working in the skeleton:
@@ -302,6 +307,17 @@ Notes for working in the skeleton:
   `FAKE_OPENROUTER_CHUNK_DELAY_MS`) and runs `frontend/e2e/stream-smoke-check.ts` (`npm run smoke:stream`), which
   fails when the answer's `delta` events arrive in one buffered piece. Images build inside Docker, so a build
   behind a TLS-intercepting proxy needs its CA in the base images.
+- Automatic deployment (L4, issue #47, ADR-0004): `deploy/docker-compose.yml` pulls
+  `ghcr.io/xnovak1/statnice-{backend,frontend}:${STATNICE_IMAGE_TAG:-main}`; building from source is the overlay
+  `deploy/docker-compose.build.yml` (`STATNICE_BUILD_COMMIT`), which the smoke check adds. `.github/workflows/deploy.yml`
+  runs on `workflow_run` of a successful CI push to `main` and on `workflow_dispatch` with `ref` (rollback), in
+  `concurrency: deploy` and the `production` environment: it builds and pushes both images tagged with the SHA and
+  `main` (or, when the SHA's images exist, only moves `main`), POSTs to Coolify's deploy webhook (secrets
+  `COOLIFY_DEPLOY_URL`, `COOLIFY_TOKEN`; Coolify cannot pick a tag for a non-preview deploy, so it pulls `main`) and
+  runs `deploy/wait-for-commit.sh` against `vars.PRODUCTION_URL` for 10 minutes. `GET /api/status` reports `commit`
+  from `Build:Commit` (`BuildOptions`, `unknown` when unset), set by the `BUILD_COMMIT` build argument of
+  `backend/Dockerfile`. CI's `workflows` job runs `actionlint` (Docker image `rhysd/actionlint`, with shellcheck);
+  run the same command locally after editing a workflow.
 - Cost cap (F9): `DailyCostCap` (Application, scoped) records every AI call in the usage ledger (`IUsageLedger`,
   table `UsageEntries`: only `Kind`, `Cost`, `RecordedAt`; `UsageLedger` inserts with plain SQL so it never saves
   other pending changes) and sums the current day, midnight to midnight `Europe/Prague` from `TimeProvider`
@@ -317,6 +333,23 @@ Notes for working in the skeleton:
   `FakeEmbeddingGenerator.CostPerCall`, move time with `ApiFactory.Clock` (`FakeClock.Set`/`Advance`), and test the real adapters
   against `FakeOpenRouterServer` (`ApiFactory.UseRealAiClients`). A question is checked against the cap before it takes a rate-limit permit. The frontend shows
   `dailyCapReached` beside `rateLimited` in `ChatPage`'s `describeError` (`strings.chat.errors`).
+- Quiz (L1, spec #38): `POST /api/quiz/questions` and `POST /api/quiz/evaluations` (`Endpoints/Quiz`), plain JSON,
+  no server state. Each handler has `PrepareAsync` (validation → passages → daily cap, no AI call; returns a `QuizPreparation`
+  with a `QuizRejection` or the passages), then the endpoint takes a `QuestionRateLimiter` permit, then `GenerateAsync` /
+  `EvaluateAsync` (`null` = `providerError`, 502). `GenerateQuizQuestionHandler` picks a random chunk of a ready document
+  (`IQuizPassages.PickRandomAsync`, `ORDER BY random()` in `QuizPassages`) and up to `Quiz:PassagesPerQuestion` (1–10, default 3)
+  consecutive chunks around it (`QuizPassageWindow.Around`, with the injected `Random`, `Random.Shared` in production; Application
+  tests pass a fixed one); the response carries the `chunkIds`. `EvaluateQuizAnswerHandler` re-loads the chunks by id in the
+  order given (`invalidQuiz` for missing/repeated/too many ids or an empty/too long question, `emptyAnswer`, `answerTooLong`
+  over 2000 characters, `quizSourcesGone` 409 when a chunk is gone), asks for structured output (`ChatResponseFormat.ForJsonSchema`
+  with `verdict` and `feedback`; anything else is `providerError`) and runs the feedback through `CitationFilter`, so citations
+  have the chat's `CitationResponse` shape. Prompts are `PromptBuilder.BuildQuizQuestion`/`BuildQuizEvaluation`
+  (`PromptBuilder.Quiz.cs`): same `<source>` fences, the browser's question and the answer in escaped `<question>`/`<answer>`.
+  Costs are recorded as `QuizQuestion`/`QuizEvaluation` (in a `finally`, as for the chat). The frontend's `features/quiz`
+  (`QuizPage`, `quizApi.ts` on the typed client; problems become `AnswerRequestError.fromProblem`) reuses `Answer` for the
+  feedback and `CitationViewer`; the score is component state. `FakeChatClient.GetResponseAsync` returns `Answer` in one piece
+  and records `Options`; `FakeOpenRouterServer` and `e2e/fake-openrouter.ts` answer non-streamed calls (the latter tells the quiz
+  prompts apart by their system message). MSW stubs are in `src/test/quizHandlers.ts`; the e2e spec is `e2e/quiz.spec.ts`.
 - Running the stack without an OpenRouter key: point `OpenRouter:BaseUrl` at any
   OpenAI-compatible endpoint with `/embeddings` (1536-dimensional vectors) and streaming
   `/chat/completions`.
