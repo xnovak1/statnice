@@ -50,13 +50,35 @@
         }
       }
     },
+    "/api/captcha/challenge": {
+      "get": {
+        "tags": [
+          "Captcha"
+        ],
+        "summary": "Issues a proof-of-work challenge to solve before asking a question.",
+        "description": "The solution is sent base64-encoded as the `captcha` field of a request that requires one: the JSON `{ algorithm, challenge, number, salt, signature }`. A challenge can be used once, until it expires.",
+        "operationId": "GetCaptchaChallenge",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChallengeResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/chat": {
       "post": {
         "tags": [
           "Chat"
         ],
         "summary": "Answers a question from the documents as Server-Sent Events.",
-        "description": "Streams `delta` events with the answer's Markdown, then `citations` for the [n] markers left in it, then `done`. On failure it sends `error` instead, e.g. code `providerError`, and nothing follows. With `topicId`, only the documents of that exam topic are searched; an unknown topic is rejected with code `unknownTopic`. `history` carries the earlier turns of the conversation (at most 10), so a follow-up is answered and searched in their context; an invalid history is rejected with code `invalidHistory`. Each client address may ask a limited number of questions per window (the logged-in admin is not limited); over it the question is rejected with 429, code `rateLimited`, `retryAt` (when to ask again) and `Retry-After`. Once the day's AI cost (from midnight Europe/Prague) reaches the daily cap, every question, the admin's too, is rejected with 429 and code `dailyCapReached` until midnight. The response schema lists the data of each event type by its name.",
+        "description": "Streams `delta` events with the answer's Markdown, then `citations` for the [n] markers left in it, then `done`. On failure it sends `error` instead, e.g. code `providerError`, and nothing follows. With `topicId`, only the documents of that exam topic are searched; an unknown topic is rejected with code `unknownTopic`. `history` carries the earlier turns of the conversation (at most 10), so a follow-up is answered and searched in their context; an invalid history is rejected with code `invalidHistory`. Everyone but the logged-in admin sends `captcha`, the solution of a challenge from `GET /api/captcha/challenge`; a missing, invalid, expired or already used one is rejected with 403 and code `captchaFailed` (after the checks above, before the limits below, so it uses up neither). Each client address may ask a limited number of questions per window (the logged-in admin is not limited); over it the question is rejected with 429, code `rateLimited`, `retryAt` (when to ask again) and `Retry-After`. Once the day's AI cost (from midnight Europe/Prague) reaches the daily cap, every question, the admin's too, is rejected with 429 and code `dailyCapReached` until midnight. The response schema lists the data of each event type by its name.",
         "operationId": "AskQuestion",
         "requestBody": {
           "content": {
@@ -81,6 +103,16 @@
           },
           "400": {
             "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -1049,9 +1081,48 @@
             "items": {
               "$ref": "#/components/schemas/ConversationTurnRequest"
             }
+          },
+          "captcha": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         },
-        "description": "A question to answer from the documents, in Czech or English: only from those of the exam topic\n`topicId`, or from every document when it is left out. `history` holds the earlier turns of the\nconversation, oldest first (at most 10), so a follow-up question is answered in their context; the server\nstores no conversation."
+        "description": "A question to answer from the documents, in Czech or English: only from those of the exam topic\n`topicId`, or from every document when it is left out. `history` holds the earlier turns of the\nconversation, oldest first (at most 10), so a follow-up question is answered in their context; the server\nstores no conversation. `captcha` is the solution of a challenge from `GET /api/captcha/challenge`,\nrequired from everyone but the logged-in admin."
+      },
+      "ChallengeResponse": {
+        "required": [
+          "algorithm",
+          "challenge",
+          "maxnumber",
+          "salt",
+          "signature"
+        ],
+        "type": "object",
+        "properties": {
+          "algorithm": {
+            "type": "string"
+          },
+          "challenge": {
+            "type": "string"
+          },
+          "maxnumber": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "salt": {
+            "type": "string"
+          },
+          "signature": {
+            "type": "string"
+          }
+        },
+        "description": "A proof-of-work challenge (ALTCHA, L2): find `number` between 0 and `maxnumber` such that the hex\nSHA-256 of `salt` followed by the number in decimal is `challenge`. `signature` is the server's\nHMAC of the challenge; the salt carries the expiry."
       },
       "ChunkResponse": {
         "required": [
@@ -1675,6 +1746,9 @@
     },
     {
       "name": "Topics"
+    },
+    {
+      "name": "Captcha"
     },
     {
       "name": "Chat"

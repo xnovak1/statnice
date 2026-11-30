@@ -8,6 +8,7 @@ using Microsoft.Extensions.Http.Resilience;
 using Microsoft.Extensions.Options;
 using OpenAI;
 using Statnice.Application.Admin;
+using Statnice.Application.Captcha;
 using Statnice.Application.Chat;
 using Statnice.Application.Documents;
 using Statnice.Application.Documents.Processing;
@@ -16,6 +17,7 @@ using Statnice.Application.SystemStatus;
 using Statnice.Application.Topics;
 using Statnice.Application.Usage;
 using Statnice.Infrastructure.Ai;
+using Statnice.Infrastructure.Captcha;
 using Statnice.Infrastructure.Chat;
 using Statnice.Infrastructure.Documents;
 using Statnice.Infrastructure.Identity;
@@ -45,6 +47,7 @@ public static class DependencyInjection
         services.AddHostedService<DatabaseMigrator>();
         services.AddScoped<IDatabaseProbe, PostgresDatabaseProbe>();
         services.AddScoped<IUsageLedger, UsageLedger>();
+        services.AddSingleton<IUsedChallenges, InMemoryUsedChallenges>();
 
         services.AddAdminIdentity(configuration);
         services.AddDocuments(configuration);
@@ -70,7 +73,7 @@ public static class DependencyInjection
         services.AddScoped<IQuizPassages, QuizPassages>();
         services.AddHostedService<OutdatedDocumentsWarning>();
 
-        // The processing queue (L3, ADR-0008) and its worker, started after the migrator like the services above.
+        // The processing queue (L3, ADR-0009) and its worker, started after the migrator like the services above.
         services.AddSingleton<ProcessingSignal>();
         services.AddScoped<IProcessingQueue, ProcessingQueue>();
         services.AddHostedService<ProcessingWorker>();

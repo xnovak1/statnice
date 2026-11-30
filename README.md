@@ -15,7 +15,8 @@ your documents**, using Retrieval-Augmented Generation (RAG).
 > history sidebar and can be cleared. Each visitor's IP address may ask 20 questions per hour
 > (configurable; the logged-in admin is not limited). On the quiz page (`/quiz`) a visitor answers questions
 > generated from the documents and gets an evaluation (correct / partly correct / incorrect) with cited
-> feedback; the quiz shares the limits of the chat. Every merge to `main` that passes CI is deployed
+> feedback; the quiz shares the limits of the chat. Each visitor's chat question carries a
+> proof-of-work CAPTCHA challenge that the browser solves in the background. Every merge to `main` that passes CI is deployed
 > to Coolify automatically (see [Deploy to Coolify](#deploy-to-coolify)). The other features in [`features.md`](./features.md) come next.
 
 ## Features (planned)
@@ -58,7 +59,7 @@ libraries and [`docs/adr/`](./docs/adr/) for the reasoning behind the key decisi
 
 ### RAG flow
 1. Upload → validate size, type and topics → queue a processing job (the rest runs in a background
-   worker, [ADR-0008](./docs/adr/0008-persistent-processing-queue-in-postgresql.md)) → (Word → PDF
+   worker, [ADR-0009](./docs/adr/0009-persistent-processing-queue-in-postgresql.md)) → (Word → PDF
    conversion, HTML sanitizing)
 2. Extract text (with page/section metadata)
 3. Split into chunks
@@ -89,7 +90,9 @@ startup and creates the admin account from the configured credentials if it does
 log in at <http://localhost:5173/login> to reach the admin area (`/admin`), where PDF, HTML and Word files are
 uploaded, deleted and re-indexed after a settings change (the API also logs a warning at startup when
 documents are outdated); the public list is at `/documents` (each document opens in the viewer at
-`/documents/<id>`, `?page=n` for a page), the chat at `/chat` and the quiz at `/quiz`. There is no registration. All configuration keys are listed in [`.env.example`](./.env.example).
+`/documents/<id>`, `?page=n` for a page), the chat at `/chat` and the quiz at `/quiz`. Aspire generates the
+CAPTCHA's signing key (kept in the AppHost's user secrets) and sets an easy difficulty
+(`Captcha__MaxNumber` 10000). There is no registration. All configuration keys are listed in [`.env.example`](./.env.example).
 
 ### Test
 ```bash
@@ -164,7 +167,8 @@ tag `STATNICE_IMAGE_TAG` (default `main`). One-time setup:
    base directory `/` and Docker Compose location `/deploy/docker-compose.yml`. Turn its
    **Auto Deploy** (deploy on push) off: the deploy workflow triggers deployments once the images exist.
 2. Set the environment variables. Every key is explained in [`.env.example`](./.env.example);
-   `POSTGRES_PASSWORD`, `Admin__Password` (at least 12 characters) and `OpenRouter__ApiKey` are
+   `POSTGRES_PASSWORD`, `Admin__Password` (at least 12 characters), `OpenRouter__ApiKey` and
+   `Captcha__HmacKey` (a random secret of at least 32 characters, e.g. `openssl rand -base64 48`) are
    required, the rest have defaults. Set `POSTGRES_PASSWORD` before the first deployment: the
    database keeps the password it was created with.
 3. Give the `frontend` service the domain (port 80 in the container); Coolify's proxy provides

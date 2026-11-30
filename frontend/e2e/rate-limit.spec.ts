@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test'
+import { type Challenge, solveChallenge } from './captcha.ts'
 
 // Needs the stack started with the fake OpenRouter (`npm run fake:openrouter`, see README) and the default
 // limit of 20 questions per hour (QuestionRateLimit). The visitor gets an address of its own through
@@ -14,8 +15,9 @@ test('a visitor over the question limit is told when they can ask again', async 
 
   // 1. Use up the limit (the answers are not needed, only the count).
   for (let i = 0; i < questionLimit; i++) {
+    const challenge = (await (await page.request.get('/api/captcha/challenge')).json()) as Challenge
     const response = await page.request.post('/api/chat', {
-      data: { question: `Otázka číslo ${i + 1}?` },
+      data: { question: `Otázka číslo ${i + 1}?`, captcha: solveChallenge(challenge) },
       headers: { Accept: 'text/event-stream' },
     })
     expect(response.status()).toBe(200)

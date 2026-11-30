@@ -2,6 +2,7 @@ using System.Runtime.CompilerServices;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
+using Statnice.Application.Captcha;
 using Statnice.Application.Topics;
 using Statnice.Application.Usage;
 using Statnice.Domain.Usage;
@@ -15,13 +16,15 @@ namespace Statnice.Application.Chat;
 /// passages (of that topic's documents, or of all) are retrieved and numbered in the prompt with the earlier
 /// turns, and the model's answer streams back through the <see cref="CitationFilter"/>, followed by the
 /// citations. Neither the questions nor the answers are stored or logged. Each AI call is recorded with its cost,
-/// and once the day's AI cost reaches the daily cap, questions are refused before any AI call (F9).
+/// and once the day's AI cost reaches the daily cap, questions are refused before any AI call (F9). A visitor's
+/// question must carry a solved CAPTCHA challenge (L2), checked before the daily cap.
 /// </summary>
 public sealed partial class AskQuestionHandler(
     IEmbeddingGenerator<string, Embedding<float>> embeddingGenerator,
     IPassageSearch passageSearch,
     IExamTopicRepository topics,
     IChatClient chatClient,
+    HumanVerification humanVerification,
     DailyCostCap costCap,
     IOptions<RetrievalOptions> retrievalOptions,
     ILogger<AskQuestionHandler> logger)
@@ -46,8 +49,8 @@ public sealed partial class AskQuestionHandler(
         : null;
 
     /// <summary>
-    /// Why a question is not answered at all, also checking that the topic to limit it to exists and that the
-    /// daily cost cap has not been reached.
+    /// Why a question is not answered at all, also checking that the topic to limit it to exists, that a visitor
+    /// solved a CAPTCHA challenge (which is then used up) and that the daily cost cap has not been reached.
     /// </summary>
     public async Task<QuestionRejection?> CheckAsync(AskedQuestion asked, CancellationToken cancellationToken)
     {
@@ -59,6 +62,11 @@ public sealed partial class AskQuestionHandler(
         if (asked.TopicId is { } id && !await topics.ExistsAsync(id, cancellationToken))
         {
             return QuestionRejection.UnknownTopic;
+        }
+
+        if (!await humanVerification.PassesAsync(asked.Requester, cancellationToken))
+        {
+            return QuestionRejection.CaptchaFailed;
         }
 
         var spending = await costCap.CheckAsync(cancellationToken);
@@ -204,6 +212,9 @@ public enum QuestionRejection
     /// question or a too long answer.
     /// </summary>
     InvalidHistory,
+
+    /// <summary>A visitor sent no CAPTCHA solution, or one that is invalid, expired or used before (L2).</summary>
+    CaptchaFailed,
 
     /// <summary>Today's AI calls have cost the daily cap or more (F9); questions are answered again after midnight.</summary>
     DailyCapReached,

@@ -80,7 +80,7 @@ public sealed class DeleteDocumentTests(PostgresFixture postgres)
     {
         using var request = new HttpRequestMessage(HttpMethod.Post, new Uri("/api/chat", UriKind.Relative))
         {
-            Content = JsonContent.Create(new { question }),
+            Content = JsonContent.Create(new { question, captcha = await CaptchaApi.SolveAsync(client) }),
         };
         request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("text/event-stream"));
         var events = await ServerSentEvents.ReadAllAsync(await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, Ct), Ct);

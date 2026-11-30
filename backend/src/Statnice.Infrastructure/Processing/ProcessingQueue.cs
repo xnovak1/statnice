@@ -6,7 +6,7 @@ using Statnice.Infrastructure.Persistence;
 namespace Statnice.Infrastructure.Processing;
 
 /// <summary>
-/// The processing queue in PostgreSQL (ADR-0008): a job is claimed with <c>FOR UPDATE SKIP LOCKED</c>, so concurrent
+/// The processing queue in PostgreSQL (ADR-0009): a job is claimed with <c>FOR UPDATE SKIP LOCKED</c>, so concurrent
 /// workers never take the same one, and then held by a lease rather than an open transaction.
 /// </summary>
 internal sealed class ProcessingQueue(StatniceDbContext db, ProcessingSignal signal) : IProcessingQueue

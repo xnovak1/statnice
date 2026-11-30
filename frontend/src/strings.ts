@@ -57,6 +57,8 @@ export const strings = {
         `Otázka je příliš dlouhá. Zkraťte ji prosím na nejvýše ${maxLength} znaků.`,
       unknownTopic: 'Zvolené téma už neexistuje. Vyberte prosím jiné.',
       invalidHistory: 'Konverzace je příliš dlouhá. Začněte prosím novou konverzaci.',
+      /** The CAPTCHA solution was refused twice (L2); a reload starts over with a new challenge. */
+      captchaFailed: 'Nepodařilo se ověřit, že otázku posílá člověk. Načtěte prosím stránku znovu.',
       /** `askAgain` is when the visitor may ask again (from `askAgainAt`), or `null` when it is not known. */
       rateLimited: (askAgain: string | null) =>
         askAgain === null

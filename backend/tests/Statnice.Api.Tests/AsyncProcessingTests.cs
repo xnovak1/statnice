@@ -140,9 +140,10 @@ public sealed class AsyncProcessingTests(PostgresFixture postgres) : IDisposable
 
         var document = await UploadProcessedAsync(admin, "Stromy.pdf", TestPdfs.WithText([(12, text)]));
 
-        var logged = factory.Logs.Messages.Where(m => m.Contains("Processing job", StringComparison.Ordinal)).ToList();
-        Assert.Contains(logged, m => m.Contains($"document {document.Id} started: Process, attempt 1", StringComparison.Ordinal));
-        Assert.Contains(logged, m => m.Contains($"document {document.Id} finished: Process, Ready", StringComparison.Ordinal));
+        // The document is saved ready just before its job is completed and logged as finished.
+        var finished = await LoggedAsync(factory, $"document {document.Id} finished: Process, Ready");
+        Assert.StartsWith("Information ", finished, StringComparison.Ordinal);
+        Assert.Contains(factory.Logs.Messages, m => m.Contains($"document {document.Id} started: Process, attempt 1", StringComparison.Ordinal));
         Assert.DoesNotContain(factory.Logs.Messages, m => m.Contains("spanning", StringComparison.Ordinal));
     }
 
@@ -160,6 +161,22 @@ public sealed class AsyncProcessingTests(PostgresFixture postgres) : IDisposable
         var factory = new ApiFactory(connectionString);
         factory.Settings["Storage:Path"] = _storagePath;
         return factory;
+    }
+
+    /// <summary>Waits until the app has logged a message containing <paramref name="text"/>, and returns it.</summary>
+    private static async Task<string> LoggedAsync(ApiFactory factory, string text)
+    {
+        var deadline = DateTime.UtcNow + ProcessingTimeout;
+        while (true)
+        {
+            if (factory.Logs.Messages.FirstOrDefault(m => m.Contains(text, StringComparison.Ordinal)) is { } message)
+            {
+                return message;
+            }
+
+            Assert.True(DateTime.UtcNow < deadline, $"Nothing containing \"{text}\" was logged within {ProcessingTimeout}.");
+            await Task.Delay(TimeSpan.FromMilliseconds(20), Ct);
+        }
     }
 
     private static string ForwardSlashes(string path) => path.Replace('\\', '/');

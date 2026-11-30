@@ -7,6 +7,7 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
 using Statnice.Api.RateLimiting;
 using Statnice.Application.Admin;
+using Statnice.Application.Captcha;
 using Statnice.Application.Chat;
 using Statnice.Application.Documents;
 using Statnice.Application.Documents.Processing;
@@ -47,6 +48,7 @@ internal static class StatniceRegistration
         builder.Services.AddSingleton<LogInThrottle>();
         builder.Services.AddScoped<LogOutHandler>();
         builder.AddCostCap();
+        builder.AddCaptcha();
         builder.AddDocumentUseCases();
         builder.AddTopicUseCases();
         builder.AddChatUseCases();
@@ -100,6 +102,22 @@ internal static class StatniceRegistration
             .ValidateOnStart();
         builder.Services.AddSingleton<IValidateOptions<CostCapOptions>, CostCapOptionsValidator>();
         builder.Services.AddScoped<DailyCostCap>();
+    }
+
+    /// <summary>The CAPTCHA (L2): proof-of-work challenges a visitor solves before a question.</summary>
+    private static void AddCaptcha(this WebApplicationBuilder builder)
+    {
+        var options = builder.Services.AddOptions<CaptchaOptions>()
+            .Bind(builder.Configuration.GetSection(CaptchaOptions.SectionName));
+        builder.Services.AddSingleton<IValidateOptions<CaptchaOptions>, CaptchaOptionsValidator>();
+
+        // The build-time OpenAPI generator starts the app without secrets; it never issues a challenge.
+        if (!IsGeneratingOpenApiDocument())
+        {
+            options.ValidateOnStart();
+        }
+        builder.Services.AddScoped<IssueChallengeHandler>();
+        builder.Services.AddScoped<HumanVerification>();
     }
 
     private static void AddTopicUseCases(this WebApplicationBuilder builder)

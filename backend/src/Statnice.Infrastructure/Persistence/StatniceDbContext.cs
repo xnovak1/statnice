@@ -22,7 +22,7 @@ public sealed class StatniceDbContext(DbContextOptions<StatniceDbContext> option
 
     public DbSet<UsageEntry> UsageEntries => Set<UsageEntry>();
 
-    /// <summary>The persistent processing queue (L3, ADR-0008).</summary>
+    /// <summary>The persistent processing queue (L3, ADR-0009).</summary>
     public DbSet<ProcessingJob> ProcessingJobs => Set<ProcessingJob>();
 
     protected override void OnModelCreating(ModelBuilder builder)
