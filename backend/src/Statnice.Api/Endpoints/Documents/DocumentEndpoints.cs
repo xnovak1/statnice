@@ -57,8 +57,11 @@ internal static class DocumentEndpoints
             .Accepts<UploadDocumentForm>("multipart/form-data")
             .ProducesProblem(StatusCodes.Status400BadRequest)
             .ProducesProblem(StatusCodes.Status413PayloadTooLarge)
-            .ProducesProblem(StatusCodes.Status503ServiceUnavailable)
-            .WithSummary("Uploads a PDF, HTML or Word document with its exam topics and processes it; Word is converted to PDF, HTML is sanitized. It ends ready or failed.");
+            .WithSummary("Uploads a PDF, HTML or Word document with its exam topics and queues it for processing; it is accepted as processing.")
+            .WithDescription(
+                "Only the size, the file type and the topics are checked here. A background worker then converts Word to PDF, "
+                + "sanitizes HTML, extracts, chunks and embeds it: the document ends ready, or failed with the reason "
+                + "(invalidPdf, invalidWord, invalidHtml, conversionFailed, noExtractableText, embeddingFailed).");
 
         documents.MapPost("/reindex", ReindexAsync)
             .WithName("ReindexDocuments")
@@ -145,7 +148,7 @@ internal static class DocumentEndpoints
             var result => throw new InvalidOperationException($"Unexpected result {result}."),
         };
 
-    private static async Task<Results<Created<AdminDocumentResponse>, ProblemHttpResult>> UploadAsync(
+    private static async Task<Results<Accepted<AdminDocumentResponse>, ProblemHttpResult>> UploadAsync(
         HttpRequest request,
         UploadDocumentHandler handler,
         IOptions<UploadOptions> uploadOptions,
@@ -190,18 +193,10 @@ internal static class DocumentEndpoints
         var result = await handler.HandleAsync(new UploadedFile(file.FileName, file.Length, content), topicIds, cancellationToken);
         return result switch
         {
-            UploadResult.Uploaded(var document) => TypedResults.Created(
+            UploadResult.Uploaded(var document) => TypedResults.Accepted(
                 $"/api/documents/{document.Document.Id}", document.ToAdminResponse()),
             UploadResult.Rejected(UploadRejection.UnsupportedFileType) => Rejected(
                 StatusCodes.Status400BadRequest, UploadRejectionCodes.UnsupportedFileType, "Only PDF, HTML and Word files can be uploaded."),
-            UploadResult.Rejected(UploadRejection.InvalidPdf) => Rejected(
-                StatusCodes.Status400BadRequest, UploadRejectionCodes.InvalidPdf, "The file is not a valid PDF."),
-            UploadResult.Rejected(UploadRejection.InvalidWord) => Rejected(
-                StatusCodes.Status400BadRequest, UploadRejectionCodes.InvalidWord, "The file is not a valid Word document."),
-            UploadResult.Rejected(UploadRejection.InvalidHtml) => Rejected(
-                StatusCodes.Status400BadRequest, UploadRejectionCodes.InvalidHtml, "The file is not a valid HTML document."),
-            UploadResult.Rejected(UploadRejection.ConversionFailed) => Rejected(
-                StatusCodes.Status503ServiceUnavailable, UploadRejectionCodes.ConversionFailed, "The Word file could not be converted to PDF; try again later."),
             UploadResult.Rejected(UploadRejection.FileTooLarge) => FileTooLarge(uploadOptions.Value),
             UploadResult.Rejected(UploadRejection.UnknownTopic) => UnknownTopic(),
             _ => throw new InvalidOperationException($"Unexpected upload result {result}."),

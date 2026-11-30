@@ -3,8 +3,8 @@ using Statnice.Domain.Topics;
 namespace Statnice.Domain.Documents;
 
 /// <summary>
-/// An uploaded coursework document. It is created as <see cref="DocumentStatus.Processing"/> and
-/// ends either <see cref="DocumentStatus.Ready"/> (its chunks are searchable) or
+/// An uploaded coursework document. It is created as <see cref="DocumentStatus.Processing"/>, with a processing
+/// job that the background worker runs (L3), and ends either <see cref="DocumentStatus.Ready"/> (its chunks are searchable) or
 /// <see cref="DocumentStatus.Failed"/> with the reason. It belongs to zero or more exam topics (F6).
 /// </summary>
 public sealed class Document
@@ -33,11 +33,13 @@ public sealed class Document
 
     /// <summary>
     /// The format of the stored file, which chunks point into and visitors download: Word files are
-    /// converted to PDF on upload and only the PDF is kept.
+    /// converted to PDF while processing and only the PDF is kept.
     /// </summary>
     public DocumentFormat Format { get; private set; }
 
-    /// <summary>The size of the stored file.</summary>
+    /// <summary>
+    /// The size of the stored file; until processing has stored it (converted or sanitized), the uploaded file's size.
+    /// </summary>
     public long SizeBytes { get; private set; }
 
     public DateTimeOffset UploadedAt { get; private set; }
@@ -104,6 +106,14 @@ public sealed class Document
         ProcessedWith = null;
     }
 
+    /// <summary>Records the size of the canonical file processing stored (the converted PDF or sanitized HTML).</summary>
+    public void RecordStoredFile(long sizeBytes)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(sizeBytes);
+        EnsureProcessing();
+        SizeBytes = sizeBytes;
+    }
+
     public void MarkReady(ProcessingSettings settings)
     {
         ArgumentNullException.ThrowIfNull(settings);
@@ -157,6 +167,18 @@ public enum DocumentFailure
 
     /// <summary>The stored file is missing or cannot be read any more, so it could not be re-indexed.</summary>
     FileUnavailable,
+
+    /// <summary>Uploaded as a PDF, but not a PDF that can be read.</summary>
+    InvalidPdf,
+
+    /// <summary>Uploaded as a Word file, but not one the converter can read.</summary>
+    InvalidWord,
+
+    /// <summary>Uploaded as an HTML file, but not text at all (e.g. a binary file).</summary>
+    InvalidHtml,
+
+    /// <summary>The Word file could not be converted to PDF for another reason, e.g. the converter is down.</summary>
+    ConversionFailed,
 }
 
 /// <summary>What a document's chunks were made with; documents made with other settings are outdated.</summary>

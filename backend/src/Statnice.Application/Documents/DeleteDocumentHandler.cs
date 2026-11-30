@@ -17,6 +17,8 @@ public sealed class DeleteDocumentHandler(IDocumentRepository documents, IFileSt
 
         // The file goes after the rows: if removing it fails, the document is still out of every answer.
         await files.DeleteAsync(DocumentFiles.StorageKey(document), cancellationToken);
+        // An upload not processed yet still has its original file under the staging key (L3).
+        await files.DeleteAsync(DocumentFiles.StagingKey(document), cancellationToken);
         return true;
     }
 }

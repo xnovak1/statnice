@@ -67,6 +67,9 @@ public sealed class StartupConfigurationTests
     [InlineData("Gotenberg:BaseUrl", "gotenberg:3000", "'Gotenberg:BaseUrl' must be an absolute http or https URL")]
     [InlineData("Gotenberg:TimeoutSeconds", "0", "'Gotenberg:TimeoutSeconds' must be a positive number of seconds")]
     [InlineData("Uploads:MaxFileSizeMegabytes", "0", "'Uploads:MaxFileSizeMegabytes' must be a positive number of megabytes")]
+    [InlineData("Processing:PollIntervalSeconds", "0", "'Processing:PollIntervalSeconds' must be between 1 and 3600 seconds")]
+    [InlineData("Processing:Concurrency", "0", "'Processing:Concurrency' must be between 1 and 16")]
+    [InlineData("Processing:Concurrency", "17", "'Processing:Concurrency' must be between 1 and 16")]
     public void Startup_fails_with_a_clear_error_when_a_document_processing_setting_is_invalid(
         string key, string? value, string message)
     {

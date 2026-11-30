@@ -21,7 +21,7 @@ public sealed class DocumentTopicsTests(PostgresFixture postgres)
 
         var upload = await UploadAsync(admin, "notes.pdf", Pdf(), grafy.Id.ToString(), algebra.Id.ToString());
 
-        Assert.Equal(HttpStatusCode.Created, upload.StatusCode);
+        Assert.Equal(HttpStatusCode.Accepted, upload.StatusCode);
         var document = await upload.Content.ReadFromJsonAsync<DocumentTopicsBody>(Ct);
         Assert.Equal([algebra, grafy], document!.Topics);
         Assert.Equal([algebra, grafy], Assert.Single((await admin.GetFromJsonAsync<List<DocumentTopicsBody>>(AdminDocumentsUri, Ct))!).Topics);
@@ -176,9 +176,9 @@ public sealed class DocumentTopicsTests(PostgresFixture postgres)
 
     private static async Task<DocumentTopicsBody> UploadedAsync(HttpClient admin, params Guid[] topicIds)
     {
-        var upload = await UploadAsync(admin, "notes.pdf", Pdf(), topicIds.Select(id => id.ToString()));
-        Assert.Equal(HttpStatusCode.Created, upload.StatusCode);
-        return (await upload.Content.ReadFromJsonAsync<DocumentTopicsBody>(Ct))!;
+        var document = await UploadProcessedAsync(admin, "notes.pdf", Pdf(), topicIds.Select(id => id.ToString()));
+        Assert.Equal("ready", document.Status);
+        return (await admin.GetFromJsonAsync<List<DocumentTopicsBody>>(AdminDocumentsUri, Ct))!.Single(d => d.Id == document.Id);
     }
 
     private sealed record DocumentTopicsBody(Guid Id, List<TopicBody> Topics);

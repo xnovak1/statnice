@@ -5,7 +5,7 @@ Upload your school coursework and chat with an assistant that answers **based on
 your documents**, using Retrieval-Augmented Generation (RAG).
 
 > 🚧 **Status:** in development. The admin can log in, manage exam topics, upload PDFs, HTML pages
-> (sanitized) and Word files with their topics, which are processed for search, delete them again and
+> (sanitized) and Word files with their topics, which are processed for search in the background, delete them again and
 > re-index them after a change of the embedding model or chunk settings; everyone can list (and filter
 > by topic), open in the in-app viewer (PDF, or HTML in a sandboxed frame) and download them, and ask a
 > question on the chat page (`/chat`), optionally limited to one exam topic, to get a streamed answer
@@ -22,7 +22,7 @@ See [`features.md`](./features.md) for the detailed list of use cases and featur
 - 📄 Upload coursework documents:
   - **PDF**
   - **HTML**
-  - **Microsoft Word** (`.doc`, `.docx`) — automatically converted to PDF on upload
+  - **Microsoft Word** (`.doc`, `.docx`) — automatically converted to PDF while processing
 - 💬 Chat with an AI assistant grounded in the uploaded materials
 - 🔎 Semantic search over document chunks via vector embeddings
 - 📚 Answers with citations pointing to the source document and page
@@ -54,7 +54,9 @@ See the **Tech stack** section in [`CLAUDE.md`](./CLAUDE.md) for the full list o
 libraries and [`docs/adr/`](./docs/adr/) for the reasoning behind the key decisions.
 
 ### RAG flow
-1. Upload → validate → (Word → PDF conversion, HTML sanitizing)
+1. Upload → validate size, type and topics → queue a processing job (the rest runs in a background
+   worker, [ADR-0008](./docs/adr/0008-persistent-processing-queue-in-postgresql.md)) → (Word → PDF
+   conversion, HTML sanitizing)
 2. Extract text (with page/section metadata)
 3. Split into chunks
 4. Embed chunks and store them in pgvector

@@ -4,8 +4,11 @@ namespace Statnice.Application.Documents;
 
 public interface IDocumentRepository
 {
-    /// <summary>Saves a newly uploaded document.</summary>
-    Task AddAsync(Document document, CancellationToken cancellationToken);
+    /// <summary>
+    /// Adds a newly uploaded document, saved together with its processing job by
+    /// <see cref="Processing.IProcessingQueue.EnqueueAsync"/>.
+    /// </summary>
+    void Add(Document document);
 
     /// <summary>Saves a document's changed status together with the chunks it was split into.</summary>
     Task SaveProcessedAsync(Document document, IReadOnlyCollection<Chunk> chunks, CancellationToken cancellationToken);

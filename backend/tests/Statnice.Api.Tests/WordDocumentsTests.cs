@@ -17,15 +17,13 @@ public sealed class WordDocumentsTests(PostgresFixture postgres, GotenbergFixtur
     private ApiFactory CreateFactory() => new(postgres) { Settings = { ["Gotenberg:BaseUrl"] = gotenberg.BaseUrl } };
 
     [Fact]
-    public async Task An_uploaded_docx_ends_ready_with_its_chunks_on_the_pages_of_the_converted_pdf()
+    public async Task An_uploaded_docx_ends_ready_with_its_chunks_on_the_pages_of_the_converted_pdf_which_is_the_only_file_kept()
     {
         await using var factory = CreateFactory();
         using var admin = await LogInAsync(factory);
 
         var upload = await UploadAsync(admin, "Grafy.docx", TestWordDocuments.Docx(GraphsPages));
-
-        Assert.Equal(HttpStatusCode.Created, upload.StatusCode);
-        var document = await upload.Content.ReadFromJsonAsync<AdminDocumentBody>(Ct);
+        var document = await ProcessedAsync(admin, upload);
         Assert.Equal(("Grafy.docx", "ready", (string?)null), (document!.Name, document.Status, document.Failure));
         var chunks = (await admin.GetFromJsonAsync<List<ChunkBody>>(ChunksUri(document.Id), Ct))!;
         Assert.Equal(
@@ -33,6 +31,7 @@ public sealed class WordDocumentsTests(PostgresFixture postgres, GotenbergFixtur
             chunks.Select(c => c.Text));
         Assert.Equal([1, 2], chunks.Select(c => c.Page));
         Assert.All(chunks, c => Assert.NotEmpty(c.Regions));
+        Assert.Equal([$"documents/{document.Id:N}.pdf"], factory.StoredFiles().Select(f => f.Replace('\\', '/')));
     }
 
     [Fact]
@@ -41,8 +40,7 @@ public sealed class WordDocumentsTests(PostgresFixture postgres, GotenbergFixtur
         await using var factory = CreateFactory();
         using var admin = await LogInAsync(factory);
 
-        var document = await (await UploadAsync(admin, "Grafy.doc", TestWordDocuments.GraphsDoc()))
-            .Content.ReadFromJsonAsync<AdminDocumentBody>(Ct);
+        var document = await UploadProcessedAsync(admin, "Grafy.doc", TestWordDocuments.GraphsDoc());
 
         Assert.Equal(("ready", "word", "pdf"), (document!.Status, document.OriginalFormat, document.Format));
         using var visitor = factory.CreateBrowserClient();
@@ -62,7 +60,7 @@ public sealed class WordDocumentsTests(PostgresFixture postgres, GotenbergFixtur
     [Theory]
     [InlineData("broken.docx")]
     [InlineData("broken.DOC")]
-    public async Task A_corrupt_word_file_is_rejected_and_nothing_is_stored(string fileName)
+    public async Task A_corrupt_word_file_ends_failed_with_invalid_word_and_nothing_is_stored(string fileName)
     {
         await using var factory = CreateFactory();
         using var admin = await LogInAsync(factory);
@@ -73,25 +71,27 @@ public sealed class WordDocumentsTests(PostgresFixture postgres, GotenbergFixtur
             ? docx[..(docx.Length / 2)]
             : TestWordDocuments.GraphsDoc()[..512]);
 
-        await AssertRejectedAsync(upload, HttpStatusCode.BadRequest, "invalidWord");
-        Assert.Empty((await admin.GetFromJsonAsync<List<AdminDocumentBody>>(AdminDocumentsUri, Ct))!);
+        var document = await ProcessedAsync(admin, upload);
+        Assert.Equal(("failed", "invalidWord"), (document.Status, document.Failure));
+        Assert.Empty(factory.StoredFiles());
         Assert.Empty(factory.Embeddings.Inputs);
     }
 
     [Fact]
-    public async Task A_word_file_is_rejected_when_gotenberg_cannot_convert_it()
+    public async Task A_word_file_ends_failed_with_conversion_failed_when_gotenberg_cannot_convert_it()
     {
         await using var factory = new ApiFactory(postgres) { Settings = { ["Gotenberg:BaseUrl"] = ApiFactory.UnreachableGotenberg } };
         using var admin = await LogInAsync(factory);
 
         var upload = await UploadAsync(admin, "Grafy.docx", TestWordDocuments.Docx(GraphsPages));
 
-        await AssertRejectedAsync(upload, HttpStatusCode.ServiceUnavailable, "conversionFailed");
-        Assert.Empty((await admin.GetFromJsonAsync<List<AdminDocumentBody>>(AdminDocumentsUri, Ct))!);
+        var document = await ProcessedAsync(admin, upload);
+        Assert.Equal(("failed", "conversionFailed"), (document.Status, document.Failure));
+        Assert.Empty(factory.StoredFiles());
     }
 
     [Fact]
-    public async Task A_word_file_is_rejected_when_gotenberg_does_not_answer_in_time()
+    public async Task A_word_file_ends_failed_with_conversion_failed_when_gotenberg_does_not_answer_in_time()
     {
         // Accepts the connection and never answers, like a hung Gotenberg.
         using var hungGotenberg = new TcpListener(IPAddress.Loopback, 0);
@@ -108,6 +108,7 @@ public sealed class WordDocumentsTests(PostgresFixture postgres, GotenbergFixtur
 
         var upload = await UploadAsync(admin, "Grafy.docx", TestWordDocuments.Docx(GraphsPages));
 
-        await AssertRejectedAsync(upload, HttpStatusCode.ServiceUnavailable, "conversionFailed");
+        var document = await ProcessedAsync(admin, upload);
+        Assert.Equal(("failed", "conversionFailed"), (document.Status, document.Failure));
     }
 }

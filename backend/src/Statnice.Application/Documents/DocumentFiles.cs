@@ -14,7 +14,15 @@ public static class DocumentFiles
         _ => null,
     };
 
+    /// <summary>Where the canonical file is stored: the PDF or sanitized HTML that is indexed and served.</summary>
     public static string StorageKey(Document document) => $"documents/{document.Id:N}{Extension(document.Format)}";
+
+    /// <summary>
+    /// Where the original upload waits for its processing job (L3), with its own extension; it is never served,
+    /// and processing deletes it once the canonical file is stored.
+    /// </summary>
+    public static string StagingKey(Document document) =>
+        $"staging/{document.Id:N}{Path.GetExtension(document.Name).ToLowerInvariant()}";
 
     /// <summary>The name to download the stored file under: the uploaded name, with the stored format's extension.</summary>
     public static string DownloadName(Document document) =>

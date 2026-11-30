@@ -75,6 +75,10 @@ public enum DocumentFailureResponse
     NoExtractableText,
     EmbeddingFailed,
     FileUnavailable,
+    InvalidPdf,
+    InvalidWord,
+    InvalidHtml,
+    ConversionFailed,
 }
 
 /// <summary>How many outdated documents were re-indexed, and how many failed and are now <c>failed</c>.</summary>
@@ -94,10 +98,6 @@ public static class UploadRejectionCodes
 {
     public const string MissingFile = "missingFile";
     public const string UnsupportedFileType = "unsupportedFileType";
-    public const string InvalidPdf = "invalidPdf";
-    public const string InvalidWord = "invalidWord";
-    public const string InvalidHtml = "invalidHtml";
-    public const string ConversionFailed = "conversionFailed";
     public const string FileTooLarge = "fileTooLarge";
     public const string UnknownTopic = "unknownTopic";
 }
@@ -177,6 +177,10 @@ internal static class DocumentContractMapping
         DocumentFailure.NoExtractableText => DocumentFailureResponse.NoExtractableText,
         DocumentFailure.EmbeddingFailed => DocumentFailureResponse.EmbeddingFailed,
         DocumentFailure.FileUnavailable => DocumentFailureResponse.FileUnavailable,
+        DocumentFailure.InvalidPdf => DocumentFailureResponse.InvalidPdf,
+        DocumentFailure.InvalidWord => DocumentFailureResponse.InvalidWord,
+        DocumentFailure.InvalidHtml => DocumentFailureResponse.InvalidHtml,
+        DocumentFailure.ConversionFailed => DocumentFailureResponse.ConversionFailed,
         _ => throw new ArgumentOutOfRangeException(nameof(failure), failure, null),
     };
 }

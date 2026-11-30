@@ -1,0 +1,166 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text;
+using static Statnice.Api.Tests.DocumentApi;
+
+namespace Statnice.Api.Tests;
+
+/// <summary>
+/// Asynchronous processing (L3): an upload only checks the cheap things, stores the original file and queues a
+/// processing job, and returns 202; the background worker converts, extracts, chunks and embeds it. Word files
+/// are covered by <see cref="WordDocumentsTests"/>, which run a real Gotenberg.
+/// </summary>
+public sealed class AsyncProcessingTests(PostgresFixture postgres) : IDisposable
+{
+    private readonly string _storagePath = Path.Combine(Path.GetTempPath(), $"statnice-processing-{Guid.NewGuid():N}");
+
+    [Fact]
+    public async Task An_upload_is_accepted_as_processing_and_then_ends_ready_and_searchable()
+    {
+        await using var factory = new ApiFactory(postgres);
+        using var admin = await LogInAsync(factory);
+
+        var upload = await UploadAsync(admin, "Grafy.pdf", TestPdfs.WithText([(12, "A graph has vertices and edges.")]));
+
+        Assert.Equal(HttpStatusCode.Accepted, upload.StatusCode);
+        var accepted = await upload.Content.ReadFromJsonAsync<AdminDocumentBody>(Ct);
+        Assert.Equal(("Grafy.pdf", "processing", (string?)null), (accepted!.Name, accepted.Status, accepted.Failure));
+        var processed = await WaitUntilProcessedAsync(admin, accepted.Id);
+        Assert.Equal(("ready", (string?)null), (processed.Status, processed.Failure));
+        Assert.Single((await admin.GetFromJsonAsync<List<ChunkBody>>(ChunksUri(accepted.Id), Ct))!);
+        Assert.Equal([$"documents/{accepted.Id:N}.pdf"], factory.StoredFiles().Select(ForwardSlashes));
+    }
+
+    [Fact]
+    public async Task Several_uploads_in_a_row_are_all_accepted_at_once_and_all_end_ready()
+    {
+        await using var factory = new ApiFactory(postgres);
+        factory.Embeddings.Gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var admin = await LogInAsync(factory);
+
+        // Processing is held up, yet every upload is answered.
+        var uploads = new List<HttpResponseMessage>();
+        foreach (var name in new[] { "Grafy.pdf", "Matice.pdf", "Stromy.pdf" })
+        {
+            uploads.Add(await UploadAsync(admin, name, TestPdfs.WithText([(12, $"The text of {name}.")])));
+        }
+
+        Assert.All(uploads, u => Assert.Equal(HttpStatusCode.Accepted, u.StatusCode));
+        Assert.All((await admin.GetFromJsonAsync<List<AdminDocumentBody>>(AdminDocumentsUri, Ct))!, d => Assert.Equal("processing", d.Status));
+        factory.Embeddings.Gate.SetResult();
+        foreach (var upload in uploads)
+        {
+            Assert.Equal("ready", (await ProcessedAsync(admin, upload)).Status);
+        }
+    }
+
+    [Theory]
+    [InlineData("This is a text file renamed to .pdf")]
+    [InlineData("%PDF-1.7\nthe header of a PDF and nothing else")]
+    public async Task A_file_that_is_not_a_valid_pdf_ends_failed_with_invalid_pdf_and_nothing_is_kept(string content)
+    {
+        await using var factory = new ApiFactory(postgres);
+        using var admin = await LogInAsync(factory);
+
+        var document = await UploadProcessedAsync(admin, "broken.PDF", Encoding.UTF8.GetBytes(content));
+
+        Assert.Equal(("failed", "invalidPdf"), (document.Status, document.Failure));
+        Assert.Empty(factory.StoredFiles());
+        Assert.Empty(factory.Embeddings.Inputs);
+    }
+
+    [Fact]
+    public async Task A_binary_file_named_as_html_ends_failed_with_invalid_html_and_nothing_is_kept()
+    {
+        await using var factory = new ApiFactory(postgres);
+        using var admin = await LogInAsync(factory);
+
+        var document = await UploadProcessedAsync(admin, "Grafy.html", [0x3C, 0x70, 0x3E, 0x00, 0x01, 0x02]);
+
+        Assert.Equal(("failed", "invalidHtml"), (document.Status, document.Failure));
+        Assert.Empty(factory.StoredFiles());
+    }
+
+    [Fact]
+    public async Task A_pdf_without_text_ends_failed_with_no_extractable_text()
+    {
+        await using var factory = new ApiFactory(postgres);
+        using var admin = await LogInAsync(factory);
+
+        var document = await UploadProcessedAsync(admin, "scan.pdf", TestPdfs.WithoutText());
+
+        Assert.Equal(("failed", "noExtractableText"), (document.Status, document.Failure));
+    }
+
+    [Fact]
+    public async Task After_processing_an_html_file_only_the_sanitized_file_is_stored()
+    {
+        await using var factory = new ApiFactory(postgres);
+        using var admin = await LogInAsync(factory);
+
+        var document = await UploadProcessedAsync(admin, "Grafy.HTM", "<h1>Grafy</h1><script>alert(1)</script><p>Graf má hrany.</p>"u8.ToArray());
+
+        Assert.Equal("ready", document.Status);
+        Assert.Equal([$"documents/{document.Id:N}.html"], factory.StoredFiles().Select(ForwardSlashes));
+        var stored = await admin.GetStringAsync(FileUri(document.Id), Ct);
+        Assert.DoesNotContain("<script", stored, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(Encoding.UTF8.GetByteCount(stored), document.SizeBytes);
+    }
+
+    [Fact]
+    public async Task A_job_queued_before_a_restart_is_processed_after_it()
+    {
+        var connectionString = postgres.CreateIsolatedConnectionString();
+        Guid id;
+        await using (var before = App(connectionString))
+        {
+            // The provider never answers, so the job is still running when the app stops.
+            before.Embeddings.Gate = new TaskCompletionSource();
+            using var admin = await LogInAsync(before);
+            var upload = await UploadAsync(admin, "Grafy.pdf", TestPdfs.WithText([(12, "A graph has vertices and edges.")]));
+            id = (await upload.Content.ReadFromJsonAsync<AdminDocumentBody>(Ct))!.Id;
+            await before.Embeddings.Called.Task.WaitAsync(ProcessingTimeout, Ct);
+        }
+
+        await using var after = App(connectionString);
+        using var client = await LogInAsync(after);
+
+        var document = await WaitUntilProcessedAsync(client, id);
+
+        Assert.Equal("ready", document.Status);
+        Assert.Single((await client.GetFromJsonAsync<List<ChunkBody>>(ChunksUri(id), Ct))!);
+    }
+
+    [Fact]
+    public async Task Each_job_is_logged_with_its_id_document_kind_and_outcome_but_never_the_documents_text()
+    {
+        const string text = "Confidential coursework about spanning trees.";
+        await using var factory = new ApiFactory(postgres);
+        using var admin = await LogInAsync(factory);
+
+        var document = await UploadProcessedAsync(admin, "Stromy.pdf", TestPdfs.WithText([(12, text)]));
+
+        var logged = factory.Logs.Messages.Where(m => m.Contains("Processing job", StringComparison.Ordinal)).ToList();
+        Assert.Contains(logged, m => m.Contains($"document {document.Id} started: Process, attempt 1", StringComparison.Ordinal));
+        Assert.Contains(logged, m => m.Contains($"document {document.Id} finished: Process, Ready", StringComparison.Ordinal));
+        Assert.DoesNotContain(factory.Logs.Messages, m => m.Contains("spanning", StringComparison.Ordinal));
+    }
+
+    public void Dispose()
+    {
+        if (Directory.Exists(_storagePath))
+        {
+            Directory.Delete(_storagePath, recursive: true);
+        }
+    }
+
+    /// <summary>The app over the given database and this test's storage folder, so a second one sees the first one's files.</summary>
+    private ApiFactory App(string connectionString)
+    {
+        var factory = new ApiFactory(connectionString);
+        factory.Settings["Storage:Path"] = _storagePath;
+        return factory;
+    }
+
+    private static string ForwardSlashes(string path) => path.Replace('\\', '/');
+}

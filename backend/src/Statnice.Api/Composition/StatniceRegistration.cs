@@ -68,12 +68,17 @@ internal static class StatniceRegistration
             .Bind(builder.Configuration.GetSection(UploadOptions.SectionName))
             .ValidateOnStart();
         builder.Services.AddSingleton<IValidateOptions<UploadOptions>, UploadOptionsValidator>();
+        builder.Services.AddOptions<ProcessingOptions>()
+            .Bind(builder.Configuration.GetSection(ProcessingOptions.SectionName))
+            .ValidateOnStart();
+        builder.Services.AddSingleton<IValidateOptions<ProcessingOptions>, ProcessingOptionsValidator>();
 
         builder.Services.AddSingleton<Chunker>();
         builder.Services.AddScoped<DocumentIndexer>();
         builder.Services.AddScoped<OutdatedDocuments>();
         builder.Services.AddScoped<ListAdminDocumentsHandler>();
         builder.Services.AddScoped<UploadDocumentHandler>();
+        builder.Services.AddScoped<ProcessDocumentJobHandler>();
         builder.Services.AddScoped<ListDocumentsHandler>();
         builder.Services.AddScoped<GetDocumentHandler>();
         builder.Services.AddScoped<SetDocumentTopicsHandler>();

@@ -32,9 +32,7 @@ public sealed class HtmlDocumentsTests(PostgresFixture postgres)
         using var admin = await LogInAsync(factory);
 
         var upload = await UploadAsync(admin, "Grafy.html", Encoding.UTF8.GetBytes(Graphs));
-
-        Assert.Equal(HttpStatusCode.Created, upload.StatusCode);
-        var document = await upload.Content.ReadFromJsonAsync<AdminDocumentBody>(Ct);
+        var document = await ProcessedAsync(admin, upload);
         Assert.Equal(("Grafy.html", "ready", "html", "html"), (document!.Name, document.Status, document.OriginalFormat, document.Format));
         var chunks = (await admin.GetFromJsonAsync<List<ChunkBody>>(ChunksUri(document.Id), Ct))!;
         Assert.Equal(
@@ -75,7 +73,7 @@ public sealed class HtmlDocumentsTests(PostgresFixture postgres)
 
         var upload = await UploadAsync(admin, "Grafy.htm", Encoding.UTF8.GetBytes(dangerous));
 
-        var document = await upload.Content.ReadFromJsonAsync<AdminDocumentBody>(Ct);
+        var document = await ProcessedAsync(admin, upload);
         Assert.Equal("ready", document!.Status);
         var html = await factory.CreateBrowserClient().GetStringAsync(FileUri(document.Id), Ct);
         Assert.DoesNotContain("alert", html, StringComparison.Ordinal);
@@ -95,8 +93,7 @@ public sealed class HtmlDocumentsTests(PostgresFixture postgres)
     {
         await using var factory = new ApiFactory(postgres);
         using var admin = await LogInAsync(factory);
-        var document = await (await UploadAsync(admin, "Grafy.html", Encoding.UTF8.GetBytes(Graphs)))
-            .Content.ReadFromJsonAsync<AdminDocumentBody>(Ct);
+        var document = await UploadProcessedAsync(admin, "Grafy.html", Encoding.UTF8.GetBytes(Graphs));
 
         using var visitor = factory.CreateBrowserClient();
         var listed = await visitor.GetFromJsonAsync<List<DocumentBody>>(DocumentsUri, Ct);
@@ -122,25 +119,12 @@ public sealed class HtmlDocumentsTests(PostgresFixture postgres)
 
         var upload = await UploadAsync(admin, "Kun.html", CodePagesEncoding(1250).GetBytes(text));
 
-        var document = await upload.Content.ReadFromJsonAsync<AdminDocumentBody>(Ct);
+        var document = await ProcessedAsync(admin, upload);
         var chunk = Assert.Single((await admin.GetFromJsonAsync<List<ChunkBody>>(ChunksUri(document!.Id), Ct))!);
         Assert.Equal("Příliš žluťoučký kůň", chunk.Text);
         var html = await factory.CreateBrowserClient().GetStringAsync(FileUri(document.Id), Ct);
         Assert.Contains("Příliš žluťoučký kůň", html, StringComparison.Ordinal);
         Assert.Contains("<meta charset=\"utf-8\">", html, StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public async Task A_binary_file_named_as_html_is_rejected_and_nothing_is_stored()
-    {
-        await using var factory = new ApiFactory(postgres);
-        using var admin = await LogInAsync(factory);
-
-        var upload = await UploadAsync(admin, "Grafy.html", TestPdfs.WithText([(12, "Not HTML.")])[..64].Concat(new byte[] { 0, 1, 2 }).ToArray());
-
-        await AssertRejectedAsync(upload, HttpStatusCode.BadRequest, "invalidHtml");
-        Assert.Empty((await admin.GetFromJsonAsync<List<AdminDocumentBody>>(AdminDocumentsUri, Ct))!);
-        Assert.Empty(factory.Embeddings.Inputs);
     }
 
     [Theory]
@@ -152,9 +136,7 @@ public sealed class HtmlDocumentsTests(PostgresFixture postgres)
         using var admin = await LogInAsync(factory);
 
         var upload = await UploadAsync(admin, "Prazdny.html", Encoding.UTF8.GetBytes(html));
-
-        Assert.Equal(HttpStatusCode.Created, upload.StatusCode);
-        var document = await upload.Content.ReadFromJsonAsync<AdminDocumentBody>(Ct);
+        var document = await ProcessedAsync(admin, upload);
         Assert.Equal(("failed", "noExtractableText"), (document!.Status, document.Failure));
     }
 
@@ -163,8 +145,7 @@ public sealed class HtmlDocumentsTests(PostgresFixture postgres)
     {
         await using var factory = new ApiFactory(postgres) { Settings = { ["Retrieval:TopK"] = "1" } };
         using var admin = await LogInAsync(factory);
-        var document = await (await UploadAsync(admin, "Grafy.html", Encoding.UTF8.GetBytes(Graphs)))
-            .Content.ReadFromJsonAsync<AdminDocumentBody>(Ct);
+        var document = await UploadProcessedAsync(admin, "Grafy.html", Encoding.UTF8.GetBytes(Graphs));
         var cited = (await admin.GetFromJsonAsync<List<ChunkBody>>(ChunksUri(document!.Id), Ct))![1];
         factory.Chat.Answer = ["Strom nemá cykly [1]."];
         using var visitor = factory.CreateBrowserClient();

@@ -137,17 +137,22 @@ export function stubDocument(documents: AdminDocument[]) {
 
 type UploadResponse = { status: number; body: JsonBodyType }
 
+/** An upload the backend has accepted (202) and is still processing in the background (L3). */
 export const uploadedDocument: AdminDocument = {
   ...readyDocument,
   id: '0198c3a4-0000-7000-8000-0000000000ff',
   name: 'Grafy.pdf',
+  status: 'processing',
   topics: [],
+  processedWith: null,
 }
 
 /**
- * Stubs the admin document list, upload, topic changes, deletes and re-indexing. A successful upload adds the returned
- * document to the list, like the backend; `respondToUpload` decides what the upload returns, by
- * default the uploaded document with the topics it was sent. Topic ids are looked up in `topics`.
+ * Stubs the admin document list, upload, topic changes, deletes and re-indexing. A successful upload (202) adds the
+ * returned document to the list as processing, like the backend; `respondToUpload` decides what the upload returns, by
+ * default the uploaded document with the topics it was sent. Topic ids are looked up in `topics`. `finishProcessing`
+ * stands in for the background worker: it changes a listed document, e.g. to ready. `listRequests` counts how often
+ * the list was fetched.
  *
  * The recorded uploads hold the file part's type and content but not its name: Node's `Request`
  * loses the name of a jsdom `File`. The end-to-end test checks the name in a real browser.
@@ -162,10 +167,14 @@ export function stubAdminDocuments(
   const topicChanges: { documentId: string; topicIds: string[] }[] = []
   const deleted: string[] = []
   let reindexRequests = 0
+  let listRequests = 0
   const topicsOf = (ids: string[]) =>
     topics.filter((t) => ids.includes(t.id)).sort((a, b) => a.name.localeCompare(b.name, 'cs'))
   server.use(
-    http.get('/api/admin/documents', () => HttpResponse.json(current)),
+    http.get('/api/admin/documents', () => {
+      listRequests++
+      return HttpResponse.json(current)
+    }),
     // Re-indexes the outdated documents with the ready document's settings, like the backend.
     http.post('/api/admin/documents/reindex', () => {
       reindexRequests++
@@ -197,10 +206,10 @@ export function stubAdminDocuments(
       const topicIds = form.getAll('topicIds') as string[]
       uploads.push({ type: file.type, content: await file.text(), topicIds })
       const { status, body } = respondToUpload?.() ?? {
-        status: 201,
+        status: 202,
         body: { ...uploadedDocument, topics: topicsOf(topicIds) },
       }
-      if (status === 201) {
+      if (status === 202) {
         current = [body as AdminDocument, ...current]
         return HttpResponse.json(body, { status })
       }
@@ -210,5 +219,14 @@ export function stubAdminDocuments(
       })
     }),
   )
-  return { uploads, topicChanges, deleted, reindexRequests: () => reindexRequests }
+  return {
+    uploads,
+    topicChanges,
+    deleted,
+    reindexRequests: () => reindexRequests,
+    listRequests: () => listRequests,
+    finishProcessing: (documentId: string, changes: Partial<AdminDocument>) => {
+      current = current.map((d) => (d.id === documentId ? { ...d, ...changes } : d))
+    },
+  }
 }

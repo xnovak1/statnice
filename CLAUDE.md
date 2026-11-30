@@ -11,10 +11,11 @@ the basis of uploaded school coursework**, using Retrieval-Augmented Generation 
 > Status: walking skeleton (issue #7), admin login (issue #9), PDF upload (issue #10), asking a
 > question (issue #11), Word upload (issue #12), exam topics (issue #13) and the chat's topic filter
 > (issue #16), the citation viewer (issue #15), deleting a document (issue #22), re-indexing outdated documents (issue #14),
-> follow-ups with browser chat history (issue #17), HTML documents (issue #21) and the per-IP question limit (issue #18): the admin
+> follow-ups with browser chat history (issue #17), HTML documents (issue #21), the per-IP question limit (issue #18) and
+> asynchronous processing through a persistent queue (issue #43): the admin
 > manages exam topics, uploads PDFs, HTML pages (sanitized) and Word files (converted to PDF by
-> Gotenberg) with their topics, deletes documents after confirming and re-indexes those processed with old settings, which are extracted,
-> chunked and embedded synchronously; visitors list them, filter the list by one topic, open them in the viewer (PDF, or HTML in a
+> Gotenberg) with their topics, deletes documents after confirming and re-indexes those processed with old settings; uploads are
+> queued and converted, extracted, chunked and embedded by a background worker (re-indexing is still synchronous); visitors list them, filter the list by one topic, open them in the viewer (PDF, or HTML in a
 > sandboxed frame) and download them, and
 > chat on `/chat`, optionally limited to one exam topic, with follow-up questions answered over SSE with citations that open the cited
 > passage highlighted; conversations are kept only in the browser, listed in a history sidebar; each visitor's
@@ -62,6 +63,7 @@ first added, then pin it.
 | Rate limiting (F9)     | `System.Threading.RateLimiting` partitioned limiter (fixed window per IP, own `ClockedFixedWindowRateLimiter` so tests can move a `TimeProvider`), taken in the chat endpoint after validation |
 | Cost cap (F9)          | Own table summing OpenRouter's per-request `cost`; credit limit on the OpenRouter key as a backstop |
 | File storage           | Files on a Docker volume behind a storage interface; metadata in Postgres |
+| Background processing (L3) | `ProcessingJobs` table in Postgres behind `IProcessingQueue`, claimed with `FOR UPDATE SKIP LOCKED` under a lease, run by a hosted `BackgroundService` ([ADR-0008](./docs/adr/0008-persistent-processing-queue-in-postgresql.md)) |
 | Configuration          | Options pattern with `ValidateOnStart`; secrets via env vars / Aspire parameters / user-secrets; `.env.example` lists every key |
 | Logging                | OpenTelemetry via ServiceDefaults (Aspire dashboard locally), structured console logs in production; never log question text |
 | Tests                  | xUnit, `WebApplicationFactory`, Testcontainers (`pgvector/pgvector` image); AI provider faked at its port; NetArchTest for the dependency rule |
@@ -102,8 +104,8 @@ it in dependency injection (composition root).
 | Project                   | Contains                                                         | May depend on |
 |---------------------------|------------------------------------------------------------------|---------------|
 | `Statnice.Domain`         | Entities and value objects (Document, Chunk, ExamTopic, Citation, …) and their invariants; no framework code | nothing |
-| `Statnice.Application`    | Use cases (ask a question, upload/delete a document, manage topics, re-index), ports (interfaces such as `IDocumentRepository`, `IFileStorage`, `IPdfConverter`, `IPdfTextExtractor`, `IHtmlTextExtractor`, `IUsageLedger`), the chunker and citation mapping | Domain, `Microsoft.Extensions.AI.Abstractions`, `Microsoft.Extensions.Logging.Abstractions`, `Microsoft.Extensions.Options` |
-| `Statnice.Infrastructure` | Adapters for the ports: EF Core `DbContext`, migrations and pgvector, ASP.NET Identity stores, OpenRouter clients, PdfPig, AngleSharp/HtmlSanitizer, Gotenberg client, file storage on the volume | Application, Domain |
+| `Statnice.Application`    | Use cases (ask a question, upload/delete a document, manage topics, re-index), ports (interfaces such as `IDocumentRepository`, `IFileStorage`, `IPdfConverter`, `IPdfTextExtractor`, `IHtmlTextExtractor`, `IUsageLedger`, `IProcessingQueue`), the chunker and citation mapping | Domain, `Microsoft.Extensions.AI.Abstractions`, `Microsoft.Extensions.Logging.Abstractions`, `Microsoft.Extensions.Options` |
+| `Statnice.Infrastructure` | Adapters for the ports: EF Core `DbContext`, migrations and pgvector, ASP.NET Identity stores, OpenRouter clients, PdfPig, AngleSharp/HtmlSanitizer, Gotenberg client, file storage on the volume, the processing queue and its worker | Application, Domain |
 | `Statnice.Api`            | Minimal API endpoints, request/response contracts, SSE, auth, rate limiting, OpenAPI, DI composition | Application (+ Infrastructure for DI only) |
 
 ### Repository layout (target)
@@ -162,15 +164,17 @@ Notes for working in the skeleton:
   `X-Forwarded-For` (`UseForwardedHeaders`, only the internal network trusted), so the nginx
   container must forward it with `$proxy_add_x_forwarded_for`. API tests send requests as if from
   nginx; pass `clientAddress` to `ApiFactory.CreateBrowserClient` to act as a given browser IP.
-- Documents (F2, F3): `UploadDocumentHandler` validates (extension, size, `IPdfTextExtractor`),
-  stores the file (`IFileStorage`, key from `DocumentFiles`), then chunks (`Chunker`, lengths via
-  `ITokenCounter`) and embeds through `IEmbeddingGenerator`; the document ends `Ready` with its
-  `ProcessingSettings` or `Failed` with a `DocumentFailure`. Word files (`.doc`, `.docx`) are first
-  converted through `IPdfConverter` (`GotenbergPdfConverter`, `Gotenberg:BaseUrl`, `Gotenberg:TimeoutSeconds`); only the PDF is
-  stored, `Document.OriginalFormat` is `Word` and `Format` (stored) is `Pdf`, and the download is named
-  `<name>.pdf`. A file Gotenberg cannot read is rejected as `invalidWord`, an unreachable or failing
-  Gotenberg as `conversionFailed` (503). Rejected uploads return a problem
-  response with a machine-readable `code`; the frontend maps codes to Czech in `strings.ts`.
+- Documents (F2, F3, L3): `UploadDocumentHandler` checks only size, extension and topics (rejections return a problem
+  response with a machine-readable `code`; the frontend maps codes to Czech in `strings.ts`), stores the original under
+  `DocumentFiles.StagingKey`, adds the `Document` as `Processing` and enqueues a `ProcessingJob` (saved in one
+  `SaveChanges`), then answers **202**. The worker's use case `ProcessDocumentJobHandler.RunNextAsync` claims the job,
+  makes the canonical file (Word converted through `IPdfConverter`, HTML through `IHtmlTextExtractor.Sanitize`),
+  extracts it (which also validates it), stores it under `DocumentFiles.StorageKey`, deletes the staged original, then
+  chunks (`Chunker`, lengths via `ITokenCounter`) and embeds through `IEmbeddingGenerator`; the document ends `Ready` with
+  its `ProcessingSettings` or `Failed` with a `DocumentFailure` (`InvalidPdf`, `InvalidWord`, `InvalidHtml`,
+  `ConversionFailed`, `NoExtractableText`, `EmbeddingFailed`; the frontend maps them in `strings.admin.failures`). Word
+  files (`.doc`, `.docx`) go to `GotenbergPdfConverter` (`Gotenberg:BaseUrl`, `Gotenberg:TimeoutSeconds`); only the PDF
+  is stored, `Document.OriginalFormat` is `Word` and `Format` (stored) is `Pdf`, and the download is named `<name>.pdf`.
   The embedding dimension is `Chunk.EmbeddingDimension` (1536, ADR-0002); the model's id comes
   from the generator's metadata. API tests replace the generator with `FakeEmbeddingGenerator`
   (`ApiFactory.Embeddings`), build PDFs with `TestPdfs`, and override settings through
@@ -179,8 +183,20 @@ Notes for working in the skeleton:
   `Statnice.AppHost`) and build `.docx` files with `TestWordDocuments`; the `.doc` fixture in
   `TestData/` was made with that image's LibreOffice. Other tests point Gotenberg at an unreachable
   address (`ApiFactory.UnreachableGotenberg`).
+- Processing queue (L3, ADR-0008): `IProcessingQueue` (Application) with `ProcessingQueue` (Infrastructure) over the
+  `ProcessingJobs` table (cascade-deleted with its document). `EnqueueAsync` saves the job together with the document
+  changes pending in the scope (`IDocumentRepository.Add` only tracks), then wakes the worker through `ProcessingSignal`.
+  `ClaimNextAsync` is one `UPDATE … (SELECT … FOR UPDATE SKIP LOCKED) RETURNING *` that counts an attempt and sets
+  `LeaseUntil` (`ProcessDocumentJobHandler.Lease`, 15 min); `CompleteAsync` deletes the row, `ReleaseAsync` clears the
+  lease when the app stops mid-job. `ProcessingWorker` (hosted, after the migrator) runs `Processing:Concurrency` loops,
+  each job in its own DI scope, and waits `Processing:PollIntervalSeconds` when idle. A job must be safe to run again: with
+  the staged original gone it indexes the stored canonical file, and a document no longer `Processing` is left alone.
+  Logs carry job id, document id, kind, attempt and outcome, never text. API tests wait with `DocumentApi.ProcessedAsync`,
+  `UploadProcessedAsync` or `WaitUntilProcessedAsync` (polls the admin list); `FakeEmbeddingGenerator.Gate` holds
+  embedding up (e.g. to restart the app mid-job in `AsyncProcessingTests`). The admin list refetches every 2 s while a
+  document is processing (`useAdminDocuments`, `refetchInterval`); e2e uploads wait with `waitUntilProcessed` in `e2e/admin.ts`.
 - Re-indexing (ADR-0002): extraction, chunking and embedding of a stored file live in `DocumentIndexer`
-  (`Extract` by stored format, `IndexAsync`, `CurrentSettings`), shared by upload and
+  (`Extract` by stored format, `IndexAsync`, `CurrentSettings`), shared by `ProcessDocumentJobHandler` and
   `ReindexDocumentsHandler`, so a new format only needs a branch in `Extract`. `Document.IsOutdated(current)`
   is true for a ready document whose `ProcessedWith` differs from the current embedding model, chunk length
   or overlap; the admin list returns it as `outdated`. `POST /api/admin/documents/reindex` rebuilds each
@@ -249,7 +265,7 @@ Notes for working in the skeleton:
   landscape pages, several zoom levels, kept in view while zooming), against the fake OpenRouter in
   `e2e/fake-openrouter.ts`. E2E specs share the admin log-in and PDF upload from `e2e/admin.ts`.
 - HTML documents (F2–F4): `.html`/`.htm` go through `IHtmlTextExtractor` (`AngleSharpHtmlTextExtractor`).
-  `Sanitize` (upload only) rejects a file with NUL bytes as `invalidHtml` (400, not text); otherwise it
+  `Sanitize` (processing an upload only) fails a file with NUL bytes as `invalidHtml` (not text); otherwise it
   decodes it (BOM or `<meta charset>`), cleans it with HtmlSanitizer (scripts, event handlers, `javascript:`
   URLs, iframes and objects removed; an uploaded `data-anchor` is dropped) and gives each block element
   (heading, paragraph, list item, cell, …) that holds text `data-anchor="a<n>"`. Only that UTF-8 file is

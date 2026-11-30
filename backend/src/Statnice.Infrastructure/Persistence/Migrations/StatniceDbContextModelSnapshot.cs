@@ -256,6 +256,41 @@ namespace Statnice.Infrastructure.Persistence.Migrations
                     b.ToTable("Documents");
                 });
 
+            modelBuilder.Entity("Statnice.Domain.Documents.ProcessingJob", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("Attempts")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTimeOffset>("AvailableAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("DocumentId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<string>("LastFailure")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<DateTimeOffset?>("LeaseUntil")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AvailableAt");
+
+                    b.HasIndex("DocumentId");
+
+                    b.ToTable("ProcessingJobs");
+                });
+
             modelBuilder.Entity("Statnice.Domain.Topics.ExamTopic", b =>
                 {
                     b.Property<Guid>("Id")
@@ -344,6 +379,15 @@ namespace Statnice.Infrastructure.Persistence.Migrations
                 });
 
             modelBuilder.Entity("Statnice.Domain.Documents.Chunk", b =>
+                {
+                    b.HasOne("Statnice.Domain.Documents.Document", null)
+                        .WithMany()
+                        .HasForeignKey("DocumentId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Statnice.Domain.Documents.ProcessingJob", b =>
                 {
                     b.HasOne("Statnice.Domain.Documents.Document", null)
                         .WithMany()

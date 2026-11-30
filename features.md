@@ -52,19 +52,22 @@ The admin can upload new documents and delete existing ones.
 - Only the authenticated admin can upload or delete; other users cannot, both in the UI
   and on the API.
 - Supported formats: **PDF**, **HTML** (`.html`, `.htm`), and **Microsoft Word** (`.doc`, `.docx`).
-  Word files are converted to PDF on upload, and the PDF is the stored document. HTML files are
-  sanitized on upload (scripts, event handlers and other active content removed), and only the
+  Word files are converted to PDF while processing, and the PDF is the stored document. HTML files are
+  sanitized while processing (scripts, event handlers and other active content removed), and only the
   sanitized file is stored and served.
-- An uploaded document is processed (text extraction, chunking, embedding) and becomes
-  searchable by the chatbot.
+- An uploaded document is processed (text extraction, chunking, embedding) in the background
+  (see L3) and becomes searchable by the chatbot.
 - **Processing status:** each document shows its status – *processing*, *ready*, or
-  *failed* (with the error message).
+  *failed* (with the error message). The documents page refreshes itself while a document is
+  processing.
 - The admin can assign **zero or more** exam topics to a document (see F6).
 - Deleting a document removes the file and all its chunks/embeddings, so the chatbot no
   longer uses or cites it. The admin confirms the delete in a dialog first.
 - Opening a deleted document, e.g. from an old citation, shows a clear message that it was
   deleted instead of a broken viewer.
-- Unsupported or invalid files are rejected with a clear error message.
+- Unsupported files, files over the size limit and unknown topics are rejected at once with a
+  clear error message; a file that turns out unreadable (invalid PDF, Word or HTML), that Gotenberg
+  cannot convert, or that has no text ends *failed* with a clear reason.
 - **Re-indexing** ([ADR-0002](./docs/adr/0002-fixed-vector-dimension-and-reindexing.md)): a
   document is *outdated* when the embedding model, chunk length or chunk overlap it was
   processed with no longer match the configuration. The admin documents page marks outdated
@@ -196,13 +199,32 @@ Bot protection for the public chatbot, on top of the limits in F9.
 
 ## L3 – Asynchronous document processing
 
-Document upload becomes asynchronous: the upload request only stores the file and puts
-a processing job (conversion, text extraction, chunking, embedding) into a **persistent
-queue**, then returns immediately. The admin never has to wait for processing to finish.
+Document upload is asynchronous: the upload request only checks the size, the file type and
+the topics, stores the original file and puts a **processing job** (conversion, text
+extraction, chunking, embedding) into a **persistent queue** in PostgreSQL
+([ADR-0008](./docs/adr/0008-persistent-processing-queue-in-postgresql.md)), then returns at
+once (202). The admin never has to wait for processing to finish.
 
-- Jobs survive application restarts and are not lost.
-- Progress and the result are shown through the processing status from F2.
-- The queue technology is not decided yet.
+**Delivered (issue #43)**
+- `POST /api/admin/documents` answers **202 Accepted** with the document as *processing*;
+  `fileTooLarge`, `unsupportedFileType` and `unknownTopic` are still rejected immediately.
+- A background worker in the API runs the jobs (`Processing:Concurrency` at a time, default 1),
+  woken at once by an upload and otherwise polling every `Processing:PollIntervalSeconds`
+  (default 2). The document ends *ready* (searchable) or *failed* with `invalidPdf`,
+  `invalidWord`, `invalidHtml`, `conversionFailed`, `noExtractableText` or `embeddingFailed`.
+- After processing only the canonical file (the PDF or sanitized HTML) is stored; the staged
+  original is deleted.
+- Jobs survive application restarts: a job queued, or interrupted by a shutdown, before a
+  restart is processed after it.
+- The upload form resets right after the upload and allows the next one; the admin documents
+  page refetches every 2 s while any document is processing and stops after.
+- The log has a line when a job starts and finishes, with the job id, document id, kind and
+  outcome, never the document's text.
+
+**Still to come**
+- Leases renewed while a job runs and retries of transient failures (#44), re-indexing
+  through the queue (#45), deleting a document while it is processing and `documentNotReady`
+  for visitors (#46).
 
 ## L4 – Automatic deployment
 

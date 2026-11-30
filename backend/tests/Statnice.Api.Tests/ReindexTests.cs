@@ -123,7 +123,7 @@ public sealed class ReindexTests(PostgresFixture postgres) : IDisposable
         {
             using var admin = await LogInAsync(before);
             var upload = await UploadAsync(admin, "Grafy.html", System.Text.Encoding.UTF8.GetBytes(html));
-            id = (await upload.Content.ReadFromJsonAsync<AdminDocumentBody>(Ct))!.Id;
+            id = (await ProcessedAsync(admin, upload)).Id;
             stored = await admin.GetStringAsync(FileUri(id), Ct);
         }
 
@@ -211,10 +211,8 @@ public sealed class ReindexTests(PostgresFixture postgres) : IDisposable
 
     private static async Task<Guid> UploadedAsync(HttpClient admin, string fileName, string text)
     {
-        var upload = await UploadAsync(admin, fileName, TestPdfs.WithText([(12, text)]));
-        Assert.Equal(HttpStatusCode.Created, upload.StatusCode);
-        var document = await upload.Content.ReadFromJsonAsync<AdminDocumentBody>(Ct);
-        Assert.Equal("ready", document!.Status);
+        var document = await UploadProcessedAsync(admin, fileName, TestPdfs.WithText([(12, text)]));
+        Assert.Equal("ready", document.Status);
         return document.Id;
     }
 

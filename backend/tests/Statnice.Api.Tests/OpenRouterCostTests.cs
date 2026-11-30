@@ -45,7 +45,7 @@ public sealed class OpenRouterCostTests(PostgresFixture postgres)
         };
         using var admin = await DocumentApi.LogInAsync(factory);
         var upload = await DocumentApi.UploadAsync(admin, "Matice.pdf", TestPdfs.WithText([(12, "A matrix.")]));
-        Assert.Equal("ready", (await upload.Content.ReadFromJsonAsync<DocumentApi.DocumentBody>(Ct))!.Status);
+        Assert.Equal("ready", (await DocumentApi.ProcessedAsync(admin, upload)).Status);
 
         Assert.Equal(HttpStatusCode.TooManyRequests, (await AskAsync(admin, "What is a matrix?")).StatusCode);
         Assert.Contains(factory.Logs.Messages, m => m.Contains("(DocumentEmbedding) costing 0.01", StringComparison.Ordinal));

@@ -1,7 +1,6 @@
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
-using System.Text.Json;
 using static Statnice.Api.Tests.DocumentApi;
 
 namespace Statnice.Api.Tests;
@@ -93,9 +92,8 @@ public sealed class DeleteDocumentTests(PostgresFixture postgres)
     private static async Task<Guid> UploadedAsync(HttpClient admin, string fileName, string text)
     {
         var upload = await UploadAsync(admin, fileName, TestPdfs.WithText([(12, text)]));
-        Assert.Equal(HttpStatusCode.Created, upload.StatusCode);
-        var document = await upload.Content.ReadFromJsonAsync<JsonElement>(Ct);
-        Assert.Equal("ready", document.GetProperty("status").GetString());
-        return document.GetProperty("id").GetGuid();
+        var document = await ProcessedAsync(admin, upload);
+        Assert.Equal("ready", document.Status);
+        return document.Id;
     }
 }
