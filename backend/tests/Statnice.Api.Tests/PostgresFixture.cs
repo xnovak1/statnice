@@ -9,7 +9,13 @@ public sealed class PostgresFixture : IAsyncLifetime
     /// <summary>Keep in sync with the image in <c>Statnice.AppHost</c>.</summary>
     public const string Image = "pgvector/pgvector:0.8.7-pg17";
 
-    private readonly PostgreSqlContainer _container = new PostgreSqlBuilder(Image).Build();
+    /// <summary>
+    /// Every test's app has a database and a connection pool of its own, and tests run in parallel, so the
+    /// default of 100 connections runs out ("too many clients already").
+    /// </summary>
+    private readonly PostgreSqlContainer _container = new PostgreSqlBuilder(Image)
+        .WithCommand("-c", "max_connections=500")
+        .Build();
 
     public string ConnectionString => _container.GetConnectionString();
 

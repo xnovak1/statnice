@@ -18,10 +18,12 @@ export async function logIn(page: Page) {
 }
 
 /** Uploads a PDF from the admin area and waits until it is processed. */
-export async function uploadPdf(page: Page, name: string, buffer: Buffer) {
-  await page
-    .getByLabel('Soubor PDF nebo Word')
-    .setInputFiles({ name, mimeType: 'application/pdf', buffer })
+export const uploadPdf = (page: Page, name: string, buffer: Buffer) =>
+  uploadFile(page, name, 'application/pdf', buffer)
+
+/** Uploads a file from the admin area and waits until it is processed. */
+export async function uploadFile(page: Page, name: string, mimeType: string, buffer: Buffer) {
+  await page.getByLabel('Soubor PDF, HTML nebo Word').setInputFiles({ name, mimeType, buffer })
   await page.getByRole('button', { name: 'Nahrát' }).click()
   await expect(page.getByRole('status')).toContainText(`Dokument ${name} byl nahrán`)
 }

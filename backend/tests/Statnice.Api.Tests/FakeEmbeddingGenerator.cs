@@ -1,11 +1,13 @@
 using System.Collections.Concurrent;
 using Microsoft.Extensions.AI;
+using Statnice.Application.Usage;
 
 namespace Statnice.Api.Tests;
 
 /// <summary>
 /// Stands in for OpenRouter at the embedding port. Deterministic: each word adds to one dimension
-/// picked by a stable hash, so texts sharing words get similar vectors.
+/// picked by a stable hash, so texts sharing words get similar vectors. Each call reports
+/// <see cref="CostPerCall"/> like the real adapter.
 /// </summary>
 public sealed class FakeEmbeddingGenerator(string modelId) : IEmbeddingGenerator<string, Embedding<float>>
 {
@@ -15,6 +17,9 @@ public sealed class FakeEmbeddingGenerator(string modelId) : IEmbeddingGenerator
 
     /// <summary>Every text the generator was asked to embed, in order.</summary>
     public ConcurrentQueue<string> Inputs { get; } = new();
+
+    /// <summary>What each call costs, whatever it embeds; <c>null</c> reports no cost.</summary>
+    public decimal? CostPerCall { get; set; } = 0m;
 
     /// <summary>When set, every call fails with this exception, like an unavailable provider.</summary>
     public Exception? Failure { get; set; }
@@ -32,6 +37,11 @@ public sealed class FakeEmbeddingGenerator(string modelId) : IEmbeddingGenerator
         {
             Inputs.Enqueue(value);
             embeddings.Add(new Embedding<float>(Embed(value)) { ModelId = modelId });
+        }
+
+        if (CostPerCall is { } cost)
+        {
+            embeddings.AdditionalProperties = new() { [ProviderCost.PropertyName] = cost };
         }
 
         return Task.FromResult(embeddings);

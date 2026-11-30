@@ -1,6 +1,6 @@
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { stubAuth } from '../../test/authHandlers'
 import {
   citations,
@@ -10,7 +10,15 @@ import {
   providerError,
   stubAnswer,
   stubAnswerFailure,
+  treesCitation,
 } from '../../test/chatHandlers'
+import {
+  graphsHtml,
+  htmlDocument,
+  readyDocument,
+  stubDocument,
+  stubHtmlFile,
+} from '../../test/documentHandlers'
 import { stubPdf } from '../../test/reactPdfStub'
 import { renderApp } from '../../test/renderApp'
 import { algebra, graphs, stubTopics } from '../../test/topicHandlers'
@@ -30,6 +38,10 @@ const topicSelect = () => screen.getByRole('combobox', { name: 'Téma' })
 describe('ChatPage', () => {
   beforeEach(() => {
     stubTopics([algebra, graphs])
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
   })
 
   it('searches all topics by default', async () => {
@@ -119,6 +131,7 @@ describe('ChatPage', () => {
         { page: 3, x: 72, y: 114, width: 150, height: 12 },
       ],
     }
+    stubDocument([readyDocument])
     stubAnswer([delta('Matice je pole čísel [1].'), citations([twoLines]), done])
     renderApp('/chat')
     await ask('Co je matice?')
@@ -144,6 +157,49 @@ describe('ChatPage', () => {
     expect(answer()).toHaveTextContent('Matice je pole čísel')
   })
 
+  it('names the section of a cited HTML document and opens it in a sandboxed frame', async () => {
+    stubAuth({ loggedInAs: null })
+    stubPdf.reset()
+    stubDocument([htmlDocument])
+    stubHtmlFile(graphsHtml)
+    stubAnswer([delta('Strom nemá cykly [1].'), citations([treesCitation]), done])
+    renderApp('/chat')
+    await ask('Co je strom?')
+
+    await userEvent.click(
+      await within(answer()).findByRole('button', { name: 'Otevřít Grafy.html, oddíl Stromy' }),
+    )
+
+    const viewer = await screen.findByRole('dialog', { name: 'Grafy.html, oddíl Stromy' })
+    const frame = await within(viewer).findByTitle('Grafy.html')
+    await waitFor(() => expect(frame).toHaveAttribute('srcdoc', graphsHtml))
+    expect(frame.getAttribute('sandbox')?.split(' ')).toEqual(['allow-same-origin'])
+    expect(stubPdf.opened).toEqual([])
+    expect(within(viewer).getByRole('link', { name: 'Stáhnout Grafy.html' })).toBeInTheDocument()
+  })
+
+  it('says the cited document was deleted instead of opening a broken viewer', async () => {
+    stubAuth({ loggedInAs: null })
+    stubPdf.reset()
+    stubDocument([])
+    stubAnswer([delta('Matice je pole čísel [1].'), citations([matrixCitation]), done])
+    renderApp('/chat')
+    await ask('Co je matice?')
+
+    await userEvent.click(
+      await within(answer()).findByRole('button', { name: 'Otevřít Lineární algebra.pdf, s. 3' }),
+    )
+
+    const viewer = await screen.findByRole('dialog', { name: 'Lineární algebra.pdf, s. 3' })
+    expect(await within(viewer).findByRole('alert')).toHaveTextContent(
+      'Tento dokument byl smazán, a proto ho už nelze zobrazit.',
+    )
+    expect(stubPdf.opened).toEqual([])
+    expect(within(viewer).queryByRole('link', { name: /Stáhnout/ })).not.toBeInTheDocument()
+    await userEvent.click(within(viewer).getByRole('button', { name: 'Zavřít' }))
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  })
+
   it('makes a chip clickable only once its citation has arrived', async () => {
     stubAuth({ loggedInAs: null })
     const stream = stubAnswer([delta('Matice [1].'), citations([matrixCitation]), done], {
@@ -163,7 +219,13 @@ describe('ChatPage', () => {
 
   it('shows a chip for every number of a multi-citation marker', async () => {
     stubAuth({ loggedInAs: null })
-    const graphs = { ...matrixCitation, number: 2, documentName: 'Grafy.pdf', page: null }
+    const graphs = {
+      ...matrixCitation,
+      number: 2,
+      documentName: 'Grafy.pdf',
+      page: null,
+      heading: null,
+    }
     stubAnswer([delta('Viz [1, 2].'), citations([matrixCitation, graphs]), done])
     renderApp('/chat')
 
@@ -242,6 +304,70 @@ describe('ChatPage', () => {
 
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'Otázka je příliš dlouhá. Zkraťte ji prosím na nejvýše 2000 znaků.',
+    )
+  })
+
+  it('says when the visitor can ask again after reaching the question limit', async () => {
+    // Only Date is faked, so user events still run on real timers.
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date(2026, 10, 29, 14, 5))
+    stubAuth({ loggedInAs: null })
+    stubAnswerFailure(429, {
+      title: 'Too many questions',
+      status: 429,
+      code: 'rateLimited',
+      retryAt: new Date(2026, 10, 29, 14, 34, 20).toISOString(),
+    })
+    renderApp('/chat')
+
+    await ask('Co je matice?')
+
+    // Rounded up to the minute, so asking at the time shown works.
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Dosáhli jste limitu otázek. Další otázku můžete položit v 14:35.',
+    )
+  })
+
+  it('gives the date too when the visitor can ask again only on another day', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date(2026, 10, 29, 23, 50))
+    stubAuth({ loggedInAs: null })
+    stubAnswerFailure(429, {
+      title: 'Too many questions',
+      status: 429,
+      code: 'rateLimited',
+      retryAt: new Date(2026, 10, 30, 0, 40).toISOString(),
+    })
+    renderApp('/chat')
+
+    await ask('Co je matice?')
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Dosáhli jste limitu otázek. Další otázku můžete položit 30. 11. v 0:40.',
+    )
+  })
+
+  it('still says the limit was reached when the time to ask again is missing', async () => {
+    stubAuth({ loggedInAs: null })
+    stubAnswerFailure(429, { title: 'Too many questions', status: 429, code: 'rateLimited' })
+    renderApp('/chat')
+
+    await ask('Co je matice?')
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Dosáhli jste limitu otázek. Zkuste to prosím později.',
+    )
+  })
+
+  it('says when the daily AI cost cap is reached that the chatbot is available again tomorrow', async () => {
+    stubAuth({ loggedInAs: null })
+    stubAnswerFailure(429, { title: 'Daily cap reached', status: 429, code: 'dailyCapReached' })
+    renderApp('/chat')
+
+    await ask('Co je matice?')
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Dnešní limit nákladů na AI je vyčerpaný. Asistent bude znovu k dispozici zítra (po půlnoci).',
     )
   })
 

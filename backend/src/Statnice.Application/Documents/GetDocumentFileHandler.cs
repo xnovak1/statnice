@@ -1,3 +1,5 @@
+using Statnice.Domain.Documents;
+
 namespace Statnice.Application.Documents;
 
 /// <summary>Use case: anyone downloads a document's file (F3).</summary>
@@ -13,9 +15,18 @@ public sealed class GetDocumentFileHandler(IDocumentRepository documents, IFileS
         }
 
         var content = await files.OpenReadAsync(DocumentFiles.StorageKey(document), cancellationToken);
-        return content is null ? null : new DocumentFile(DocumentFiles.DownloadName(document), DocumentFiles.ContentType(document.Format), content);
+        return content is null ? null : new DocumentFile(DocumentFiles.DownloadName(document), document.Format, content);
     }
 }
 
-/// <summary>A stored file to send; the caller disposes <see cref="Content"/>.</summary>
-public sealed record DocumentFile(string FileName, string ContentType, Stream Content);
+/// <summary>A stored file to send, in its stored <paramref name="Format"/>; the caller disposes <see cref="Content"/>.</summary>
+public sealed record DocumentFile(string FileName, DocumentFormat Format, Stream Content)
+{
+    public string ContentType => DocumentFiles.ContentType(Format);
+
+    /// <summary>
+    /// Whether the file is HTML. It is sanitized already, but should it be opened directly, the browser must
+    /// still run it sandboxed, so that no script in it could run with the app's origin.
+    /// </summary>
+    public bool IsHtml => Format == DocumentFormat.Html;
+}

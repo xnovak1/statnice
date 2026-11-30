@@ -19,6 +19,15 @@ internal sealed class DocumentRepository(StatniceDbContext db) : IDocumentReposi
         await db.SaveChangesAsync(cancellationToken);
     }
 
+    public async Task SaveReindexedAsync(Document document, IReadOnlyCollection<Chunk> chunks, CancellationToken cancellationToken)
+    {
+        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+        await db.Chunks.Where(c => c.DocumentId == document.Id).ExecuteDeleteAsync(cancellationToken);
+        db.Chunks.AddRange(chunks);
+        await db.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+    }
+
     public async Task<IReadOnlyList<Document>> ListAsync(Guid? topicId, CancellationToken cancellationToken) =>
         await WithTopics(db.Documents.AsNoTracking())
             .Where(d => topicId == null || d.Topics.Any(t => t.Id == topicId))
@@ -32,6 +41,10 @@ internal sealed class DocumentRepository(StatniceDbContext db) : IDocumentReposi
         db.Documents.Include(d => d.Topics).SingleOrDefaultAsync(d => d.Id == id, cancellationToken);
 
     public Task SaveAsync(CancellationToken cancellationToken) => db.SaveChangesAsync(cancellationToken);
+
+    // The database cascades the delete to the document's chunks and topic links.
+    public async Task<bool> DeleteAsync(Guid id, CancellationToken cancellationToken) =>
+        await db.Documents.Where(d => d.Id == id).ExecuteDeleteAsync(cancellationToken) > 0;
 
     public async Task<IReadOnlyList<Chunk>> ListChunksAsync(Guid documentId, CancellationToken cancellationToken) =>
         await db.Chunks.AsNoTracking().Where(c => c.DocumentId == documentId).OrderBy(c => c.Index).ToListAsync(cancellationToken);

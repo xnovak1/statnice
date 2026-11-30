@@ -51,16 +51,27 @@ The admin can upload new documents and delete existing ones.
 **Acceptance criteria**
 - Only the authenticated admin can upload or delete; other users cannot, both in the UI
   and on the API.
-- Supported formats: **PDF**, **HTML**, and **Microsoft Word** (`.doc`, `.docx`).
-  Word files are converted to PDF on upload, and the PDF is the stored document.
+- Supported formats: **PDF**, **HTML** (`.html`, `.htm`), and **Microsoft Word** (`.doc`, `.docx`).
+  Word files are converted to PDF on upload, and the PDF is the stored document. HTML files are
+  sanitized on upload (scripts, event handlers and other active content removed), and only the
+  sanitized file is stored and served.
 - An uploaded document is processed (text extraction, chunking, embedding) and becomes
   searchable by the chatbot.
 - **Processing status:** each document shows its status – *processing*, *ready*, or
   *failed* (with the error message).
 - The admin can assign **zero or more** exam topics to a document (see F6).
 - Deleting a document removes the file and all its chunks/embeddings, so the chatbot no
-  longer uses or cites it.
+  longer uses or cites it. The admin confirms the delete in a dialog first.
+- Opening a deleted document, e.g. from an old citation, shows a clear message that it was
+  deleted instead of a broken viewer.
 - Unsupported or invalid files are rejected with a clear error message.
+- **Re-indexing** ([ADR-0002](./docs/adr/0002-fixed-vector-dimension-and-reindexing.md)): a
+  document is *outdated* when the embedding model, chunk length or chunk overlap it was
+  processed with no longer match the configuration. The admin documents page marks outdated
+  documents and re-indexes them all with one button, without re-uploading; a document that
+  fails ends *failed* with the reason and the others are still re-indexed. Startup logs a
+  warning with the number of outdated documents. A change of embedding dimension still needs
+  a migration.
 
 ## F3 – Everyone can open and download documents
 
@@ -71,7 +82,8 @@ Every user can browse the uploaded documents, open them in the app, and download
 **Acceptance criteria**
 - The document list and document viewer are available without logging in.
 - The document list can be filtered by exam topic (see F6).
-- Each document can be opened in the app (PDF and HTML viewer).
+- Each document can be opened in the app (PDF and HTML viewer). HTML documents are shown in a
+  sandboxed frame where scripts cannot run.
 - Each document can be downloaded (Word documents are downloaded as the converted PDF).
 
 ## F4 – Answers always cite their sources; citations are clickable
@@ -83,7 +95,8 @@ cited document and takes the user to the exact cited place.
 
 **Acceptance criteria**
 - Every answer that uses the documents includes at least one citation.
-- A citation identifies the document and the location within it (e.g. page / section).
+- A citation identifies the document and the location within it: the page for PDFs, the section
+  heading for HTML documents.
 - Clicking a citation opens the document in the viewer, scrolled to the cited place, with
   the cited passage highlighted.
 - Citations only refer to passages that were actually retrieved for the answer.
@@ -138,7 +151,11 @@ subjects or other hierarchy.
 **Acceptance criteria**
 - Conversations are saved only in the user's browser and are available after reloading
   the page.
+- Past conversations are listed in a sidebar; each can be reopened (its citations still open the
+  viewer while the document exists), and a "new conversation" button starts one with no context.
 - The user can clear their history with a "clear history" button.
+- At most **50 conversations** are kept; when a new one is saved beyond that, the oldest is
+  dropped.
 - The server does not store question or answer text (beyond short-lived technical logs
   needed for operation and debugging).
 
@@ -151,9 +168,15 @@ limited.
 
 **Acceptance criteria**
 - **Per-IP rate limit:** at most **20 questions per hour** per IP address (configurable).
-  The logged-in admin is not subject to this limit.
+  The logged-in admin is not subject to this limit. Only questions that are answered count:
+  invalid ones and those refused for the daily cost cap do not use up the limit.
 - **Daily cost cap:** a configurable cap on the total AI cost per day for the whole app,
   resetting at **midnight Europe/Prague** time. The admin's questions count towards it.
+  Every AI call (answers, question embeddings, and document embeddings at upload and
+  re-indexing) records the cost OpenRouter reports for it in a usage ledger that holds only
+  a cost, a kind and a timestamp. Once the day's total reaches the cap, questions are refused
+  with code `dailyCapReached` before any AI call, and the chat says the assistant is available
+  again tomorrow.
 - When a limit is reached, the user sees a clear Czech message explaining that the limit
   was reached and when they can ask again.
 - Rate limiting needs only counts per IP; no question text is stored (see F8).

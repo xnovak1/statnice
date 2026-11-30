@@ -5,12 +5,14 @@ using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
+using Statnice.Api.RateLimiting;
 using Statnice.Application.Admin;
 using Statnice.Application.Chat;
 using Statnice.Application.Documents;
 using Statnice.Application.Documents.Processing;
 using Statnice.Application.SystemStatus;
 using Statnice.Application.Topics;
+using Statnice.Application.Usage;
 using Statnice.Infrastructure;
 
 namespace Statnice.Api.Composition;
@@ -33,6 +35,7 @@ internal static class StatniceRegistration
 
         builder.AddAdminAuthentication();
         builder.Services.AddClientAddressFromTrustedProxies();
+        builder.Services.AddQuestionRateLimiting(builder.Configuration);
 
         // Use cases are plain handler classes (ADR-0006); register each one here.
         builder.Services.AddScoped<GetSystemStatusHandler>();
@@ -41,6 +44,7 @@ internal static class StatniceRegistration
         builder.Services.TryAddSingleton(TimeProvider.System);
         builder.Services.AddSingleton<LogInThrottle>();
         builder.Services.AddScoped<LogOutHandler>();
+        builder.AddCostCap();
         builder.AddDocumentUseCases();
         builder.AddTopicUseCases();
         builder.AddChatUseCases();
@@ -66,12 +70,28 @@ internal static class StatniceRegistration
         builder.Services.AddSingleton<IValidateOptions<UploadOptions>, UploadOptionsValidator>();
 
         builder.Services.AddSingleton<Chunker>();
+        builder.Services.AddScoped<DocumentIndexer>();
+        builder.Services.AddScoped<OutdatedDocuments>();
+        builder.Services.AddScoped<ListAdminDocumentsHandler>();
         builder.Services.AddScoped<UploadDocumentHandler>();
         builder.Services.AddScoped<ListDocumentsHandler>();
         builder.Services.AddScoped<GetDocumentHandler>();
         builder.Services.AddScoped<SetDocumentTopicsHandler>();
         builder.Services.AddScoped<ListChunksHandler>();
         builder.Services.AddScoped<GetDocumentFileHandler>();
+        builder.Services.AddScoped<DeleteDocumentHandler>();
+        builder.Services.AddScoped<WarnAboutOutdatedDocumentsHandler>();
+        builder.Services.AddScoped<ReindexDocumentsHandler>();
+    }
+
+    /// <summary>The daily cap on AI cost (F9), which every AI call is recorded towards.</summary>
+    private static void AddCostCap(this WebApplicationBuilder builder)
+    {
+        builder.Services.AddOptions<CostCapOptions>()
+            .Bind(builder.Configuration.GetSection(CostCapOptions.SectionName))
+            .ValidateOnStart();
+        builder.Services.AddSingleton<IValidateOptions<CostCapOptions>, CostCapOptionsValidator>();
+        builder.Services.AddScoped<DailyCostCap>();
     }
 
     private static void AddTopicUseCases(this WebApplicationBuilder builder)

@@ -13,6 +13,11 @@ export default defineConfig({
   use: {
     baseURL: process.env.E2E_BASE_URL ?? 'http://localhost:5173',
     trace: 'off',
+    // Each run asks as a client address of its own, so reruns against the same stack stay under the
+    // per-IP question limit (F9). The Vite proxy passes the header on from the trusted loopback.
+    extraHTTPHeaders: {
+      'X-Forwarded-For': `198.18.${Math.floor(Math.random() * 256)}.${1 + Math.floor(Math.random() * 254)}`,
+    },
   },
   projects: [
     {

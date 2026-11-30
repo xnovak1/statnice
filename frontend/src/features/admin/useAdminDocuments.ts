@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { type QueryClient, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api, type AdminDocument } from '../../api/client'
 import { documentsKey } from '../documents/useDocuments'
 
@@ -18,6 +18,14 @@ export function useAdminDocuments() {
   })
 }
 
+/** Refetches both the admin's and the public document lists after a document changed. */
+function invalidateDocumentLists(queryClient: QueryClient) {
+  return Promise.all([
+    queryClient.invalidateQueries({ queryKey: adminDocumentsKey }),
+    queryClient.invalidateQueries({ queryKey: documentsKey }),
+  ])
+}
+
 /** Why the backend rejected an upload: its machine-readable `code` (see the API's problem responses). */
 export type UploadRejection =
   | {
@@ -26,6 +34,7 @@ export type UploadRejection =
         | 'unsupportedFileType'
         | 'invalidPdf'
         | 'invalidWord'
+        | 'invalidHtml'
         | 'conversionFailed'
         | 'unknownTopic'
     }
@@ -45,6 +54,7 @@ const knownCodes = new Set([
   'unsupportedFileType',
   'invalidPdf',
   'invalidWord',
+  'invalidHtml',
   'conversionFailed',
   'fileTooLarge',
   'unknownTopic',
@@ -91,11 +101,7 @@ export function useUploadDocument() {
       }
       throw new Error(`POST /api/admin/documents failed with ${response.status}`)
     },
-    onSuccess: () =>
-      Promise.all([
-        queryClient.invalidateQueries({ queryKey: adminDocumentsKey }),
-        queryClient.invalidateQueries({ queryKey: documentsKey }),
-      ]),
+    onSuccess: () => invalidateDocumentLists(queryClient),
   })
 }
 
@@ -137,10 +143,48 @@ export function useSetDocumentTopics() {
         `PUT /api/admin/documents/${documentId}/topics failed with ${response.status}`,
       )
     },
-    onSuccess: () =>
-      Promise.all([
-        queryClient.invalidateQueries({ queryKey: adminDocumentsKey }),
-        queryClient.invalidateQueries({ queryKey: documentsKey }),
-      ]),
+    onSuccess: () => invalidateDocumentLists(queryClient),
+  })
+}
+
+/**
+ * Deletes a document with its file and chunks (`DELETE /api/admin/documents/{id}`). One that is
+ * already gone counts as deleted: either way it is no longer in the list.
+ */
+export function useDeleteDocument() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: async (document: AdminDocument): Promise<AdminDocument> => {
+      const { response } = await api.DELETE('/api/admin/documents/{id}', {
+        params: { path: { id: document.id } },
+      })
+      if (!response.ok && response.status !== 404) {
+        throw new Error(`DELETE /api/admin/documents/${document.id} failed with ${response.status}`)
+      }
+      return document
+    },
+    onSuccess: () => invalidateDocumentLists(queryClient),
+  })
+}
+
+/** How many outdated documents were re-indexed and how many failed. */
+export type ReindexResult = { reindexed: number; failed: number }
+
+/**
+ * Re-indexes the outdated documents (`POST /api/admin/documents/reindex`): their chunks are rebuilt with the
+ * current settings. Resolves with how many were re-indexed and how many failed.
+ */
+export function useReindexDocuments() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: async (): Promise<ReindexResult> => {
+      const { data, response } = await api.POST('/api/admin/documents/reindex')
+      if (data === undefined) {
+        throw new Error(`POST /api/admin/documents/reindex failed with ${response.status}`)
+      }
+      // The OpenAPI document allows integers as strings too; the API sends numbers.
+      return { reindexed: Number(data.reindexed), failed: Number(data.failed) }
+    },
+    onSuccess: () => invalidateDocumentLists(queryClient),
   })
 }

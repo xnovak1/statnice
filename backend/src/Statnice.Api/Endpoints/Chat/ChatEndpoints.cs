@@ -1,6 +1,7 @@
 using System.Net.ServerSentEvents;
 using System.Runtime.CompilerServices;
 using Microsoft.AspNetCore.Http.HttpResults;
+using Statnice.Api.RateLimiting;
 using Statnice.Application.Chat;
 
 namespace Statnice.Api.Endpoints.Chat;
@@ -15,20 +16,29 @@ internal static class ChatEndpoints
             .WithName("AskQuestion")
             .Produces<AnswerStreamEvents>(StatusCodes.Status200OK, contentType: "text/event-stream")
             .ProducesProblem(StatusCodes.Status400BadRequest)
+            .ProducesProblem(StatusCodes.Status429TooManyRequests)
             .WithSummary("Answers a question from the documents as Server-Sent Events.")
             .WithDescription(
                 "Streams `delta` events with the answer's Markdown, then `citations` for the [n] markers left in " +
                 "it, then `done`. On failure it sends `error` instead, e.g. code `providerError`, and nothing " +
                 "follows. With `topicId`, only the documents of that exam topic are searched; an unknown topic is " +
-                "rejected with code `unknownTopic`. The response schema lists the data of each event type by its name.");
+                "rejected with code `unknownTopic`. `history` carries the earlier turns of the conversation (at most " +
+                $"{AskQuestionHandler.MaxHistoryTurns}), so a follow-up is answered and searched in their context; an invalid " +
+                "history is rejected with code `invalidHistory`. " +
+                "Each client address may ask a limited number of questions per window (the logged-in admin is not " +
+                "limited); over it the question is rejected with 429, code `rateLimited`, `retryAt` (when to ask again) " +
+                "and `Retry-After`. Once the day's AI cost (from midnight Europe/Prague) reaches the daily cap, every question, the " +
+                "admin's too, is rejected with 429 and code `dailyCapReached` until midnight. The response schema lists the data of " +
+                "each event type by its name.");
 
         return routes;
     }
 
     private static async Task<Results<ServerSentEventsResult<object>, ProblemHttpResult>> Ask(
-        AskQuestionRequest request, AskQuestionHandler handler, HttpContext context)
+        AskQuestionRequest request, AskQuestionHandler handler, QuestionRateLimiter rateLimiter, HttpContext context)
     {
-        switch (await handler.CheckAsync(request.Question, request.TopicId, context.RequestAborted))
+        var asked = new AskedQuestion(request.Question, request.History.ToTurns(), request.TopicId);
+        switch (await handler.CheckAsync(asked, context.RequestAborted))
         {
             case QuestionRejection.Empty:
                 return Rejected(QuestionRejectionCodes.EmptyQuestion, "Type a question.");
@@ -38,12 +48,29 @@ internal static class ChatEndpoints
                     $"The question is longer than {AskQuestionHandler.MaxQuestionLength} characters.");
             case QuestionRejection.UnknownTopic:
                 return Rejected(QuestionRejectionCodes.UnknownTopic, "There is no such topic.");
+            case QuestionRejection.InvalidHistory:
+                return Rejected(
+                    QuestionRejectionCodes.InvalidHistory,
+                    $"The conversation has more than {AskQuestionHandler.MaxHistoryTurns} earlier turns, or one that is empty or too long.");
+            case QuestionRejection.DailyCapReached:
+                return Rejected(
+                    QuestionRejectionCodes.DailyCapReached,
+                    "Today's AI cost has reached the daily cap. Questions are answered again after midnight (Europe/Prague).",
+                    StatusCodes.Status429TooManyRequests);
+        }
+
+        // Last, so that only questions that are going to be answered use up the address's limit.
+        if (rateLimiter.TryAcquire(context) is { } rateLimited)
+        {
+            return rateLimited;
         }
 
         // Tells nginx not to buffer the stream (ADR-0005), so each piece reaches the browser at once.
         context.Response.Headers["X-Accel-Buffering"] = "no";
         return TypedResults.ServerSentEvents(
-            StreamAsync(handler.HandleAsync(request.Question!, request.TopicId, context.RequestAborted), context.RequestAborted));
+            StreamAsync(
+                handler.HandleAsync(asked, context.RequestAborted),
+                context.RequestAborted));
     }
 
     private static async IAsyncEnumerable<SseItem<object>> StreamAsync(
@@ -64,9 +91,9 @@ internal static class ChatEndpoints
         }
     }
 
-    private static ProblemHttpResult Rejected(string code, string title) =>
+    private static ProblemHttpResult Rejected(string code, string title, int statusCode = StatusCodes.Status400BadRequest) =>
         TypedResults.Problem(
-            statusCode: StatusCodes.Status400BadRequest,
+            statusCode: statusCode,
             title: title,
             extensions: new Dictionary<string, object?> { ["code"] = code });
 }

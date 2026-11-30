@@ -17,6 +17,7 @@ namespace Statnice.Api.Tests;
 /// Runs the real API in memory with the given database connection string and admin credentials.
 /// Only the AI provider is faked: <see cref="Embeddings"/> and <see cref="Chat"/> replace OpenRouter at the
 /// embedding and chat ports. <see cref="Logs"/> holds every message the app logs.
+/// <see cref="Clock"/> is the app's clock.
 /// Word conversion goes to <see cref="UnreachableGotenberg"/> unless a test sets <c>Gotenberg:BaseUrl</c>
 /// to a <see cref="GotenbergFixture"/>.
 /// </summary>
@@ -40,14 +41,29 @@ public sealed class ApiFactory(
 
     private readonly string _storagePath = Path.Combine(Path.GetTempPath(), $"statnice-test-{Guid.NewGuid():N}");
 
+    /// <summary>The files in the app's file storage, as paths relative to the storage folder.</summary>
+    public IReadOnlyList<string> StoredFiles() =>
+        Directory.Exists(_storagePath)
+            ? Directory.EnumerateFiles(_storagePath, "*", SearchOption.AllDirectories).Select(f => Path.GetRelativePath(_storagePath, f)).ToList()
+            : [];
+
     /// <summary>Configuration on top of the valid defaults; a <c>null</c> value removes a setting.</summary>
     public Dictionary<string, string?> Settings { get; } = [];
 
-    public FakeEmbeddingGenerator Embeddings { get; } = new(EmbeddingModel);
+    public FakeEmbeddingGenerator Embeddings { get; init; } = new(EmbeddingModel);
 
     public FakeChatClient Chat { get; } = new(ChatModel);
 
     public CapturingLoggerProvider Logs { get; } = new();
+
+    /// <summary>
+    /// When set, the app talks to <c>OpenRouter:BaseUrl</c> through the real AI adapters instead of
+    /// <see cref="Embeddings"/> and <see cref="Chat"/> (see <see cref="FakeOpenRouterServer"/>).
+    /// </summary>
+    public bool UseRealAiClients { get; init; }
+
+    /// <summary>The app's clock (<see cref="TimeProvider"/>), which a test can move forward.</summary>
+    public FakeClock Clock { get; } = new();
 
     /// <summary>Runs against a fresh database of its own, so tests running in parallel share no state.</summary>
     public ApiFactory(PostgresFixture postgres)
@@ -91,10 +107,16 @@ public sealed class ApiFactory(
         {
             services.AddTransient<IStartupFilter, ArriveThroughNginx>();
             RecordStartupFailures(services);
-            services.RemoveAll<IEmbeddingGenerator<string, Embedding<float>>>();
-            services.AddSingleton<IEmbeddingGenerator<string, Embedding<float>>>(Embeddings);
-            services.RemoveAll<IChatClient>();
-            services.AddSingleton<IChatClient>(Chat);
+            if (!UseRealAiClients)
+            {
+                services.RemoveAll<IEmbeddingGenerator<string, Embedding<float>>>();
+                services.AddSingleton<IEmbeddingGenerator<string, Embedding<float>>>(Embeddings);
+                services.RemoveAll<IChatClient>();
+                services.AddSingleton<IChatClient>(Chat);
+            }
+
+            services.RemoveAll<TimeProvider>();
+            services.AddSingleton<TimeProvider>(Clock);
         });
         builder.ConfigureLogging(logging => logging
             .AddProvider(Logs)

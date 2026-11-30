@@ -11,5 +11,8 @@ public enum TextBlockKind
     Heading,
 }
 
-/// <summary>A word and where it is on the page, if the format has positions.</summary>
-public sealed record PositionedWord(string Text, Region? Region);
+/// <summary>
+/// A word and where it is: on the page, if the format has positions, or in the element with the given
+/// anchor, if the format has elements (HTML).
+/// </summary>
+public sealed record PositionedWord(string Text, Region? Region, string? Anchor = null);

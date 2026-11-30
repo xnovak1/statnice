@@ -10,10 +10,17 @@ the basis of uploaded school coursework**, using Retrieval-Augmented Generation 
 
 > Status: walking skeleton (issue #7), admin login (issue #9), PDF upload (issue #10), asking a
 > question (issue #11), Word upload (issue #12), exam topics (issue #13) and the chat's topic filter
-> (issue #16) and the citation viewer (issue #15): the admin manages exam topics and uploads PDFs and Word files (converted to PDF by
-> Gotenberg) with their topics, which are extracted, chunked and embedded synchronously; visitors list them, filter the list by one topic,
-> open them in the PDF viewer and download them, and ask one question per conversation on `/chat`, optionally limited to one exam
-> topic, answered over SSE with citations that open the cited passage highlighted. Follow-up questions come next.
+> (issue #16), the citation viewer (issue #15), deleting a document (issue #22), re-indexing outdated documents (issue #14),
+> follow-ups with browser chat history (issue #17), HTML documents (issue #21) and the per-IP question limit (issue #18): the admin
+> manages exam topics, uploads PDFs, HTML pages (sanitized) and Word files (converted to PDF by
+> Gotenberg) with their topics, deletes documents after confirming and re-indexes those processed with old settings, which are extracted,
+> chunked and embedded synchronously; visitors list them, filter the list by one topic, open them in the viewer (PDF, or HTML in a
+> sandboxed frame) and download them, and
+> chat on `/chat`, optionally limited to one exam topic, with follow-up questions answered over SSE with citations that open the cited
+> passage highlighted; conversations are kept only in the browser, listed in a history sidebar; each visitor's
+> address may ask 20 questions per hour (the admin is not limited), and a daily cap on AI cost (issue #19)
+> refuses every question once the day's spending reaches it, until midnight Europe/Prague. The production stack (issue #20) is
+> `deploy/docker-compose.yml` for Coolify.
 
 ### Core features
 The full list of use cases and features, with acceptance criteria, is in
@@ -52,7 +59,7 @@ first added, then pin it.
 | Streaming              | Server-Sent Events (`text/event-stream`)                               |
 | API contract           | `Microsoft.AspNetCore.OpenApi` → OpenAPI document                       |
 | Auth (F7)              | ASP.NET Identity, single admin seeded from configuration, cookie auth  |
-| Rate limiting (F9)     | Built-in `Microsoft.AspNetCore.RateLimiting` (fixed window per IP)     |
+| Rate limiting (F9)     | `System.Threading.RateLimiting` partitioned limiter (fixed window per IP, own `ClockedFixedWindowRateLimiter` so tests can move a `TimeProvider`), taken in the chat endpoint after validation |
 | Cost cap (F9)          | Own table summing OpenRouter's per-request `cost`; credit limit on the OpenRouter key as a backstop |
 | File storage           | Files on a Docker volume behind a storage interface; metadata in Postgres |
 | Configuration          | Options pattern with `ValidateOnStart`; secrets via env vars / Aspire parameters / user-secrets; `.env.example` lists every key |
@@ -95,7 +102,7 @@ it in dependency injection (composition root).
 | Project                   | Contains                                                         | May depend on |
 |---------------------------|------------------------------------------------------------------|---------------|
 | `Statnice.Domain`         | Entities and value objects (Document, Chunk, ExamTopic, Citation, …) and their invariants; no framework code | nothing |
-| `Statnice.Application`    | Use cases (ask a question, upload/delete a document, manage topics, re-index), ports (interfaces such as `IDocumentRepository`, `IFileStorage`, `IPdfConverter`, `ITextExtractor`, `IUsageLimiter`), the chunker and citation mapping | Domain, `Microsoft.Extensions.AI.Abstractions`, `Microsoft.Extensions.Logging.Abstractions`, `Microsoft.Extensions.Options` |
+| `Statnice.Application`    | Use cases (ask a question, upload/delete a document, manage topics, re-index), ports (interfaces such as `IDocumentRepository`, `IFileStorage`, `IPdfConverter`, `IPdfTextExtractor`, `IHtmlTextExtractor`, `IUsageLedger`), the chunker and citation mapping | Domain, `Microsoft.Extensions.AI.Abstractions`, `Microsoft.Extensions.Logging.Abstractions`, `Microsoft.Extensions.Options` |
 | `Statnice.Infrastructure` | Adapters for the ports: EF Core `DbContext`, migrations and pgvector, ASP.NET Identity stores, OpenRouter clients, PdfPig, AngleSharp/HtmlSanitizer, Gotenberg client, file storage on the volume | Application, Domain |
 | `Statnice.Api`            | Minimal API endpoints, request/response contracts, SSE, auth, rate limiting, OpenAPI, DI composition | Application (+ Infrastructure for DI only) |
 
@@ -114,8 +121,10 @@ backend/
     Statnice.Api.Tests/          # WebApplicationFactory + Testcontainers, end to end through the API
     Statnice.Architecture.Tests/ # enforces the dependency rule
   Statnice.slnx
-frontend/                    # Vite + React + TS, Dockerfile with nginx
+frontend/                    # Vite + React + TS, Dockerfile with nginx (nginx/default.conf.template)
+backend/Dockerfile           # Statnice.Api image
 deploy/docker-compose.yml    # for Coolify
+deploy/smoke-check.sh        # builds the stack with docker-compose.smoke.yml, checks SSE streams through nginx
 .github/workflows/ci.yml
 ```
 
@@ -131,6 +140,7 @@ Run from the repository root unless a directory is given.
 | New EF Core migration | `cd backend && dotnet tool restore && dotnet ef migrations add <Name> --project src/Statnice.Infrastructure --startup-project src/Statnice.Infrastructure --output-dir Persistence/Migrations` |
 | Frontend tests / types / lint / format | `cd frontend && npm test` / `npm run typecheck` / `npm run lint` / `npm run format:check` |
 | End-to-end tests | `cd frontend && npm run fake:openrouter`, start Aspire with `OpenRouter__BaseUrl=http://localhost:4010`, then `E2E_ADMIN_PASSWORD=<password> npm run test:e2e` (set `PLAYWRIGHT_CHROMIUM_PATH` to reuse an installed Chromium) |
+| Smoke check of the production Compose stack | `deploy/smoke-check.sh` (Docker + Node; frontend on port `SMOKE_PORT`, default 8088) |
 | Regenerate the API client | `cd frontend && npm run generate:api` (builds the API, which writes `backend/src/Statnice.Api/openapi/statnice-api.json`, then runs `openapi-typescript`); commit both files |
 
 Notes for working in the skeleton:
@@ -169,6 +179,23 @@ Notes for working in the skeleton:
   `Statnice.AppHost`) and build `.docx` files with `TestWordDocuments`; the `.doc` fixture in
   `TestData/` was made with that image's LibreOffice. Other tests point Gotenberg at an unreachable
   address (`ApiFactory.UnreachableGotenberg`).
+- Re-indexing (ADR-0002): extraction, chunking and embedding of a stored file live in `DocumentIndexer`
+  (`Extract` by stored format, `IndexAsync`, `CurrentSettings`), shared by upload and
+  `ReindexDocumentsHandler`, so a new format only needs a branch in `Extract`. `Document.IsOutdated(current)`
+  is true for a ready document whose `ProcessedWith` differs from the current embedding model, chunk length
+  or overlap; the admin list returns it as `outdated`. `POST /api/admin/documents/reindex` rebuilds each
+  outdated document from its stored file (`StartReindexing`, then `SaveReindexedAsync` replaces its chunks in
+  one transaction) and returns `{ reindexed, failed }`; a missing or unreadable file ends it `failed` with
+  `fileUnavailable`, without chunks. `OutdatedDocumentsWarning` (hosted service after the migrator) logs a
+  warning with the count at startup. A change of embedding dimension still needs a migration. API tests
+  in `ReindexTests` run the app twice over one database and storage folder; `ApiFactory.Embeddings` can be
+  replaced to change the model, and `ApiFactory.Logs` messages start with the log level.
+- Deleting (F2): `DELETE /api/admin/documents/{id}` (`DeleteDocumentHandler`) deletes the row, which
+  the database cascades to its chunks and topic links, then the stored file (`IFileStorage.DeleteAsync`).
+  A missing document is a 404 problem with `code` `documentNotFound`, also from `GET /api/documents/{id}`
+  and `/file`; the frontend shows `strings.viewer.deleted` on `DocumentPage` and in `CitationViewer`
+  (which checks the document's details before loading the PDF). The admin page confirms in a Radix
+  Dialog with `role="alertdialog"`. API tests check the stored files with `ApiFactory.StoredFiles()`.
 - Chat (F1, F4, F5): `POST /api/chat` validates the question (`AskQuestionHandler.Check`, 400 problem
   with a `code`), then streams SSE `delta`* → `citations` → `done`, or `error` (`providerError`) and
   nothing after. `AskQuestionHandler` embeds the question, takes `Retrieval:TopK` chunks from
@@ -184,8 +211,32 @@ Notes for working in the skeleton:
   so the HNSW scan still returns `TopK` chunks. Without a topic every document is searched, those with
   no topic included. The chat page picks it with `TopicSelect` (Radix Select; jsdom polyfills for it
   are in `src/test/setup.ts`). Never log question or answer text: provider failures log only the
-  exception type. API tests fake the chat model with `FakeChatClient`
+  exception type.
+- Follow-ups and history (F1, F8): the server stores no conversation. The request's `history` carries
+  the earlier turns (oldest first, at most `AskQuestionHandler.MaxHistoryTurns`; an invalid one is
+  `invalidHistory`, 400). `PromptBuilder` puts them in a `<conversation>` element of the user message,
+  escaped and with their `[n]` markers removed (they pointed to earlier prompts' sources), never as chat
+  messages of their own, since the browser can forge them. Retrieval embeds the last
+  `RetrievalHistoryQuestions` earlier questions with the question (not the answers). The frontend keeps
+  conversations in `localStorage` through `features/chat/conversationStorage.ts` (citations included,
+  so a reopened chip still opens the viewer); `useConversation` sends the latest complete turns, and
+  `ChatHistory` is the sidebar (new conversation, reopen, clear). At most `maxStoredConversations` (50)
+  conversations are kept; saving a newer one drops the oldest. `src/test/setup.ts` clears
+  `localStorage` after each test. The fake OpenRouter answers from the last `<question>`, falling back to
+  every question of the conversation. `ChatTests` checks no question or answer text reaches any table
+  or log. API tests fake the chat model with `FakeChatClient`
   (`ApiFactory.Chat`, records prompts) and capture all logs in `ApiFactory.Logs`.
+- Question limit (F9): `POST /api/chat` takes a permit from `QuestionRateLimiter` (`Statnice.Api/RateLimiting`, a
+  singleton partitioned limiter): a fixed window per client address (`QuestionRateLimit:PermitLimit`,
+  `QuestionRateLimit:WindowMinutes`; 20 per 60 by default); the logged-in admin gets no limiter. The endpoint takes
+  the permit only after `AskQuestionHandler.CheckAsync` accepted the question, so 400s and `dailyCapReached` do not
+  use up the limit; that is why it is not the `UseRateLimiter` middleware, which runs before the endpoint
+  (`QuestionRateLimitTests` pins this). `ClockedFixedWindowRateLimiter` replaces the built-in fixed window only
+  because that one cannot read a `TimeProvider`. A rejection is 429 with code `rateLimited`, `retryAt` and
+  `Retry-After`; the frontend reads any problem's `retryAt` into `AnswerRequestError.retryAt` (kept on the
+  turn) and shows it with `askAgainAt`, so another limit can reuse it. API tests move `ApiFactory.Clock`
+  (`FakeClock`, runs with real time plus an offset) and send `X-Forwarded-For` through `CreateBrowserClient`.
+  Playwright runs ask from a random forwarded address (`playwright.config.ts`), so reruns stay under the limit.
 - Viewer (F3, F4): `GET /api/documents/{id}` (public, `GetDocumentHandler`) gives the details; `/file`
   serves the PDF with range requests. The frontend's `PdfViewer` (`features/viewer`, `react-pdf`,
   loaded lazily through `LazyPdfViewer` because pdf.js is large) lays every page out at its own
@@ -197,6 +248,22 @@ Notes for working in the skeleton:
   `e2e/citations.spec.ts` checks the highlight covers the rendered text in Chromium (portrait and
   landscape pages, several zoom levels, kept in view while zooming), against the fake OpenRouter in
   `e2e/fake-openrouter.ts`. E2E specs share the admin log-in and PDF upload from `e2e/admin.ts`.
+- HTML documents (F2–F4): `.html`/`.htm` go through `IHtmlTextExtractor` (`AngleSharpHtmlTextExtractor`).
+  `Sanitize` (upload only) rejects a file with NUL bytes as `invalidHtml` (400, not text); otherwise it
+  decodes it (BOM or `<meta charset>`), cleans it with HtmlSanitizer (scripts, event handlers, `javascript:`
+  URLs, iframes and objects removed; an uploaded `data-anchor` is dropped) and gives each block element
+  (heading, paragraph, list item, cell, …) that holds text `data-anchor="a<n>"`. Only that UTF-8 file is
+  stored (`Format` `Html`; whatever the upload's encoding, it is re-encoded as UTF-8) and served, with
+  `Content-Security-Policy: sandbox` (set by the download endpoint when `DocumentFile.IsHtml`), so a file opened
+  directly cannot run scripts either. `Extract` (through
+  `DocumentIndexer.Extract`, so upload and re-index alike) walks the stored file: each block element's text is
+  a `TextBlock` whose words carry its anchor (`PositionedWord.Anchor`). A file without text ends `Failed` (`noExtractableText`).
+  `ChunkLocation.Anchors` (jsonb, empty for PDFs and older chunks, so no migration) lists a chunk's anchors;
+  the `citations` event has `documentFormat` and `anchors`, and HTML citations have no page and show the
+  section (`heading`) on the chip. The frontend's `HtmlViewer` fetches the file and shows it in an
+  `<iframe sandbox="allow-same-origin" srcdoc>` (no `allow-scripts`; same-origin only so the app can reach in),
+  and `highlightAnchors` marks the cited elements (`data-cited`, own style sheet) and scrolls to the first.
+  jsdom does not render `srcdoc`, so `e2e/html.spec.ts` checks the highlight and that the file's scripts do not run.
 - Exam topics (F6): `ExamTopic` (Domain) has a unique name, trimmed with white space collapsed and
   compared ignoring case by the use cases (`TopicNames`; a unique index on `Name` is the backstop).
   `GET /api/topics` is public; create/rename/delete are under `/api/admin/topics` (problem `code`s
@@ -206,6 +273,31 @@ Notes for working in the skeleton:
   `PUT /api/admin/documents/{id}/topics`; an unknown topic is `unknownTopic` (400). `GET /api/documents?topicId=`
   filters the list; the frontend keeps the chosen topic in `/documents?topic=<id>`. Topics are ordered by
   the database, so handlers that change a document re-read it for the response. API tests use `TopicApi`.
+- Production (issue #20, ADR-0004/0005): `deploy/docker-compose.yml` runs `frontend` (the only published port;
+  `frontend/Dockerfile`, nginx from `frontend/nginx/default.conf.template`), `backend` (`backend/Dockerfile`),
+  `postgres` and `gotenberg`; the last two are on a network without internet access. nginx serves the SPA with a
+  history fallback, proxies `/api` (resolving `backend` per request through Docker's DNS) and has buffering off on
+  `/api/chat`; the backend also sends `X-Accel-Buffering: no`. Migrations run at start (`DatabaseMigrator`). Every
+  variable the Compose file reads is in `.env.example`; keep images in sync with `Statnice.AppHost` and the API tests.
+  `deploy/smoke-check.sh` builds the stack with the slow-streaming fake OpenRouter (`docker-compose.smoke.yml`,
+  `FAKE_OPENROUTER_CHUNK_DELAY_MS`) and runs `frontend/e2e/stream-smoke-check.ts` (`npm run smoke:stream`), which
+  fails when the answer's `delta` events arrive in one buffered piece. Images build inside Docker, so a build
+  behind a TLS-intercepting proxy needs its CA in the base images.
+- Cost cap (F9): `DailyCostCap` (Application, scoped) records every AI call in the usage ledger (`IUsageLedger`,
+  table `UsageEntries`: only `Kind`, `Cost`, `RecordedAt`; `UsageLedger` inserts with plain SQL so it never saves
+  other pending changes) and sums the current day, midnight to midnight `Europe/Prague` from `TimeProvider`
+  (23- and 25-hour days at DST). `AskQuestionHandler` records `QuestionEmbedding` and `Chat` costs (the answer's in a `finally`, with
+  `CancellationToken.None`, so also when the provider fails mid-stream or the visitor leaves; then OpenRouter's
+  final-chunk cost is unknown and it counts as 0, ADR-0001) and refuses with
+  `QuestionRejection.DailyCapReached` (429, code `dailyCapReached`) in `CheckAsync`, before any AI call; the admin is
+  not exempt. `DocumentIndexer` records `DocumentEmbedding` per batch, so upload and re-index both count.
+  `CostCap:DailyLimit` (US dollars, > 0, default 1.00) is validated on start. Costs travel from the adapters in
+  `AdditionalProperties["cost"]` (`ProviderCost`); the real adapters (`OpenRouterCostChatClient`,
+  `OpenRouterEmbeddingGenerator`) read OpenRouter's `usage.cost` by serializing the SDK's usage object (ADR-0001). A call
+  with no reported cost counts as 0 and logs a warning. API tests script costs with `FakeChatClient.Cost` and
+  `FakeEmbeddingGenerator.CostPerCall`, move time with `ApiFactory.Clock` (`FakeClock.Set`/`Advance`), and test the real adapters
+  against `FakeOpenRouterServer` (`ApiFactory.UseRealAiClients`). A question is checked against the cap before it takes a rate-limit permit. The frontend shows
+  `dailyCapReached` beside `rateLimited` in `ChatPage`'s `describeError` (`strings.chat.errors`).
 - Running the stack without an OpenRouter key: point `OpenRouter:BaseUrl` at any
   OpenAI-compatible endpoint with `/embeddings` (1536-dimensional vectors) and streaming
   `/chat/completions`.

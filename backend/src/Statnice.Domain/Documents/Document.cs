@@ -79,6 +79,31 @@ public sealed class Document
         _topics.AddRange(assigned.Where(t => _topics.All(current => current.Id != t.Id)));
     }
 
+    /// <summary>
+    /// Whether the document's chunks were made with other settings than the <paramref name="current"/> ones,
+    /// so it needs re-indexing (ADR-0002). Only a ready document has chunks to be outdated.
+    /// </summary>
+    public bool IsOutdated(ProcessingSettings current)
+    {
+        ArgumentNullException.ThrowIfNull(current);
+        return Status == DocumentStatus.Ready && ProcessedWith != current;
+    }
+
+    /// <summary>
+    /// Starts processing a ready document again, to rebuild its chunks with the current settings (ADR-0002);
+    /// it ends ready or failed like a new upload.
+    /// </summary>
+    public void StartReindexing()
+    {
+        if (Status != DocumentStatus.Ready)
+        {
+            throw new InvalidOperationException($"Only a ready document can be re-indexed; document {Id} is {Status}.");
+        }
+
+        Status = DocumentStatus.Processing;
+        ProcessedWith = null;
+    }
+
     public void MarkReady(ProcessingSettings settings)
     {
         ArgumentNullException.ThrowIfNull(settings);
@@ -109,6 +134,9 @@ public enum DocumentFormat
 
     /// <summary>Microsoft Word, <c>.doc</c> or <c>.docx</c>; only ever an original format.</summary>
     Word,
+
+    /// <summary>A web page, <c>.html</c> or <c>.htm</c>; stored sanitized, with an anchor on each block of text.</summary>
+    Html,
 }
 
 public enum DocumentStatus
@@ -126,6 +154,9 @@ public enum DocumentFailure
 
     /// <summary>The AI provider could not embed the chunks.</summary>
     EmbeddingFailed,
+
+    /// <summary>The stored file is missing or cannot be read any more, so it could not be re-indexed.</summary>
+    FileUnavailable,
 }
 
 /// <summary>What a document's chunks were made with; documents made with other settings are outdated.</summary>

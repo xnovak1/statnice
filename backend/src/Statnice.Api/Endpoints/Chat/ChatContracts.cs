@@ -5,9 +5,15 @@ namespace Statnice.Api.Endpoints.Chat;
 
 /// <summary>
 /// A question to answer from the documents, in Czech or English: only from those of the exam topic
-/// <c>topicId</c>, or from every document when it is left out.
+/// <c>topicId</c>, or from every document when it is left out. <c>history</c> holds the earlier turns of the
+/// conversation, oldest first (at most 10), so a follow-up question is answered in their context; the server
+/// stores no conversation.
 /// </summary>
-public sealed record AskQuestionRequest(string? Question, Guid? TopicId = null);
+public sealed record AskQuestionRequest(
+    string? Question, Guid? TopicId = null, IReadOnlyList<ConversationTurnRequest?>? History = null);
+
+/// <summary>An earlier question of the conversation and the answer it got, as the browser shows it.</summary>
+public sealed record ConversationTurnRequest(string? Question, string? Answer);
 
 /// <summary>SSE event <c>delta</c>: the next piece of the answer's Markdown.</summary>
 public sealed record AnswerDeltaEvent(string Text);
@@ -16,11 +22,20 @@ public sealed record AnswerDeltaEvent(string Text);
 public sealed record AnswerCitationsEvent(IReadOnlyList<CitationResponse> Citations);
 
 /// <summary>
-/// The passage behind <c>[Number]</c>: its document, the page it starts on and the boxes of its lines
-/// (PDF points from the page's top-left corner), so the viewer can open it there and highlight it (F4).
+/// The passage behind <c>[Number]</c>: its document and the format the viewer shows it in, and where it is,
+/// so the viewer can open it there and highlight it (F4). For a PDF, the page it starts on and the boxes of its
+/// lines (PDF points from the page's top-left corner); for HTML, the section <see cref="Heading"/> and the
+/// <see cref="Anchors"/> of the cited elements (their <c>data-anchor</c>), with no page or regions.
 /// </summary>
 public sealed record CitationResponse(
-    int Number, Guid DocumentId, string DocumentName, int? Page, string? Heading, IReadOnlyList<RegionResponse> Regions);
+    int Number,
+    Guid DocumentId,
+    string DocumentName,
+    DocumentFormatResponse DocumentFormat,
+    int? Page,
+    string? Heading,
+    IReadOnlyList<RegionResponse> Regions,
+    IReadOnlyList<string> Anchors);
 
 /// <summary>SSE event <c>done</c>: the answer is complete.</summary>
 public sealed record AnswerDoneEvent;
@@ -56,16 +71,29 @@ public static class QuestionRejectionCodes
     public const string EmptyQuestion = "emptyQuestion";
     public const string QuestionTooLong = "questionTooLong";
     public const string UnknownTopic = "unknownTopic";
+    public const string InvalidHistory = "invalidHistory";
+
+    /// <summary>The client address asked too many questions in the current window (429, with <c>retryAt</c>).</summary>
+    public const string RateLimited = "rateLimited";
+
+    /// <summary>Today's AI cost has reached the daily cap (429); questions are answered again after midnight Europe/Prague.</summary>
+    public const string DailyCapReached = "dailyCapReached";
 }
 
 internal static class ChatContractMapping
 {
+    /// <summary>The earlier turns as the use case checks them: a missing field stays missing, so it is rejected.</summary>
+    public static IReadOnlyList<ConversationTurn?> ToTurns(this IReadOnlyList<ConversationTurnRequest?>? history) =>
+        history is null ? [] : [.. history.Select(t => t is null ? null : new ConversationTurn(t.Question!, t.Answer!))];
+
     public static CitationResponse ToResponse(this Citation citation) =>
         new(
             citation.Number,
             citation.DocumentId,
             citation.DocumentName,
+            citation.DocumentFormat.ToResponse(),
             citation.Location.Page,
             citation.Location.Heading,
-            [.. citation.Location.Regions.Select(r => r.ToResponse())]);
+            [.. citation.Location.Regions.Select(r => r.ToResponse())],
+            citation.Location.Anchors);
 }

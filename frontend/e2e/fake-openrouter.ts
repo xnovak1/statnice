@@ -6,12 +6,21 @@
  * - `POST /embeddings` returns 1536-dimensional bag-of-words vectors (each word hashed to a dimension),
  *   so passages that share words with a question are retrieved for it.
  * - `POST /chat/completions` streams an answer that cites the numbered source sharing the most words with
- *   the question, quoting its last line, or says that the documents do not contain the answer.
+ *   the question, quoting its last line, or says that the documents do not contain the answer. With
+ *   `FAKE_OPENROUTER_CHUNK_DELAY_MS` it pauses that long between pieces, like a real model, so a proxy
+ *   that buffers the stream is caught (`deploy/smoke-check.sh`).
+ * - Like OpenRouter, both report what the call cost as `usage.cost` (the chat in a last chunk without
+ *   choices): `FAKE_OPENROUTER_EMBEDDING_COST` and `FAKE_OPENROUTER_CHAT_COST` credits (US dollars), by
+ *   default 0.00001 and 0.0001, so the daily cost cap (`CostCap__DailyLimit`) can be reached on purpose.
  */
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
+import { setTimeout as sleep } from 'node:timers/promises'
 
 const dimensions = 1536
 const port = Number(process.env.FAKE_OPENROUTER_PORT ?? 4010)
+const chunkDelayMs = Number(process.env.FAKE_OPENROUTER_CHUNK_DELAY_MS ?? 0)
+const embeddingCost = Number(process.env.FAKE_OPENROUTER_EMBEDDING_COST ?? 0.00001)
+const chatCost = Number(process.env.FAKE_OPENROUTER_CHAT_COST ?? 0.0001)
 
 const words = (text: string) => text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []
 
@@ -37,11 +46,24 @@ const unescape = (text: string) =>
     .replaceAll('&quot;', '"')
     .replaceAll('&amp;', '&')
 
-/** The answer to the prompt `PromptBuilder` writes: sources in `<source>` tags, then `<question>`. */
+/**
+ * The answer to the prompt `PromptBuilder` writes: sources in `<source>` tags, the earlier turns of the
+ * conversation (each with a `<question>`), then the `<question>` asked now. It matches the sources against
+ * the question asked now, or, when that shares no word with any, against every question of the conversation,
+ * as a follow-up such as "and why?" is answered from what the conversation was about.
+ */
 function answer(prompt: string): string {
-  const question = new Set(
-    words(unescape(prompt.match(/<question>\n?([\s\S]*?)\n?<\/question>/)?.[1] ?? '')),
+  const questions = [...prompt.matchAll(/<question>\n?([\s\S]*?)\n?<\/question>/g)].map((m) =>
+    words(unescape(m[1])),
   )
+  return (
+    bestAnswer(prompt, new Set(questions.at(-1) ?? [])) ??
+    bestAnswer(prompt, new Set(questions.flat())) ??
+    'Nahrané dokumenty odpověď na tuto otázku neobsahují.'
+  )
+}
+
+function bestAnswer(prompt: string, question: Set<string>): string | null {
   let best: { number: string; text: string; shared: number } | null = null
   for (const [, number, body] of prompt.matchAll(
     /<source number="\[(\d+)\]"[^>]*>\n([\s\S]*?)\n<\/source>/g,
@@ -50,7 +72,7 @@ function answer(prompt: string): string {
     const shared = new Set(words(text).filter((w) => question.has(w))).size
     if (shared > 0 && (best === null || shared > best.shared)) best = { number, text, shared }
   }
-  if (best === null) return 'Nahrané dokumenty odpověď na tuto otázku neobsahují.'
+  if (best === null) return null
   const quote = best.text
     .split('\n')
     .filter((line) => line.trim() !== '')
@@ -80,12 +102,12 @@ function embeddings(body: Record<string, unknown>, response: ServerResponse) {
           embedding: base64 ? Buffer.from(vector.buffer).toString('base64') : Array.from(vector),
         }
       }),
-      usage: { prompt_tokens: inputs.length, total_tokens: inputs.length },
+      usage: { prompt_tokens: inputs.length, total_tokens: inputs.length, cost: embeddingCost },
     }),
   )
 }
 
-function chat(body: Record<string, unknown>, response: ServerResponse) {
+async function chat(body: Record<string, unknown>, response: ServerResponse) {
   const messages = body.messages as { role: string; content: string | { text?: string }[] }[]
   const last = messages.findLast((m) => m.role === 'user')
   const prompt =
@@ -93,20 +115,30 @@ function chat(body: Record<string, unknown>, response: ServerResponse) {
       ? last.content
       : (last?.content ?? []).map((part) => part.text ?? '').join('')
   const text = answer(prompt)
-  const chunk = (delta: Record<string, unknown>, finishReason: string | null) =>
+  const event = (fields: Record<string, unknown>) =>
     `data: ${JSON.stringify({
       id: 'fake',
       object: 'chat.completion.chunk',
       created: Math.floor(Date.now() / 1000),
       model: body.model,
-      choices: [{ index: 0, delta, finish_reason: finishReason }],
+      ...fields,
     })}\n\n`
+  const chunk = (delta: Record<string, unknown>, finishReason: string | null) =>
+    event({ choices: [{ index: 0, delta, finish_reason: finishReason }] })
 
   response.writeHead(200, { 'Content-Type': 'text/event-stream' })
   response.write(chunk({ role: 'assistant', content: '' }, null))
-  for (const piece of text.match(/.{1,12}/gsu) ?? [])
+  for (const piece of text.match(/.{1,12}/gsu) ?? []) {
+    if (chunkDelayMs > 0) await sleep(chunkDelayMs)
     response.write(chunk({ content: piece }, null))
+  }
   response.write(chunk({}, 'stop'))
+  response.write(
+    event({
+      choices: [],
+      usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2, cost: chatCost },
+    }),
+  )
   response.end('data: [DONE]\n\n')
 }
 
@@ -117,7 +149,7 @@ createServer(async (request, response) => {
       return embeddings(await readJson(request), response)
     }
     if (request.method === 'POST' && path.endsWith('/chat/completions')) {
-      return chat(await readJson(request), response)
+      return await chat(await readJson(request), response)
     }
     response.writeHead(404).end()
   } catch (error) {

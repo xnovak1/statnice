@@ -56,6 +56,8 @@ public sealed class StartupConfigurationTests
     [InlineData("OpenRouter:ChatModel", " ", "'OpenRouter:ChatModel' is required")]
     [InlineData("Retrieval:TopK", "0", "'Retrieval:TopK' must be between 1 and 50")]
     [InlineData("Retrieval:TopK", "51", "'Retrieval:TopK' must be between 1 and 50")]
+    [InlineData("CostCap:DailyLimit", "0", "'CostCap:DailyLimit' must be a positive amount of US dollars")]
+    [InlineData("CostCap:DailyLimit", "-0.5", "'CostCap:DailyLimit' must be a positive amount of US dollars")]
     [InlineData("Storage:Path", null, "'Storage:Path' is required")]
     [InlineData("Chunking:Length", "0", "'Chunking:Length' must be between 1 and 8000 tokens")]
     [InlineData("Chunking:Length", "8001", "'Chunking:Length' must be between 1 and 8000 tokens")]
@@ -67,6 +69,18 @@ public sealed class StartupConfigurationTests
     [InlineData("Uploads:MaxFileSizeMegabytes", "0", "'Uploads:MaxFileSizeMegabytes' must be a positive number of megabytes")]
     public void Startup_fails_with_a_clear_error_when_a_document_processing_setting_is_invalid(
         string key, string? value, string message)
+    {
+        using var factory = new ApiFactory("Host=localhost;Database=statnice") { Settings = { [key] = value } };
+
+        var exception = Assert.Throws<OptionsValidationException>(() => factory.CreateClient());
+
+        Assert.Contains(message, exception.Message, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("QuestionRateLimit:PermitLimit", "0", "'QuestionRateLimit:PermitLimit' must be a positive number of questions")]
+    [InlineData("QuestionRateLimit:WindowMinutes", "0", "'QuestionRateLimit:WindowMinutes' must be a positive number of minutes")]
+    public void Startup_fails_with_a_clear_error_when_a_rate_limit_setting_is_invalid(string key, string? value, string message)
     {
         using var factory = new ApiFactory("Host=localhost;Database=statnice") { Settings = { [key] = value } };
 

@@ -2,11 +2,15 @@ import * as Dialog from '@radix-ui/react-dialog'
 import { type Citation, documentFileUrl } from '../../api/client'
 import { strings } from '../../strings'
 import { DownloadLink } from './DownloadLink'
+import { HtmlViewer } from './HtmlViewer'
 import { LazyPdfViewer } from './LazyPdfViewer'
+import { useDocument } from './useDocument'
 
 /**
- * The cited document in a dialog over the chat, scrolled to the cited passage with its lines
- * highlighted (F4). The chat stays as it is underneath; `citation` null closes it.
+ * The cited document in a dialog over the chat, scrolled to the cited passage with it highlighted
+ * (F4): the lines of a PDF, or the cited elements of an HTML document. The chat stays as it is
+ * underneath; `citation` null closes it. A document the admin has since deleted (an old answer) gets
+ * a message instead of a viewer that cannot load it.
  */
 export function CitationViewer({
   citation,
@@ -18,6 +22,10 @@ export function CitationViewer({
   label: string
   onClose: () => void
 }) {
+  // Whether the document still exists; until a citation is opened, there is nothing to ask about.
+  const document = useDocument(citation?.documentId ?? '', citation !== null)
+  const deleted = document.isSuccess && document.data === null
+
   return (
     <Dialog.Root open={citation !== null} onOpenChange={(open) => !open && onClose()}>
       <Dialog.Portal>
@@ -33,18 +41,34 @@ export function CitationViewer({
                   {label}
                 </Dialog.Title>
                 <div className="flex items-center gap-4">
-                  <DownloadLink id={citation.documentId} name={citation.documentName} />
+                  {!deleted && (
+                    <DownloadLink id={citation.documentId} name={citation.documentName} />
+                  )}
                   <Dialog.Close className="rounded-md border border-slate-300 px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-50">
                     {strings.viewer.close}
                   </Dialog.Close>
                 </div>
               </div>
               <div className="min-h-0 flex-1">
-                <LazyPdfViewer
-                  file={documentFileUrl(citation.documentId)}
-                  highlights={citation.regions}
-                  page={citation.page === null ? undefined : Number(citation.page)}
-                />
+                {document.isPending ? (
+                  <p className="p-4 text-slate-500">{strings.viewer.loading}</p>
+                ) : deleted ? (
+                  <p role="alert" className="m-4 rounded-md bg-red-50 p-3 text-red-800">
+                    {strings.viewer.deleted}
+                  </p>
+                ) : citation.documentFormat === 'html' ? (
+                  <HtmlViewer
+                    documentId={citation.documentId}
+                    title={citation.documentName}
+                    anchors={citation.anchors}
+                  />
+                ) : (
+                  <LazyPdfViewer
+                    file={documentFileUrl(citation.documentId)}
+                    highlights={citation.regions}
+                    page={citation.page === null ? undefined : Number(citation.page)}
+                  />
+                )}
               </div>
             </>
           )}

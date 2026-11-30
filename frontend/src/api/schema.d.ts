@@ -49,7 +49,7 @@ export interface paths {
         put?: never;
         /**
          * Answers a question from the documents as Server-Sent Events.
-         * @description Streams `delta` events with the answer's Markdown, then `citations` for the [n] markers left in it, then `done`. On failure it sends `error` instead, e.g. code `providerError`, and nothing follows. With `topicId`, only the documents of that exam topic are searched; an unknown topic is rejected with code `unknownTopic`. The response schema lists the data of each event type by its name.
+         * @description Streams `delta` events with the answer's Markdown, then `citations` for the [n] markers left in it, then `done`. On failure it sends `error` instead, e.g. code `providerError`, and nothing follows. With `topicId`, only the documents of that exam topic are searched; an unknown topic is rejected with code `unknownTopic`. `history` carries the earlier turns of the conversation (at most 10), so a follow-up is answered and searched in their context; an invalid history is rejected with code `invalidHistory`. Each client address may ask a limited number of questions per window (the logged-in admin is not limited); over it the question is rejected with 429, code `rateLimited`, `retryAt` (when to ask again) and `Retry-After`. Once the day's AI cost (from midnight Europe/Prague) reaches the daily cap, every question, the admin's too, is rejected with 429 and code `dailyCapReached` until midnight. The response schema lists the data of each event type by its name.
          */
         post: operations["AskQuestion"];
         delete?: never;
@@ -151,7 +151,7 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Downloads the document's stored file (a PDF for Word uploads) under its uploaded name.
+         * Downloads the document's stored file (a PDF for Word uploads, sanitized HTML for HTML ones) under its uploaded name.
          * @description Supports range requests, so the viewer loads a large PDF a part at a time.
          */
         get: operations["DownloadDocument"];
@@ -173,8 +173,28 @@ export interface paths {
         /** All documents with their processing details, newest first. */
         get: operations["ListAdminDocuments"];
         put?: never;
-        /** Uploads a PDF or Word document with its exam topics and processes it; Word is converted to PDF. It ends ready or failed. */
+        /** Uploads a PDF, HTML or Word document with its exam topics and processes it; Word is converted to PDF, HTML is sanitized. It ends ready or failed. */
         post: operations["UploadDocument"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/documents/reindex": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Re-indexes the outdated documents: rebuilds their chunks and embeddings with the current settings.
+         * @description A document is outdated when the embedding model, chunk length or chunk overlap it was processed with no longer match the configuration (ADR-0002). One that fails ends failed with the reason; the others are still re-indexed. A change of embedding dimension needs a migration instead.
+         */
+        post: operations["ReindexDocuments"];
         delete?: never;
         options?: never;
         head?: never;
@@ -193,6 +213,23 @@ export interface paths {
         put: operations["SetDocumentTopics"];
         post?: never;
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/documents/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Deletes a document with its file, chunks and embeddings, so answers never use or cite it again. */
+        delete: operations["DeleteDocument"];
         options?: never;
         head?: never;
         patch?: never;
@@ -257,7 +294,8 @@ export interface components {
         /**
          * @description A document as the admin sees it: DocumentFailureResponse? AdminDocumentResponse.Failure says why processing failed, when the status is
          *     `failed`, and ProcessingSettingsResponse? AdminDocumentResponse.ProcessedWith the settings its chunks were made with once it is ready (ADR-0002).
-         *     long AdminDocumentResponse.SizeBytes is the size of the stored file.
+         *     long AdminDocumentResponse.SizeBytes is the size of the stored file. bool AdminDocumentResponse.Outdated is true when those settings no
+         *     longer match the current configuration, so the document should be re-indexed.
          */
         AdminDocumentResponse: {
             /** Format: uuid */
@@ -273,6 +311,7 @@ export interface components {
             sizeBytes: number | string;
             failure: null | components["schemas"]["DocumentFailureResponse"];
             processedWith: null | components["schemas"]["ProcessingSettingsResponse"];
+            outdated: boolean;
         };
         /** @description SSE event `citations`: what each `[n]` left in the answer points to, once it is complete. */
         AnswerCitationsEvent: {
@@ -300,16 +339,20 @@ export interface components {
         };
         /**
          * @description A question to answer from the documents, in Czech or English: only from those of the exam topic
-         *     `topicId`, or from every document when it is left out.
+         *     `topicId`, or from every document when it is left out. `history` holds the earlier turns of the
+         *     conversation, oldest first (at most 10), so a follow-up question is answered in their context; the server
+         *     stores no conversation.
          */
         AskQuestionRequest: {
             question: null | string;
             /** Format: uuid */
             topicId?: null | string;
+            history?: null | components["schemas"]["ConversationTurnRequest"][];
         };
         /**
          * @description A searchable passage of a document. int? ChunkResponse.Page is where it starts and IReadOnlyList&lt;RegionResponse&gt; ChunkResponse.Regions are
          *     the boxes of its lines, in PDF points from the page's top-left corner (null and empty without pages).
+         *     IReadOnlyList&lt;string&gt; ChunkResponse.Anchors name the elements of an HTML document it comes from, by their `data-anchor`.
          */
         ChunkResponse: {
             /** Format: int32 */
@@ -321,10 +364,13 @@ export interface components {
             regions: components["schemas"]["RegionResponse"][];
             /** Format: int32 */
             embeddingDimensions: number | string;
+            anchors: string[];
         };
         /**
-         * @description The passage behind `[Number]`: its document, the page it starts on and the boxes of its lines
-         *     (PDF points from the page's top-left corner), so the viewer can open it there and highlight it (F4).
+         * @description The passage behind `[Number]`: its document and the format the viewer shows it in, and where it is,
+         *     so the viewer can open it there and highlight it (F4). For a PDF, the page it starts on and the boxes of its
+         *     lines (PDF points from the page's top-left corner); for HTML, the section string? CitationResponse.Heading and the
+         *     IReadOnlyList&lt;string&gt; CitationResponse.Anchors of the cited elements (their `data-anchor`), with no page or regions.
          */
         CitationResponse: {
             /** Format: int32 */
@@ -332,10 +378,17 @@ export interface components {
             /** Format: uuid */
             documentId: string;
             documentName: string;
+            documentFormat: components["schemas"]["DocumentFormatResponse"];
             /** Format: int32 */
             page: null | number | string;
             heading: null | string;
             regions: components["schemas"]["RegionResponse"][];
+            anchors: string[];
+        };
+        /** @description An earlier question of the conversation and the answer it got, as the browser shows it. */
+        ConversationTurnRequest: {
+            question: null | string;
+            answer: null | string;
         };
         /** @description Who is using the app: a visitor, or the logged-in admin. */
         CurrentUserResponse: {
@@ -353,9 +406,9 @@ export interface components {
             pgvectorVersion: null | string;
         };
         /** @enum {unknown} */
-        DocumentFailureResponse: "noExtractableText" | "embeddingFailed" | null;
+        DocumentFailureResponse: "noExtractableText" | "embeddingFailed" | "fileUnavailable" | null;
         /** @enum {unknown} */
-        DocumentFormatResponse: "pdf" | "word";
+        DocumentFormatResponse: "pdf" | "word" | "html";
         /**
          * @description A document as visitors see it in the list (F3). DocumentFormatResponse DocumentResponse.OriginalFormat is the format it was uploaded
          *     in and DocumentFormatResponse DocumentResponse.Format the format of the stored file that is downloaded: Word files are converted to PDF.
@@ -407,6 +460,13 @@ export interface components {
             width: number | string;
             /** Format: double */
             height: number | string;
+        };
+        /** @description How many outdated documents were re-indexed, and how many failed and are now `failed`. */
+        ReindexResponse: {
+            /** Format: int32 */
+            reindexed: number | string;
+            /** Format: int32 */
+            failed: number | string;
         };
         /** @description The exam topics a document belongs to from now on; an empty list removes them all. */
         SetDocumentTopicsRequest: {
@@ -508,6 +568,15 @@ export interface operations {
             };
             /** @description Bad Request */
             400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -633,7 +702,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
             };
         };
     };
@@ -667,7 +738,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
             };
         };
     };
@@ -760,6 +833,35 @@ export interface operations {
             };
         };
     };
+    ReindexDocuments: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReindexResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
     SetDocumentTopics: {
         parameters: {
             query?: never;
@@ -808,6 +910,44 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    DeleteDocument: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
             };
         };
     };

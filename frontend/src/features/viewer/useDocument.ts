@@ -3,8 +3,9 @@ import { api, type Document } from '../../api/client'
 import { documentsKey } from '../documents/useDocuments'
 
 /** A document's details for the viewer (`GET /api/documents/{id}`); `null` when there is no such document. */
-export function useDocument(id: string) {
+export function useDocument(id: string, enabled = true) {
   return useQuery({
+    enabled,
     queryKey: [...documentsKey, 'detail', id],
     queryFn: async ({ signal }): Promise<Document | null> => {
       const { data, response } = await api.GET('/api/documents/{id}', {

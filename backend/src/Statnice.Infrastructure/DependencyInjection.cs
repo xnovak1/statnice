@@ -13,12 +13,14 @@ using Statnice.Application.Documents;
 using Statnice.Application.Documents.Processing;
 using Statnice.Application.SystemStatus;
 using Statnice.Application.Topics;
+using Statnice.Application.Usage;
 using Statnice.Infrastructure.Ai;
 using Statnice.Infrastructure.Chat;
 using Statnice.Infrastructure.Documents;
 using Statnice.Infrastructure.Identity;
 using Statnice.Infrastructure.Persistence;
 using Statnice.Infrastructure.Topics;
+using Statnice.Infrastructure.Usage;
 
 namespace Statnice.Infrastructure;
 
@@ -39,6 +41,7 @@ public static class DependencyInjection
         // Hosted services start in order: migrate first, then seed the admin into the migrated tables.
         services.AddHostedService<DatabaseMigrator>();
         services.AddScoped<IDatabaseProbe, PostgresDatabaseProbe>();
+        services.AddScoped<IUsageLedger, UsageLedger>();
 
         services.AddAdminIdentity(configuration);
         services.AddDocuments(configuration);
@@ -58,8 +61,10 @@ public static class DependencyInjection
         services.AddScoped<IExamTopicRepository, ExamTopicRepository>();
         services.AddSingleton<IFileStorage, LocalFileStorage>();
         services.AddSingleton<IPdfTextExtractor, PdfPigTextExtractor>();
+        services.AddSingleton<IHtmlTextExtractor, AngleSharpHtmlTextExtractor>();
         services.AddSingleton<ITokenCounter, TiktokenTokenCounter>();
         services.AddScoped<IPassageSearch, PassageSearch>();
+        services.AddHostedService<OutdatedDocumentsWarning>();
         services.AddGotenberg(configuration);
     }
 
@@ -114,19 +119,21 @@ public static class DependencyInjection
             var options = provider.GetRequiredService<IOptions<OpenRouterOptions>>().Value;
             return new OpenAIClient(new ApiKeyCredential(options.ApiKey!), new OpenAIClientOptions { Endpoint = options.BaseUrl });
         });
-        services.AddSingleton(provider =>
+        // Both adapters pass on the cost OpenRouter reports for each call, for the daily cost cap (F9).
+        services.AddSingleton<IEmbeddingGenerator<string, Embedding<float>>>(provider =>
         {
             var options = provider.GetRequiredService<IOptions<OpenRouterOptions>>().Value;
-            return provider.GetRequiredService<OpenAIClient>()
-                .GetEmbeddingClient(options.EmbeddingModel)
-                .AsIEmbeddingGenerator();
+            return new OpenRouterEmbeddingGenerator(
+                provider.GetRequiredService<OpenAIClient>().GetEmbeddingClient(options.EmbeddingModel),
+                options.BaseUrl,
+                options.EmbeddingModel!);
         });
-        services.AddSingleton(provider =>
+        services.AddSingleton<IChatClient>(provider =>
         {
             var options = provider.GetRequiredService<IOptions<OpenRouterOptions>>().Value;
-            return provider.GetRequiredService<OpenAIClient>()
+            return new OpenRouterCostChatClient(provider.GetRequiredService<OpenAIClient>()
                 .GetChatClient(options.ChatModel)
-                .AsIChatClient();
+                .AsIChatClient());
         });
     }
 

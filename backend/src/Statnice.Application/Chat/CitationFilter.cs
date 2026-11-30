@@ -107,6 +107,7 @@ public sealed class CitationFilter(IReadOnlyList<RetrievedPassage> passages)
         }
 
         var passage = passages[number - 1];
-        _citations.Add(new Citation(number, passage.Chunk.DocumentId, passage.DocumentName, passage.Chunk.Location));
+        _citations.Add(new Citation(
+            number, passage.Chunk.DocumentId, passage.DocumentName, passage.DocumentFormat, passage.Chunk.Location));
     }
 }

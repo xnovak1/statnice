@@ -22,7 +22,7 @@ export const strings = {
     statusColumn: 'Stav',
     download: 'Stáhnout',
     downloadLabel: (name: string) => `Stáhnout ${name}`,
-    formats: { pdf: 'PDF', word: 'Word' },
+    formats: { pdf: 'PDF', word: 'Word', html: 'HTML' },
     converted: (original: string, stored: string) => `${original} (převedeno do ${stored})`,
     statuses: { processing: 'Zpracovává se', ready: 'Připraveno', failed: 'Chyba zpracování' },
   },
@@ -36,8 +36,18 @@ export const strings = {
     you: 'Vy',
     answer: 'Odpověď',
     typing: 'Asistent píše odpověď…',
-    citation: (documentName: string, page: number | null) =>
-      page === null ? documentName : `${documentName}, s. ${page}`,
+    history: 'Historie konverzací',
+    historyEmpty: 'Zatím žádné konverzace.',
+    newConversation: 'Nová konverzace',
+    clearHistory: 'Vymazat historii',
+    historyNote: 'Konverzace se ukládají jen v tomto prohlížeči.',
+    /** A citation names the page of a PDF, or the section of an HTML document. */
+    citation: (documentName: string, page: number | null, section: string | null) =>
+      page !== null
+        ? `${documentName}, s. ${page}`
+        : section !== null
+          ? `${documentName}, oddíl ${section}`
+          : documentName,
     errors: {
       providerError:
         'Asistent teď nemůže odpovědět, protože selhal poskytovatel AI. Zkuste to prosím za chvíli znovu.',
@@ -45,13 +55,26 @@ export const strings = {
       questionTooLong: (maxLength: number) =>
         `Otázka je příliš dlouhá. Zkraťte ji prosím na nejvýše ${maxLength} znaků.`,
       unknownTopic: 'Zvolené téma už neexistuje. Vyberte prosím jiné.',
+      invalidHistory: 'Konverzace je příliš dlouhá. Začněte prosím novou konverzaci.',
+      /** `askAgain` is when the visitor may ask again (from `askAgainAt`), or `null` when it is not known. */
+      rateLimited: (askAgain: string | null) =>
+        askAgain === null
+          ? 'Dosáhli jste limitu otázek. Zkuste to prosím později.'
+          : `Dosáhli jste limitu otázek. Další otázku můžete položit ${askAgain}.`,
+      /** The daily cap on AI cost is reached (F9); it resets at midnight Europe/Prague. */
+      dailyCapReached:
+        'Dnešní limit nákladů na AI je vyčerpaný. Asistent bude znovu k dispozici zítra (po půlnoci).',
       failed: 'Odpověď se nepodařilo načíst. Zkuste to prosím znovu.',
     },
+    /** When a limit lets the visitor ask again: the time, with the date when it is not today. */
+    askAgainAt: (time: string, date: string | null) =>
+      date === null ? `v ${time}` : `${date} v ${time}`,
   },
   /** The in-app PDF viewer: a document from the list, or a cited passage (F3, F4). */
   viewer: {
     loading: 'Načítám dokument…',
-    notFound: 'Tento dokument neexistuje.',
+    /** The document is gone (the admin deleted it), e.g. an old citation or link from the history. */
+    deleted: 'Tento dokument byl smazán, a proto ho už nelze zobrazit.',
     loadFailed: 'Dokument se nepodařilo načíst. Zkuste to prosím znovu.',
     fileFailed: 'Dokument se nepodařilo zobrazit. Můžete si ho stáhnout.',
     page: (pageNumber: number) => `Strana ${pageNumber}`,
@@ -137,7 +160,7 @@ export const strings = {
     heading: 'Správa dokumentů',
     upload: {
       heading: 'Nahrát dokument',
-      file: 'Soubor PDF nebo Word',
+      file: 'Soubor PDF, HTML nebo Word',
       submit: 'Nahrát',
       submitting: 'Nahrávám a zpracovávám…',
       uploaded: (name: string) => `Dokument ${name} byl nahrán.`,
@@ -145,8 +168,10 @@ export const strings = {
         `Dokument ${name} byl nahrán, ale jeho zpracování selhalo.`,
       missingFile: 'Vyberte soubor k nahrání.',
       unsupportedFileType:
-        'Tento typ souboru není podporován. Nahrajte soubor PDF nebo Word (.doc, .docx).',
+        'Tento typ souboru není podporován. Nahrajte soubor PDF, HTML (.html, .htm) nebo Word (.doc, .docx).',
       invalidPdf: 'Soubor není platné PDF.',
+      invalidHtml:
+        'Soubor není platná webová stránka HTML. Uložte ji z prohlížeče jako HTML a nahrajte ji znovu.',
       invalidWord:
         'Soubor není platný dokument Word, nebo je poškozený. Uložte ho ve Wordu znovu a nahrajte ho.',
       conversionFailed:
@@ -173,6 +198,19 @@ export const strings = {
         notFound: 'Dokument už neexistuje. Obnovte prosím stránku.',
       },
     },
+    deleteDocument: {
+      button: 'Smazat',
+      label: (name: string) => `Smazat dokument ${name}`,
+      title: 'Smazat dokument?',
+      description: (name: string) =>
+        `Dokument ${name} bude smazán i se všemi pasážemi. Asistent ho už nebude používat ani citovat. Tuto akci nelze vrátit.`,
+      confirm: 'Ano, smazat',
+      deleting: 'Mažu…',
+      cancel: 'Zrušit',
+      deleted: (name: string) => `Dokument ${name} byl smazán.`,
+      failed: 'Dokument se nepodařilo smazat. Zkuste to prosím znovu.',
+    },
+    actions: 'Akce',
     uploadedAt: 'Nahráno',
     details: 'Podrobnosti',
     processedWith: (model: string, length: number | string, overlap: number | string) =>
@@ -180,8 +218,30 @@ export const strings = {
     failures: {
       noExtractableText:
         'PDF neobsahuje text, který by šlo přečíst (např. sken). Nahrajte PDF s textovou vrstvou.',
+      noExtractableTextHtml: 'Stránka HTML neobsahuje žádný text. Nahrajte stránku s textem.',
       embeddingFailed:
         'Nepodařilo se připravit dokument pro vyhledávání (chyba poskytovatele AI). Nahrajte ho prosím znovu později.',
+      fileUnavailable:
+        'Uložený soubor se nepodařilo přečíst, a tak ho nešlo přeindexovat. Smažte dokument a nahrajte ho znovu.',
+    },
+    outdated: 'Zastaralé',
+    outdatedTitle: 'Zpracováno s jiným nastavením, než je nyní. Dokument je potřeba přeindexovat.',
+    reindex: {
+      heading: 'Zastaralé dokumenty',
+      description: (count: number) =>
+        `${
+          count === 1
+            ? '1 dokument byl zpracován'
+            : count >= 2 && count <= 4
+              ? `${count} dokumenty byly zpracovány`
+              : `${count} dokumentů bylo zpracováno`
+        } s jiným nastavením (model embeddingů, délka nebo překryv pasáží), než je nyní. Přeindexováním se jejich pasáže vytvoří znovu podle současného nastavení, bez nového nahrávání.`,
+      button: 'Přeindexovat',
+      running: 'Přeindexovávám…',
+      done: (reindexed: number, failed: number) =>
+        `Přeindexováno dokumentů: ${reindexed}.` +
+        (failed > 0 ? ` U ${failed} se přeindexování nezdařilo, důvod je v podrobnostech.` : ''),
+      failed: 'Přeindexování se nezdařilo. Zkuste to prosím znovu.',
     },
   },
 } as const
