@@ -39,6 +39,7 @@ internal static class StatniceRegistration
 
         // Use cases are plain handler classes (ADR-0006); register each one here.
         builder.Services.AddScoped<GetSystemStatusHandler>();
+        builder.Services.AddOptions<BuildOptions>().Bind(builder.Configuration.GetSection(BuildOptions.SectionName));
         builder.Services.AddScoped<EnsureAdminAccountHandler>();
         builder.Services.AddScoped<LogInHandler>();
         builder.Services.TryAddSingleton(TimeProvider.System);

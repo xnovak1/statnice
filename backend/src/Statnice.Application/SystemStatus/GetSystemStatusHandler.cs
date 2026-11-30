@@ -1,13 +1,19 @@
+using Microsoft.Extensions.Options;
+
 namespace Statnice.Application.SystemStatus;
 
-/// <summary>Use case: report the application name and whether the database is ready.</summary>
-public sealed class GetSystemStatusHandler(IDatabaseProbe databaseProbe)
+/// <summary>Use case: report the application name, the commit it was built from and whether the database is ready.</summary>
+public sealed class GetSystemStatusHandler(IDatabaseProbe databaseProbe, IOptions<BuildOptions> buildOptions)
 {
     public const string ApplicationName = "Statnice";
 
     public async Task<SystemStatus> HandleAsync(CancellationToken cancellationToken)
     {
-        return new SystemStatus(ApplicationName, await GetDatabaseStatusAsync(cancellationToken));
+        var commit = buildOptions.Value.Commit;
+        return new SystemStatus(
+            ApplicationName,
+            string.IsNullOrWhiteSpace(commit) ? BuildOptions.UnknownCommit : commit.Trim(),
+            await GetDatabaseStatusAsync(cancellationToken));
     }
 
     private async Task<DatabaseStatus> GetDatabaseStatusAsync(CancellationToken cancellationToken)

@@ -10,7 +10,7 @@
         "tags": [
           "System"
         ],
-        "summary": "Application name and database readiness.",
+        "summary": "Application name, the commit it was built from and database readiness.",
         "operationId": "GetSystemStatus",
         "responses": {
           "200": {
@@ -1376,15 +1376,22 @@
       "SystemStatusResponse": {
         "required": [
           "applicationName",
-          "database"
+          "database",
+          "commit"
         ],
         "type": "object",
         "properties": {
           "applicationName": {
-            "type": "string"
+            "type": "string",
+            "description": "Name of the application."
           },
           "database": {
+            "description": "Whether the database is ready.",
             "$ref": "#/components/schemas/DatabaseStatusResponse"
+          },
+          "commit": {
+            "type": "string",
+            "description": "The Git commit the running build was made from (`Build:Commit`), or `unknown`; the deploy workflow\nwaits until production reports the commit it deployed."
           }
         },
         "description": "Status shown on the home page."

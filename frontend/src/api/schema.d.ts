@@ -11,7 +11,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Application name and database readiness. */
+        /** Application name, the commit it was built from and database readiness. */
         get: operations["GetSystemStatus"];
         put?: never;
         post?: never;
@@ -474,8 +474,15 @@ export interface components {
         };
         /** @description Status shown on the home page. */
         SystemStatusResponse: {
+            /** @description Name of the application. */
             applicationName: string;
+            /** @description Whether the database is ready. */
             database: components["schemas"]["DatabaseStatusResponse"];
+            /**
+             * @description The Git commit the running build was made from (`Build:Commit`), or `unknown`; the deploy workflow
+             *     waits until production reports the commit it deployed.
+             */
+            commit: string;
         };
         /** @description The name of a topic to create, or a topic's new name. */
         TopicNameRequest: {

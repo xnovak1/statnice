@@ -1,0 +1,146 @@
+# Deploys to production on Coolify (ADR-0004): after CI passes on a push to main, or by hand for a rollback.
+# Builds the backend and frontend images, pushes them to GitHub Container Registry tagged with the commit and
+# `main`, triggers the Coolify deployment (which pulls `main`) and waits until production reports the commit.
+# One-time setup (secrets, variables, registry login on the VPS): README.md, "Deploy to Coolify".
+name: Deploy
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Commit, tag or branch to deploy (an earlier commit rolls back); empty deploys the tip of main
+        required: false
+        type: string
+
+permissions:
+  contents: read
+  packages: write
+
+# One deploy at a time; a running deploy is never cancelled (a newer one waits for it).
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Deploy to production
+    # Only a successful CI run of a push to main in this repository, never a failed one or a pull request
+    # from a fork's branch that happens to be called main.
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.event == 'push' &&
+       github.event.workflow_run.head_repository.full_name == github.repository)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    environment:
+      name: production
+      url: ${{ vars.PRODUCTION_URL }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || inputs.ref || 'main' }}
+
+      - name: Resolve the commit and image names
+        id: target
+        run: |
+          echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          # Registry paths must be lower case; deploy/docker-compose.yml names the same images.
+          owner="${GITHUB_REPOSITORY_OWNER,,}"
+          echo "backend=ghcr.io/$owner/statnice-backend" >> "$GITHUB_OUTPUT"
+          echo "frontend=ghcr.io/$owner/statnice-frontend" >> "$GITHUB_OUTPUT"
+
+      - uses: docker/setup-buildx-action@v4
+
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # A rollback (or a re-run) finds the commit's images already pushed and only moves `main` to them.
+      - name: Check for images of this commit
+        id: existing
+        env:
+          COMMIT: ${{ steps.target.outputs.commit }}
+          BACKEND: ${{ steps.target.outputs.backend }}
+          FRONTEND: ${{ steps.target.outputs.frontend }}
+        run: |
+          if docker buildx imagetools inspect "$BACKEND:$COMMIT" >/dev/null 2>&1 &&
+             docker buildx imagetools inspect "$FRONTEND:$COMMIT" >/dev/null 2>&1; then
+            echo "found=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "found=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Build and push the backend image
+        if: steps.existing.outputs.found != 'true'
+        uses: docker/build-push-action@v7
+        with:
+          context: backend
+          push: true
+          build-args: BUILD_COMMIT=${{ steps.target.outputs.commit }}
+          tags: |
+            ${{ steps.target.outputs.backend }}:${{ steps.target.outputs.commit }}
+            ${{ steps.target.outputs.backend }}:main
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ steps.target.outputs.commit }}
+          cache-from: type=gha,scope=backend
+          cache-to: type=gha,scope=backend,mode=max
+
+      - name: Build and push the frontend image
+        if: steps.existing.outputs.found != 'true'
+        uses: docker/build-push-action@v7
+        with:
+          context: frontend
+          push: true
+          tags: |
+            ${{ steps.target.outputs.frontend }}:${{ steps.target.outputs.commit }}
+            ${{ steps.target.outputs.frontend }}:main
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ steps.target.outputs.commit }}
+          cache-from: type=gha,scope=frontend
+          cache-to: type=gha,scope=frontend,mode=max
+
+      - name: Tag the existing images as main
+        if: steps.existing.outputs.found == 'true'
+        env:
+          COMMIT: ${{ steps.target.outputs.commit }}
+          BACKEND: ${{ steps.target.outputs.backend }}
+          FRONTEND: ${{ steps.target.outputs.frontend }}
+        run: |
+          docker buildx imagetools create --tag "$BACKEND:main" "$BACKEND:$COMMIT"
+          docker buildx imagetools create --tag "$FRONTEND:main" "$FRONTEND:$COMMIT"
+
+      # Coolify's deploy endpoint (POST /api/v1/deploy?uuid=…, a token with the `deploy` permission) cannot
+      # pick an image tag for a Docker Compose application, so production always runs `main`, moved above.
+      - name: Trigger the Coolify deployment
+        env:
+          COOLIFY_DEPLOY_URL: ${{ secrets.COOLIFY_DEPLOY_URL }}
+          COOLIFY_TOKEN: ${{ secrets.COOLIFY_TOKEN }}
+        run: |
+          if [[ -z "$COOLIFY_DEPLOY_URL" || -z "$COOLIFY_TOKEN" ]]; then
+            echo "::error::Set the COOLIFY_DEPLOY_URL and COOLIFY_TOKEN secrets of the production environment (README.md)."
+            exit 1
+          fi
+          curl --fail-with-body -sS -X POST --max-time 60 \
+            -H "Authorization: Bearer $COOLIFY_TOKEN" -H 'Accept: application/json' \
+            "$COOLIFY_DEPLOY_URL"
+          echo
+
+      - name: Wait until production runs the commit
+        env:
+          PRODUCTION_URL: ${{ vars.PRODUCTION_URL }}
+          COMMIT: ${{ steps.target.outputs.commit }}
+        run: |
+          if [[ -z "$PRODUCTION_URL" ]]; then
+            echo "::error::Set the PRODUCTION_URL variable of the production environment (README.md)."
+            exit 1
+          fi
+          TIMEOUT_SECONDS=600 deploy/wait-for-commit.sh "$PRODUCTION_URL" "$COMMIT"
