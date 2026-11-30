@@ -34,6 +34,7 @@ export function stubAuth({ loggedInAs }: { loggedInAs: string | null }) {
     http.get('/api/status', () =>
       HttpResponse.json({
         applicationName: 'Statnice',
+        commit: 'unknown',
         database: { state: 'ready', pgvectorVersion: '0.8.7' },
       }),
     ),

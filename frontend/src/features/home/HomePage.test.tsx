@@ -14,6 +14,7 @@ describe('HomePage', () => {
   it('introduces the app in Czech', async () => {
     respondWithStatus({
       applicationName: 'Statnice',
+      commit: 'unknown',
       database: { state: 'ready', pgvectorVersion: '0.8.7' },
     })
 
@@ -26,6 +27,7 @@ describe('HomePage', () => {
   it('shows that the database is ready, with the pgvector version from the API', async () => {
     respondWithStatus({
       applicationName: 'Statnice',
+      commit: 'unknown',
       database: { state: 'ready', pgvectorVersion: '0.8.7' },
     })
 
@@ -37,6 +39,7 @@ describe('HomePage', () => {
   it('shows that the database is unavailable', async () => {
     respondWithStatus({
       applicationName: 'Statnice',
+      commit: 'unknown',
       database: { state: 'unavailable', pgvectorVersion: null },
     })
 
