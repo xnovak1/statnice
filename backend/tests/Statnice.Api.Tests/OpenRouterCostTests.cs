@@ -51,6 +51,42 @@ public sealed class OpenRouterCostTests(PostgresFixture postgres)
         Assert.Contains(factory.Logs.Messages, m => m.Contains("(DocumentEmbedding) costing 0.01", StringComparison.Ordinal));
     }
 
+    [Fact]
+    public async Task The_quiz_asks_OpenRouter_for_structured_output_and_its_costs_count_towards_the_cap()
+    {
+        await using var openRouter = await FakeOpenRouterServer.StartAsync();
+        await using var factory = new ApiFactory(postgres)
+        {
+            UseRealAiClients = true,
+            Settings = { ["OpenRouter:BaseUrl"] = openRouter.BaseUrl.ToString() },
+        };
+        using var admin = await DocumentApi.LogInAsync(factory);
+        Assert.Equal("ready", (await DocumentApi.UploadProcessedAsync(admin, "Matice.pdf", TestPdfs.WithText([(12, "A matrix is an array.")]))).Status);
+        using var visitor = factory.CreateBrowserClient();
+        openRouter.ChatCost = 0.004m;
+        openRouter.Reply = "Co je matice?";
+
+        var questionResponse = await visitor.PostAsJsonAsync(new Uri("/api/quiz/questions", UriKind.Relative), new { }, Ct);
+        Assert.Equal(HttpStatusCode.OK, questionResponse.StatusCode);
+        var question = await questionResponse.Content.ReadFromJsonAsync<System.Text.Json.JsonElement>(Ct);
+        Assert.Equal("Co je matice?", question.GetProperty("question").GetString());
+
+        openRouter.ChatCost = 0.006m;
+        openRouter.Reply = """{"verdict":"correct","feedback":"Ano [1]."}""";
+        var evaluation = await visitor.PostAsJsonAsync(
+            new Uri("/api/quiz/evaluations", UriKind.Relative),
+            new { question = "Co je matice?", chunkIds = question.GetProperty("chunkIds"), answer = "Pole." },
+            Ct);
+
+        Assert.Equal(HttpStatusCode.OK, evaluation.StatusCode);
+        Assert.Equal("correct", (await evaluation.Content.ReadFromJsonAsync<System.Text.Json.JsonElement>(Ct)).GetProperty("verdict").GetString());
+        var format = openRouter.ChatRequests.Last().GetProperty("response_format");
+        Assert.Equal("json_schema", format.GetProperty("type").GetString());
+        Assert.Contains("verdict", format.GetProperty("json_schema").GetProperty("schema").GetRawText(), StringComparison.Ordinal);
+        Assert.Contains(factory.Logs.Messages, m => m.Contains("(QuizQuestion) costing 0.004", StringComparison.Ordinal));
+        Assert.Contains(factory.Logs.Messages, m => m.Contains("(QuizEvaluation) costing 0.006", StringComparison.Ordinal));
+    }
+
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     private static async Task<HttpResponseMessage> AskAsync(HttpClient client, string question)

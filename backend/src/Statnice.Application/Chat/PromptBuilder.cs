@@ -39,22 +39,7 @@ public static partial class PromptBuilder
         string question, IReadOnlyList<ConversationTurn> history, IReadOnlyList<RetrievedPassage> passages)
     {
         var user = new StringBuilder();
-        user.AppendLine("<sources>");
-        for (var i = 0; i < passages.Count; i++)
-        {
-            var passage = passages[i];
-            user.Append(CultureInfo.InvariantCulture, $"<source number=\"[{i + 1}]\" document=\"{Escape(passage.DocumentName)}\"");
-            if (passage.Chunk.Location.Page is { } page)
-            {
-                user.Append(CultureInfo.InvariantCulture, $" page=\"{page}\"");
-            }
-
-            user.AppendLine(">");
-            user.AppendLine(Escape(passage.Chunk.Text));
-            user.AppendLine("</source>");
-        }
-
-        user.AppendLine("</sources>");
+        AppendSources(user, passages);
         user.AppendLine();
         if (history.Count > 0)
         {
@@ -80,6 +65,27 @@ public static partial class PromptBuilder
         user.Append("</question>");
 
         return [new ChatMessage(ChatRole.System, Instructions), new ChatMessage(ChatRole.User, user.ToString())];
+    }
+
+    /// <summary>The passages numbered <c>[1]…[n]</c>, each in an escaped <c>&lt;source&gt;</c>, in a <c>&lt;sources&gt;</c> element.</summary>
+    private static void AppendSources(StringBuilder user, IReadOnlyList<RetrievedPassage> passages)
+    {
+        user.AppendLine("<sources>");
+        for (var i = 0; i < passages.Count; i++)
+        {
+            var passage = passages[i];
+            user.Append(CultureInfo.InvariantCulture, $"<source number=\"[{i + 1}]\" document=\"{Escape(passage.DocumentName)}\"");
+            if (passage.Chunk.Location.Page is { } page)
+            {
+                user.Append(CultureInfo.InvariantCulture, $" page=\"{page}\"");
+            }
+
+            user.AppendLine(">");
+            user.AppendLine(Escape(passage.Chunk.Text));
+            user.AppendLine("</source>");
+        }
+
+        user.AppendLine("</sources>");
     }
 
     /// <summary>Removes the <c>[n]</c> and <c>[n, m]</c> markers, with the white space before them.</summary>

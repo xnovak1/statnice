@@ -11,8 +11,8 @@ namespace Statnice.Api.Tests;
 
 /// <summary>
 /// OpenRouter's OpenAI-compatible API over real HTTP, for testing the real AI adapters: <c>/embeddings</c>
-/// and streaming <c>/chat/completions</c> answer like OpenRouter, reporting <see cref="EmbeddingCost"/> and
-/// <see cref="ChatCost"/> as <c>usage.cost</c>, the chat in its last chunk.
+/// and <c>/chat/completions</c> (streamed, or <see cref="Reply"/> in one piece) answer like OpenRouter, reporting
+/// <see cref="EmbeddingCost"/> and <see cref="ChatCost"/> as <c>usage.cost</c>, a streamed chat in its last chunk.
 /// </summary>
 public sealed class FakeOpenRouterServer : IAsyncDisposable
 {
@@ -23,6 +23,12 @@ public sealed class FakeOpenRouterServer : IAsyncDisposable
     public decimal EmbeddingCost { get; set; }
 
     public decimal ChatCost { get; set; }
+
+    /// <summary>The text of a chat completion that is not streamed (the quiz's calls).</summary>
+    public string Reply { get; set; } = "A reply.";
+
+    /// <summary>The body of every <c>/chat/completions</c> request, in order.</summary>
+    public System.Collections.Concurrent.ConcurrentQueue<JsonElement> ChatRequests { get; } = new();
 
     /// <summary>The API's base URL, to set as <c>OpenRouter:BaseUrl</c>.</summary>
     public Uri BaseUrl => new(_app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.First() + "/api/v1");
@@ -59,6 +65,22 @@ public sealed class FakeOpenRouterServer : IAsyncDisposable
 
     private async Task ChatAsync(HttpContext context)
     {
+        using var request = await JsonDocument.ParseAsync(context.Request.Body);
+        ChatRequests.Enqueue(request.RootElement.Clone());
+        if (!request.RootElement.TryGetProperty("stream", out var stream) || !stream.GetBoolean())
+        {
+            await context.Response.WriteAsJsonAsync(new
+            {
+                id = "gen-1",
+                @object = "chat.completion",
+                created = 1,
+                model = "m",
+                choices = new[] { new { index = 0, message = new { role = "assistant", content = Reply }, finish_reason = "stop" } },
+                usage = new { prompt_tokens = 10, completion_tokens = 2, total_tokens = 12, cost = ChatCost, is_byok = false },
+            });
+            return;
+        }
+
         context.Response.ContentType = "text/event-stream";
         string Chunk(string content, string? finishReason, string usage = "") =>
             "data: {\"id\":\"gen-1\",\"object\":\"chat.completion.chunk\",\"created\":1,\"model\":\"m\"," +

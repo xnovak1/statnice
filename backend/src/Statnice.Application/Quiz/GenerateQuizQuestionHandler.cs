@@ -1,0 +1,103 @@
+using Microsoft.Extensions.AI;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
+using Statnice.Application.Chat;
+using Statnice.Application.Usage;
+using Statnice.Domain.Usage;
+
+namespace Statnice.Application.Quiz;
+
+/// <summary>
+/// Use case: anyone asks for a quiz question (L1). A random chunk of a ready document is picked with up to
+/// <see cref="QuizOptions.PassagesPerQuestion"/> consecutive chunks around it, and the chat model writes one
+/// open question in Czech about them. The question goes back with the ids of its chunks, so that the answer can
+/// be evaluated against the same passages; nothing is stored. Each call is recorded with its cost, and once the
+/// day's AI cost reaches the daily cap, questions are refused before any AI call (F9).
+/// </summary>
+public sealed partial class GenerateQuizQuestionHandler(
+    IQuizPassages quizPassages,
+    IChatClient chatClient,
+    DailyCostCap costCap,
+    IOptions<QuizOptions> options,
+    Random random,
+    ILogger<GenerateQuizQuestionHandler> logger)
+{
+    /// <summary>Picks the passages of a new question, or says why none can be generated, before any AI call.</summary>
+    public async Task<QuizPreparation> PrepareAsync(CancellationToken cancellationToken)
+    {
+        var passages = await PickPassagesAsync(cancellationToken);
+        if (passages.Count == 0)
+        {
+            return QuizPreparation.Rejected(QuizRejection.NoPassages);
+        }
+
+        var spending = await costCap.CheckAsync(cancellationToken);
+        if (spending.IsReached)
+        {
+            costCap.LogRefused(spending);
+            return QuizPreparation.Rejected(QuizRejection.DailyCapReached);
+        }
+
+        return QuizPreparation.Ready(passages);
+    }
+
+    /// <summary>
+    /// Asks the model for a question about the passages that <see cref="PrepareAsync"/> picked; <c>null</c> when the
+    /// provider failed or wrote no question.
+    /// </summary>
+    public async Task<QuizQuestion?> GenerateAsync(IReadOnlyList<RetrievedPassage> passages, CancellationToken cancellationToken)
+    {
+        ArgumentOutOfRangeException.ThrowIfZero(passages.Count);
+
+        decimal? cost = null;
+        string text;
+        try
+        {
+            var response = await chatClient.GetResponseAsync(PromptBuilder.BuildQuizQuestion(passages), cancellationToken: cancellationToken);
+            cost = ProviderCost.Read(response.AdditionalProperties);
+            text = response.Text.Trim();
+        }
+        catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
+        {
+            // Only the exception's type: provider messages may echo the prompt back.
+            LogProviderFailed(exception.GetType().FullName);
+            return null;
+        }
+        finally
+        {
+            await costCap.RecordAsync(AiCallKind.QuizQuestion, cost, CancellationToken.None);
+        }
+
+        if (text.Length == 0)
+        {
+            LogNoQuestion();
+            return null;
+        }
+
+        LogGenerated(passages.Count);
+        return new QuizQuestion(text, [.. passages.Select(p => p.Chunk.Id)]);
+    }
+
+    private async Task<IReadOnlyList<RetrievedPassage>> PickPassagesAsync(CancellationToken cancellationToken)
+    {
+        if (await quizPassages.PickRandomAsync(cancellationToken) is not { } anchor)
+        {
+            return [];
+        }
+
+        var window = QuizPassageWindow.Around(anchor, options.Value.PassagesPerQuestion, random);
+        return await quizPassages.InWindowAsync(window, cancellationToken);
+    }
+
+    [LoggerMessage(LogLevel.Information, "Generated a quiz question from {PassageCount} passages")]
+    private partial void LogGenerated(int passageCount);
+
+    [LoggerMessage(LogLevel.Error, "The AI provider failed while generating a quiz question ({ExceptionType})")]
+    private partial void LogProviderFailed(string? exceptionType);
+
+    [LoggerMessage(LogLevel.Error, "The AI provider returned no quiz question")]
+    private partial void LogNoQuestion();
+}
+
+/// <summary>A generated quiz question and the ids of the chunks it was generated from, in the order they were numbered.</summary>
+public sealed record QuizQuestion(string Text, IReadOnlyList<Guid> ChunkIds);

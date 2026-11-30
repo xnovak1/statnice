@@ -2,6 +2,7 @@
 export const paths = {
   home: '/',
   chat: '/chat',
+  quiz: '/quiz',
   documents: '/documents',
   document: '/documents/:id',
   logIn: '/login',

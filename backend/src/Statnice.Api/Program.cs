@@ -3,6 +3,7 @@ using Statnice.Api.Endpoints.Admin;
 using Statnice.Api.Endpoints.Auth;
 using Statnice.Api.Endpoints.Chat;
 using Statnice.Api.Endpoints.Documents;
+using Statnice.Api.Endpoints.Quiz;
 using Statnice.Api.Endpoints.SystemStatus;
 using Statnice.Api.Endpoints.Topics;
 
@@ -31,6 +32,7 @@ api.MapAuth();
 api.MapDocuments();
 api.MapTopics();
 api.MapChat();
+api.MapQuiz();
 api.MapAdmin();
 
 app.Run();
