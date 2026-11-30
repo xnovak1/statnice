@@ -57,7 +57,8 @@ public sealed class UploadDocumentHandler(
 
         documents.Add(document);
         await queue.EnqueueAsync(ProcessingJob.Process(document, now), cancellationToken);
-        return new UploadResult.Uploaded(outdated.ForAdmin((await documents.FindAsync(document.Id, cancellationToken))!));
+        // The document as accepted, not re-read: the woken worker may already have finished it by now.
+        return new UploadResult.Uploaded(outdated.ForAdmin(document));
     }
 
     /// <summary>Reads the file into memory, or returns <c>null</c> once it turns out longer than allowed.</summary>
