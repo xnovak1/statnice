@@ -201,20 +201,12 @@ export const strings = {
       heading: 'Nahrát dokument',
       file: 'Soubor PDF, HTML nebo Word',
       submit: 'Nahrát',
-      submitting: 'Nahrávám a zpracovávám…',
-      uploaded: (name: string) => `Dokument ${name} byl nahrán.`,
-      uploadedButFailed: (name: string) =>
-        `Dokument ${name} byl nahrán, ale jeho zpracování selhalo.`,
+      submitting: 'Nahrávám…',
+      uploaded: (name: string) =>
+        `Dokument ${name} byl nahrán a zpracovává se. Můžete nahrát další.`,
       missingFile: 'Vyberte soubor k nahrání.',
       unsupportedFileType:
         'Tento typ souboru není podporován. Nahrajte soubor PDF, HTML (.html, .htm) nebo Word (.doc, .docx).',
-      invalidPdf: 'Soubor není platné PDF.',
-      invalidHtml:
-        'Soubor není platná webová stránka HTML. Uložte ji z prohlížeče jako HTML a nahrajte ji znovu.',
-      invalidWord:
-        'Soubor není platný dokument Word, nebo je poškozený. Uložte ho ve Wordu znovu a nahrajte ho.',
-      conversionFailed:
-        'Dokument Word se nepodařilo převést do PDF. Zkuste to prosím znovu později.',
       fileTooLarge: (maxMegabytes: number | null) =>
         maxMegabytes === null
           ? 'Soubor je příliš velký.'
@@ -262,6 +254,13 @@ export const strings = {
         'Nepodařilo se připravit dokument pro vyhledávání (chyba poskytovatele AI). Nahrajte ho prosím znovu později.',
       fileUnavailable:
         'Uložený soubor se nepodařilo přečíst, a tak ho nešlo přeindexovat. Smažte dokument a nahrajte ho znovu.',
+      invalidPdf: 'Soubor není platné PDF. Nahrajte ho znovu jako platné PDF.',
+      invalidHtml:
+        'Soubor není platná webová stránka HTML. Uložte ji z prohlížeče jako HTML a nahrajte ji znovu.',
+      invalidWord:
+        'Soubor není platný dokument Word, nebo je poškozený. Uložte ho ve Wordu znovu a nahrajte ho.',
+      conversionFailed:
+        'Dokument Word se nepodařilo převést do PDF. Smažte ho a nahrajte ho prosím znovu později.',
     },
     outdated: 'Zastaralé',
     outdatedTitle: 'Zpracováno s jiným nastavením, než je nyní. Dokument je potřeba přeindexovat.',

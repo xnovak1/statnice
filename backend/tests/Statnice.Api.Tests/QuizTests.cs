@@ -487,9 +487,7 @@ public sealed class QuizTests(PostgresFixture postgres)
 
     private static async Task<Guid> UploadedAsync(HttpClient admin, string fileName, byte[] content, params Guid[] topicIds)
     {
-        var upload = await UploadAsync(admin, fileName, content, topicIds.Select(t => t.ToString()));
-        Assert.Equal(HttpStatusCode.Created, upload.StatusCode);
-        var document = (await upload.Content.ReadFromJsonAsync<DocumentBody>(Ct))!;
+        var document = await UploadProcessedAsync(admin, fileName, content, topicIds.Select(t => t.ToString()));
         Assert.Equal("ready", document.Status);
         return document.Id;
     }

@@ -8,7 +8,7 @@ test('the admin uploads PDFs that end ready or failed, and visitors list and dow
   page,
 }) => {
   test.skip(!adminPassword, needsAdminPassword)
-  // Each upload is processed (and embedded) before the request returns.
+  // Each upload is processed (and embedded) in the background; the helper waits until it is.
   test.setTimeout(60_000)
 
   await logIn(page)

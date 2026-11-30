@@ -122,8 +122,8 @@ public sealed class QuizCaptchaTests(PostgresFixture postgres)
     private static async Task<HttpClient> UploadMatrixAsync(ApiFactory factory)
     {
         var admin = await LogInAsync(factory);
-        var upload = await UploadAsync(admin, "Matice.pdf", TestPdfs.WithText([(12, "A matrix is a rectangular array of numbers.")]));
-        Assert.Equal(HttpStatusCode.Created, upload.StatusCode);
+        var document = await UploadProcessedAsync(admin, "Matice.pdf", TestPdfs.WithText([(12, "A matrix is a rectangular array of numbers.")]));
+        Assert.Equal("ready", document.Status);
         return admin;
     }
 

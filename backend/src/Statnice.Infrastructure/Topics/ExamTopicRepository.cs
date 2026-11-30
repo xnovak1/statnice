@@ -33,7 +33,7 @@ internal sealed class ExamTopicRepository(StatniceDbContext db) : IExamTopicRepo
         db.ExamTopics.SingleOrDefaultAsync(t => t.Id == id, cancellationToken);
 
     public async Task<IReadOnlyList<ExamTopic>> FindManyAsync(IReadOnlyCollection<Guid> ids, CancellationToken cancellationToken) =>
-        ids.Count == 0 ? [] : await db.ExamTopics.Where(t => ids.Contains(t.Id)).ToListAsync(cancellationToken);
+        ids.Count == 0 ? [] : await db.ExamTopics.Where(t => ids.Contains(t.Id)).OrderBy(t => t.Name).ToListAsync(cancellationToken);
 
     public Task SaveAsync(CancellationToken cancellationToken) => db.SaveChangesAsync(cancellationToken);
 

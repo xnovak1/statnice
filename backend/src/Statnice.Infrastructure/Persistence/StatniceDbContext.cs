@@ -8,7 +8,7 @@ using Statnice.Domain.Usage;
 namespace Statnice.Infrastructure.Persistence;
 
 /// <summary>
-/// The app's database: documents with their chunks, exam topics, the usage ledger (F9), and the ASP.NET Identity user tables
+/// The app's database: documents with their chunks and processing jobs, exam topics, the usage ledger (F9), and the ASP.NET Identity user tables
 /// (no roles: there is one admin, F7).
 /// </summary>
 public sealed class StatniceDbContext(DbContextOptions<StatniceDbContext> options)
@@ -21,6 +21,9 @@ public sealed class StatniceDbContext(DbContextOptions<StatniceDbContext> option
     public DbSet<ExamTopic> ExamTopics => Set<ExamTopic>();
 
     public DbSet<UsageEntry> UsageEntries => Set<UsageEntry>();
+
+    /// <summary>The persistent processing queue (L3, ADR-0009).</summary>
+    public DbSet<ProcessingJob> ProcessingJobs => Set<ProcessingJob>();
 
     protected override void OnModelCreating(ModelBuilder builder)
     {

@@ -55,6 +55,8 @@ services:
       Captcha__MaxNumber: ${Captcha__MaxNumber:-100000}
       Captcha__ChallengeLifetimeMinutes: ${Captcha__ChallengeLifetimeMinutes:-10}
       Uploads__MaxFileSizeMegabytes: ${Uploads__MaxFileSizeMegabytes:-50}
+      Processing__PollIntervalSeconds: ${Processing__PollIntervalSeconds:-2}
+      Processing__Concurrency: ${Processing__Concurrency:-1}
       Gotenberg__BaseUrl: http://gotenberg:3000
       Gotenberg__TimeoutSeconds: ${Gotenberg__TimeoutSeconds:-120}
       Storage__Path: /data/storage

@@ -56,6 +56,46 @@ public static class DocumentApi
         return await client.PostAsync(AdminDocumentsUri, form, Ct);
     }
 
+    /// <summary>How long a test waits for the background worker to process a document.</summary>
+    public static readonly TimeSpan ProcessingTimeout = TimeSpan.FromSeconds(60);
+
+    /// <summary>
+    /// Polls the admin list until the document has finished processing (ready or failed), and returns it as listed.
+    /// Fails when it is still processing after <see cref="ProcessingTimeout"/>.
+    /// </summary>
+    public static async Task<AdminDocumentBody> WaitUntilProcessedAsync(HttpClient admin, Guid documentId)
+    {
+        var deadline = DateTime.UtcNow + ProcessingTimeout;
+        while (true)
+        {
+            var listed = (await admin.GetFromJsonAsync<List<AdminDocumentBody>>(AdminDocumentsUri, Ct))!
+                .SingleOrDefault(d => d.Id == documentId);
+            if (listed is not null && listed.Status != "processing")
+            {
+                return listed;
+            }
+
+            Assert.True(DateTime.UtcNow < deadline, $"Document {documentId} was still processing after {ProcessingTimeout}.");
+            await Task.Delay(TimeSpan.FromMilliseconds(50), Ct);
+        }
+    }
+
+    /// <summary>
+    /// The upload was accepted (202, the document <c>processing</c>); waits until it is processed and returns it.
+    /// </summary>
+    public static async Task<AdminDocumentBody> ProcessedAsync(HttpClient admin, HttpResponseMessage upload)
+    {
+        Assert.Equal(HttpStatusCode.Accepted, upload.StatusCode);
+        var accepted = await upload.Content.ReadFromJsonAsync<AdminDocumentBody>(Ct);
+        Assert.Equal("processing", accepted!.Status);
+        return await WaitUntilProcessedAsync(admin, accepted.Id);
+    }
+
+    /// <summary>Uploads a file and waits until it is processed; returns the document as listed then.</summary>
+    public static async Task<AdminDocumentBody> UploadProcessedAsync(
+        HttpClient admin, string fileName, byte[] content, params IEnumerable<string> topicIds) =>
+        await ProcessedAsync(admin, await UploadAsync(admin, fileName, content, topicIds));
+
     public sealed record DocumentBody(Guid Id, string Name, string OriginalFormat, string Format, string Status);
 
     public sealed record AdminDocumentBody(

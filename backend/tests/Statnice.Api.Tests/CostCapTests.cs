@@ -52,7 +52,7 @@ public sealed class CostCapTests(PostgresFixture postgres)
         await using var factory = new ApiFactory(postgres) { Settings = { ["CostCap:DailyLimit"] = "0.01" } };
         using var admin = await LogInAsync(factory);
         factory.Embeddings.CostPerCall = 0.01m;
-        Assert.Equal(HttpStatusCode.Created, (await UploadAsync(admin, "Matice.pdf", TestPdfs.WithText([(12, "A matrix.")]))).StatusCode);
+        Assert.Equal("ready", (await UploadProcessedAsync(admin, "Matice.pdf", TestPdfs.WithText([(12, "A matrix.")]))).Status);
         using var visitor = factory.CreateBrowserClient();
 
         await AssertCapReachedAsync(await AskAsync(visitor, "What is a matrix?"));
@@ -69,7 +69,7 @@ public sealed class CostCapTests(PostgresFixture postgres)
             await using (var before = new ApiFactory(connectionString) { Settings = { ["Storage:Path"] = storage } })
             {
                 using var admin = await LogInAsync(before);
-                Assert.Equal(HttpStatusCode.Created, (await UploadAsync(admin, "Matice.pdf", TestPdfs.WithText([(12, "A matrix.")]))).StatusCode);
+                Assert.Equal("ready", (await UploadProcessedAsync(admin, "Matice.pdf", TestPdfs.WithText([(12, "A matrix.")]))).Status);
             }
 
             // Another chunk length outdates the document; only re-indexing costs anything now.

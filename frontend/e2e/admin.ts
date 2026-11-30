@@ -25,5 +25,15 @@ export const uploadPdf = (page: Page, name: string, buffer: Buffer) =>
 export async function uploadFile(page: Page, name: string, mimeType: string, buffer: Buffer) {
   await page.getByLabel('Soubor PDF, HTML nebo Word').setInputFiles({ name, mimeType, buffer })
   await page.getByRole('button', { name: 'Nahrát' }).click()
+  await waitUntilProcessed(page, name)
+}
+
+/**
+ * Waits until the upload of `name` was accepted and the background worker has processed it (L3): the admin list
+ * refreshes itself until its row is ready or failed.
+ */
+export async function waitUntilProcessed(page: Page, name: string) {
   await expect(page.getByRole('status')).toContainText(`Dokument ${name} byl nahrán`)
+  const row = page.getByRole('row').filter({ hasText: name }).first()
+  await expect(row).toContainText(/Připraveno|Chyba zpracování/, { timeout: 60_000 })
 }

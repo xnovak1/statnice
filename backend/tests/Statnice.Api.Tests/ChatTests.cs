@@ -438,8 +438,9 @@ public sealed class ChatTests(PostgresFixture postgres)
     {
         var upload = await DocumentApi.UploadAsync(
             admin, fileName, TestPdfs.WithText([(12, text)]), topicIds.Select(id => id.ToString()));
-        Assert.Equal(HttpStatusCode.Created, upload.StatusCode);
-        return (await upload.Content.ReadFromJsonAsync<DocumentApi.DocumentBody>(Ct))!.Id;
+        var document = await DocumentApi.ProcessedAsync(admin, upload);
+        Assert.Equal("ready", document.Status);
+        return document.Id;
     }
 
     /// <summary>Uploads a PDF as the admin and returns its id.</summary>
@@ -457,9 +458,8 @@ public sealed class ChatTests(PostgresFixture postgres)
         file.Headers.ContentType = new MediaTypeHeaderValue("application/pdf");
         form.Add(file, "file", fileName);
         var upload = await admin.PostAsync(new Uri("/api/admin/documents", UriKind.Relative), form, Ct);
-        Assert.Equal(HttpStatusCode.Created, upload.StatusCode);
-        var document = await upload.Content.ReadFromJsonAsync<JsonElement>(Ct);
-        Assert.Equal("ready", document.GetProperty("status").GetString());
-        return document.GetProperty("id").GetGuid();
+        var document = await DocumentApi.ProcessedAsync(admin, upload);
+        Assert.Equal("ready", document.Status);
+        return document.Id;
     }
 }

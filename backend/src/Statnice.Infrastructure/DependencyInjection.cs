@@ -22,6 +22,7 @@ using Statnice.Infrastructure.Chat;
 using Statnice.Infrastructure.Documents;
 using Statnice.Infrastructure.Identity;
 using Statnice.Infrastructure.Persistence;
+using Statnice.Infrastructure.Processing;
 using Statnice.Infrastructure.Quiz;
 using Statnice.Infrastructure.Topics;
 using Statnice.Infrastructure.Usage;
@@ -71,6 +72,11 @@ public static class DependencyInjection
         services.AddScoped<IPassageSearch, PassageSearch>();
         services.AddScoped<IQuizPassages, QuizPassages>();
         services.AddHostedService<OutdatedDocumentsWarning>();
+
+        // The processing queue (L3, ADR-0009) and its worker, started after the migrator like the services above.
+        services.AddSingleton<ProcessingSignal>();
+        services.AddScoped<IProcessingQueue, ProcessingQueue>();
+        services.AddHostedService<ProcessingWorker>();
         services.AddGotenberg(configuration);
     }
 

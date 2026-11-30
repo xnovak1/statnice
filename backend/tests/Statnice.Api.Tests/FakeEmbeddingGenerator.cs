@@ -24,9 +24,21 @@ public sealed class FakeEmbeddingGenerator(string modelId) : IEmbeddingGenerator
     /// <summary>When set, every call fails with this exception, like an unavailable provider.</summary>
     public Exception? Failure { get; set; }
 
-    public Task<GeneratedEmbeddings<Embedding<float>>> GenerateAsync(
+    /// <summary>When set, every call waits for it to be released (or cancelled), like a slow provider.</summary>
+    public TaskCompletionSource? Gate { get; set; }
+
+    /// <summary>Completed when the first call starts.</summary>
+    public TaskCompletionSource Called { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    public async Task<GeneratedEmbeddings<Embedding<float>>> GenerateAsync(
         IEnumerable<string> values, EmbeddingGenerationOptions? options = null, CancellationToken cancellationToken = default)
     {
+        Called.TrySetResult();
+        if (Gate is { } gate)
+        {
+            await gate.Task.WaitAsync(cancellationToken);
+        }
+
         if (Failure is not null)
         {
             throw Failure;
@@ -44,7 +56,7 @@ public sealed class FakeEmbeddingGenerator(string modelId) : IEmbeddingGenerator
             embeddings.AdditionalProperties = new() { [ProviderCost.PropertyName] = cost };
         }
 
-        return Task.FromResult(embeddings);
+        return embeddings;
     }
 
     public static float[] Embed(string text)

@@ -519,7 +519,8 @@
         "tags": [
           "Admin"
         ],
-        "summary": "Uploads a PDF, HTML or Word document with its exam topics and processes it; Word is converted to PDF, HTML is sanitized. It ends ready or failed.",
+        "summary": "Uploads a PDF, HTML or Word document with its exam topics and queues it for processing; it is accepted as processing.",
+        "description": "Only the size, the file type and the topics are checked here. A background worker then converts Word to PDF, sanitizes HTML, extracts, chunks and embeds it: the document ends ready, or failed with the reason (invalidPdf, invalidWord, invalidHtml, conversionFailed, noExtractableText, embeddingFailed).",
         "operationId": "UploadDocument",
         "requestBody": {
           "content": {
@@ -542,8 +543,8 @@
               }
             }
           },
-          "201": {
-            "description": "Created",
+          "202": {
+            "description": "Accepted",
             "content": {
               "application/json": {
                 "schema": {
@@ -564,16 +565,6 @@
           },
           "413": {
             "description": "Payload Too Large",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "Service Unavailable",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -1360,6 +1351,10 @@
           "noExtractableText",
           "embeddingFailed",
           "fileUnavailable",
+          "invalidPdf",
+          "invalidWord",
+          "invalidHtml",
+          "conversionFailed",
           null
         ]
       },

@@ -233,7 +233,10 @@ export interface paths {
         /** All documents with their processing details, newest first. */
         get: operations["ListAdminDocuments"];
         put?: never;
-        /** Uploads a PDF, HTML or Word document with its exam topics and processes it; Word is converted to PDF, HTML is sanitized. It ends ready or failed. */
+        /**
+         * Uploads a PDF, HTML or Word document with its exam topics and queues it for processing; it is accepted as processing.
+         * @description Only the size, the file type and the topics are checked here. A background worker then converts Word to PDF, sanitizes HTML, extracts, chunks and embeds it: the document ends ready, or failed with the reason (invalidPdf, invalidWord, invalidHtml, conversionFailed, noExtractableText, embeddingFailed).
+         */
         post: operations["UploadDocument"];
         delete?: never;
         options?: never;
@@ -481,7 +484,7 @@ export interface components {
             pgvectorVersion: null | string;
         };
         /** @enum {unknown} */
-        DocumentFailureResponse: "noExtractableText" | "embeddingFailed" | "fileUnavailable" | null;
+        DocumentFailureResponse: "noExtractableText" | "embeddingFailed" | "fileUnavailable" | "invalidPdf" | "invalidWord" | "invalidHtml" | "conversionFailed" | null;
         /** @enum {unknown} */
         DocumentFormatResponse: "pdf" | "word" | "html";
         /**
@@ -1077,8 +1080,8 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Created */
-            201: {
+            /** @description Accepted */
+            202: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -1106,15 +1109,6 @@ export interface operations {
             };
             /** @description Payload Too Large */
             413: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ProblemDetails"];
-                };
-            };
-            /** @description Service Unavailable */
-            503: {
                 headers: {
                     [name: string]: unknown;
                 };
