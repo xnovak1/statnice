@@ -5,6 +5,7 @@ import { Answer } from '../chat/Answer'
 import { AnswerRequestError } from '../chat/answerStream'
 import { askAgainAt } from '../chat/askAgainAt'
 import { citationLabel } from '../chat/citationLabel'
+import { TopicSelect } from '../topics/TopicSelect'
 import { CitationViewer } from '../viewer/CitationViewer'
 import { evaluateAnswer, generateQuestion, maxAnswerLength } from './quizApi'
 
@@ -16,12 +17,16 @@ type Stage =
   | { kind: 'evaluating'; question: QuizQuestion; answer: string }
   | { kind: 'evaluated'; question: QuizQuestion; answer: string; evaluation: QuizEvaluation }
 
-/** Why the last request failed: the problem's `code` (`failed` for anything else) and when to try again. */
-type Failure = { code: string; retryAt: number | null }
+/**
+ * Why the last request failed: the problem's `code` (`failed` for anything else), when to try again,
+ * and whether the quiz was limited to a topic.
+ */
+type Failure = { code: string; retryAt: number | null; withTopic: boolean }
 
 /**
  * Quiz mode (L1): the visitor gets a question generated from the documents, answers it in free text and
- * reads the evaluation, whose citations open the cited passages in the viewer. The score lives only in this
+ * reads the evaluation, whose citations open the cited passages in the viewer. The quiz can be limited to
+ * one exam topic, and each question avoids the passages already used in it. The score lives only in this
  * page's state: the server stores no quiz, and the browser keeps none either.
  */
 export function QuizPage() {
@@ -30,6 +35,8 @@ export function QuizPage() {
   const [failure, setFailure] = useState<Failure | null>(null)
   const [score, setScore] = useState({ correct: 0, answered: 0 })
   const [openCitation, setOpenCitation] = useState<Citation | null>(null)
+  const [topicId, setTopicId] = useState<string | null>(null)
+  const usedChunkIds = useRef<string[]>([])
   const inFlight = useRef<AbortController | null>(null)
 
   useEffect(() => () => inFlight.current?.abort(), [])
@@ -46,11 +53,12 @@ export function QuizPage() {
     setStage({ kind: 'generating' })
     setDraft('')
     try {
-      const question = await generateQuestion(signal)
+      const question = await generateQuestion(topicId, usedChunkIds.current, signal)
+      usedChunkIds.current = [...usedChunkIds.current, ...question.chunkIds]
       setStage({ kind: 'question', question })
     } catch (error) {
       if (signal.aborted) return
-      setFailure(failureOf(error))
+      setFailure(failureOf(error, topicId))
       setStage({ kind: 'idle' })
     }
   }
@@ -71,9 +79,13 @@ export function QuizPage() {
       }))
     } catch (error) {
       if (signal.aborted) return
-      // The answer stays in the box, so it can be sent again.
-      setFailure(failureOf(error))
-      setStage({ kind: 'question', question })
+      const failed = failureOf(error, topicId)
+      setFailure(failed)
+      // Without its passages the question cannot be evaluated: offer a new one. Otherwise the answer
+      // stays in the box, so it can be sent again.
+      setStage(
+        failed.code === 'quizSourcesGone' ? { kind: 'idle' } : { kind: 'question', question },
+      )
     }
   }
 
@@ -96,6 +108,8 @@ export function QuizPage() {
         )}
       </header>
 
+      <TopicSelect topicId={topicId} onChange={setTopicId} />
+
       {stage.kind === 'idle' && (
         <div>
           <button
@@ -103,7 +117,11 @@ export function QuizPage() {
             onClick={() => void nextQuestion()}
             className="rounded-lg bg-indigo-600 px-4 py-2 font-medium text-white shadow-sm hover:bg-indigo-700"
           >
-            {failure === null ? strings.quiz.start : strings.quiz.retry}
+            {failure === null
+              ? strings.quiz.start
+              : failure.code === 'quizSourcesGone'
+                ? strings.quiz.newQuestion
+                : strings.quiz.retry}
           </button>
         </div>
       )}
@@ -229,13 +247,14 @@ function VerdictBadge({ verdict }: { verdict: QuizVerdict }) {
   )
 }
 
-function failureOf(error: unknown): Failure {
+function failureOf(error: unknown, topicId: string | null): Failure {
+  const withTopic = topicId !== null
   return error instanceof AnswerRequestError
-    ? { code: error.code, retryAt: error.retryAt }
-    : { code: 'failed', retryAt: null }
+    ? { code: error.code, retryAt: error.retryAt, withTopic }
+    : { code: 'failed', retryAt: null, withTopic }
 }
 
-function describeFailure({ code, retryAt }: Failure): string {
+function describeFailure({ code, retryAt, withTopic }: Failure): string {
   switch (code) {
     case 'rateLimited':
       return strings.chat.errors.rateLimited(retryAt === null ? null : askAgainAt(retryAt))
@@ -249,6 +268,12 @@ function describeFailure({ code, retryAt }: Failure): string {
       return strings.quiz.errors.answerTooLong(maxAnswerLength)
     case 'invalidQuiz':
       return strings.quiz.errors.invalidQuiz
+    case 'unknownTopic':
+      return strings.chat.errors.unknownTopic
+    case 'noPassages':
+      return withTopic ? strings.quiz.errors.noPassagesInTopic : strings.quiz.errors.noPassages
+    case 'quizSourcesGone':
+      return strings.quiz.errors.sourcesGone
     default:
       return strings.quiz.errors.failed
   }

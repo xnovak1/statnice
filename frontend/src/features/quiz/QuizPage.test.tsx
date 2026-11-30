@@ -1,6 +1,6 @@
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { stubAuth } from '../../test/authHandlers'
 import { matrixCitation } from '../../test/chatHandlers'
 import { readyDocument, stubDocument } from '../../test/documentHandlers'
@@ -13,12 +13,14 @@ import {
 } from '../../test/quizHandlers'
 import { stubPdf } from '../../test/reactPdfStub'
 import { renderApp } from '../../test/renderApp'
+import { algebra, graphs, stubTopics } from '../../test/topicHandlers'
 
 vi.mock('react-pdf', () => import('../../test/reactPdfStub'))
 
 const answerBox = () => screen.getByLabelText('Vaše odpověď')
 const submitButton = () => screen.getByRole('button', { name: 'Odeslat odpověď' })
 const evaluation = () => screen.getByRole('article', { name: 'Hodnocení' })
+const topicSelect = () => screen.getByRole('combobox', { name: 'Téma' })
 
 async function start() {
   await userEvent.click(screen.getByRole('button', { name: 'Začít kvíz' }))
@@ -36,6 +38,10 @@ const partial = {
 }
 
 describe('QuizPage', () => {
+  beforeEach(() => {
+    stubTopics([algebra, graphs])
+  })
+
   afterEach(() => {
     vi.useRealTimers()
   })
@@ -134,7 +140,11 @@ describe('QuizPage', () => {
 
     expect(await screen.findByText('Špatně')).toBeInTheDocument()
     expect(screen.getByText('Správně: 1 / 2')).toBeInTheDocument()
-    expect(questions.requests).toEqual([{}, {}])
+    // The next question avoids the passages already used in this quiz.
+    expect(questions.requests).toEqual([
+      { excludeChunkIds: [] },
+      { excludeChunkIds: matrixQuestion.chunkIds },
+    ])
   })
 
   it('skips a question without counting it', async () => {
@@ -234,5 +244,83 @@ describe('QuizPage', () => {
         'Odpověď je příliš dlouhá. Zkraťte ji prosím na nejvýše 2000 znaků.',
       ),
     )
+  })
+
+  it('asks about all topics by default and limits the quiz to the chosen topic', async () => {
+    stubAuth({ loggedInAs: null })
+    const questions = stubQuizQuestions([matrixQuestion, graphQuestion])
+    renderApp('/quiz')
+    const user = userEvent.setup()
+    expect(topicSelect()).toHaveTextContent('Všechna témata')
+
+    await start()
+    await screen.findByRole('heading', { name: 'Co je matice?' })
+    await user.click(topicSelect())
+    await user.click(await screen.findByRole('option', { name: 'Grafy' }))
+    expect(topicSelect()).toHaveTextContent('Grafy')
+    await user.click(screen.getByRole('button', { name: 'Přeskočit' }))
+
+    expect(await screen.findByRole('heading', { name: 'Co je graf?' })).toBeInTheDocument()
+    expect(questions.requests).toEqual([
+      { excludeChunkIds: [] },
+      { topicId: graphs.id, excludeChunkIds: matrixQuestion.chunkIds },
+    ])
+  })
+
+  it('explains when there are no ready documents to ask about', async () => {
+    stubAuth({ loggedInAs: null })
+    stubQuizQuestions([{ status: 409, code: 'noPassages' }])
+    renderApp('/quiz')
+
+    await start()
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Zatím nejsou připravené žádné dokumenty, ze kterých by šlo položit otázku.',
+    )
+  })
+
+  it('explains when the chosen topic has no ready documents to ask about', async () => {
+    stubAuth({ loggedInAs: null })
+    stubQuizQuestions([{ status: 409, code: 'noPassages' }])
+    renderApp('/quiz')
+    const user = userEvent.setup()
+    await user.click(topicSelect())
+    await user.click(await screen.findByRole('option', { name: 'Algebra' }))
+
+    await start()
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'K tomuto tématu zatím nejsou připravené žádné dokumenty, ze kterých by šlo položit otázku. Vyberte prosím jiné téma.',
+    )
+  })
+
+  it('says when the chosen topic no longer exists', async () => {
+    stubAuth({ loggedInAs: null })
+    stubQuizQuestions([{ status: 400, code: 'unknownTopic' }])
+    renderApp('/quiz')
+
+    await start()
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Zvolené téma už neexistuje. Vyberte prosím jiné.',
+    )
+  })
+
+  it("offers a new question when the question's document was deleted before the evaluation", async () => {
+    stubAuth({ loggedInAs: null })
+    stubQuizQuestions([matrixQuestion, graphQuestion])
+    stubQuizEvaluations([{ status: 409, code: 'quizSourcesGone' }])
+    renderApp('/quiz')
+    await start()
+    await screen.findByRole('heading', { name: 'Co je matice?' })
+
+    await answer('Matice je tabulka.')
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Dokument, ze kterého otázka vznikla, mezitím někdo smazal. Vyžádejte si prosím novou otázku.',
+    )
+    await userEvent.click(screen.getByRole('button', { name: 'Nová otázka' }))
+    expect(await screen.findByRole('heading', { name: 'Co je graf?' })).toBeInTheDocument()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   })
 })

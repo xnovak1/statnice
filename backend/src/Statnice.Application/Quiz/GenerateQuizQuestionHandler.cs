@@ -2,13 +2,16 @@ using Microsoft.Extensions.AI;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Statnice.Application.Chat;
+using Statnice.Application.Topics;
 using Statnice.Application.Usage;
 using Statnice.Domain.Usage;
 
 namespace Statnice.Application.Quiz;
 
 /// <summary>
-/// Use case: anyone asks for a quiz question (L1). A random chunk of a ready document is picked with up to
+/// Use case: anyone asks for a quiz question (L1), optionally limited to one exam topic. A random chunk of a ready
+/// document (of that topic, or of all, those with no topic included) is picked, avoiding the chunks the browser has
+/// already used in this quiz while others exist, with up to
 /// <see cref="QuizOptions.PassagesPerQuestion"/> consecutive chunks around it, and the chat model writes one
 /// open question in Czech about them. The question goes back with the ids of its chunks, so that the answer can
 /// be evaluated against the same passages; nothing is stored. Each call is recorded with its cost, and once the
@@ -16,16 +19,32 @@ namespace Statnice.Application.Quiz;
 /// </summary>
 public sealed partial class GenerateQuizQuestionHandler(
     IQuizPassages quizPassages,
+    IExamTopicRepository topics,
     IChatClient chatClient,
     DailyCostCap costCap,
     IOptions<QuizOptions> options,
     Random random,
     ILogger<GenerateQuizQuestionHandler> logger)
 {
+    /// <summary>The most chunk ids a request may ask to avoid; the browser sends the latest ones of the quiz.</summary>
+    public const int MaxExcludedChunks = 50;
+
     /// <summary>Picks the passages of a new question, or says why none can be generated, before any AI call.</summary>
-    public async Task<QuizPreparation> PrepareAsync(CancellationToken cancellationToken)
+    public async Task<QuizPreparation> PrepareAsync(QuizQuestionRequest request, CancellationToken cancellationToken)
     {
-        var passages = await PickPassagesAsync(cancellationToken);
+        ArgumentNullException.ThrowIfNull(request);
+        var avoid = request.ExcludeChunkIds ?? [];
+        if (avoid.Count > MaxExcludedChunks)
+        {
+            return QuizPreparation.Rejected(QuizRejection.InvalidQuiz);
+        }
+
+        if (request.TopicId is { } topicId && !await topics.ExistsAsync(topicId, cancellationToken))
+        {
+            return QuizPreparation.Rejected(QuizRejection.UnknownTopic);
+        }
+
+        var passages = await PickPassagesAsync(request.TopicId, avoid, cancellationToken);
         if (passages.Count == 0)
         {
             return QuizPreparation.Rejected(QuizRejection.NoPassages);
@@ -78,9 +97,10 @@ public sealed partial class GenerateQuizQuestionHandler(
         return new QuizQuestion(text, [.. passages.Select(p => p.Chunk.Id)]);
     }
 
-    private async Task<IReadOnlyList<RetrievedPassage>> PickPassagesAsync(CancellationToken cancellationToken)
+    private async Task<IReadOnlyList<RetrievedPassage>> PickPassagesAsync(
+        Guid? topicId, IReadOnlyCollection<Guid> avoid, CancellationToken cancellationToken)
     {
-        if (await quizPassages.PickRandomAsync(cancellationToken) is not { } anchor)
+        if (await quizPassages.PickRandomAsync(topicId, avoid, cancellationToken) is not { } anchor)
         {
             return [];
         }
@@ -98,6 +118,12 @@ public sealed partial class GenerateQuizQuestionHandler(
     [LoggerMessage(LogLevel.Error, "The AI provider returned no quiz question")]
     private partial void LogNoQuestion();
 }
+
+/// <summary>
+/// A request for a quiz question: the exam topic to limit it to (<c>null</c> for all documents) and the chunks already
+/// used in this quiz, to avoid while others exist.
+/// </summary>
+public sealed record QuizQuestionRequest(Guid? TopicId, IReadOnlyCollection<Guid>? ExcludeChunkIds);
 
 /// <summary>A generated quiz question and the ids of the chunks it was generated from, in the order they were numbered.</summary>
 public sealed record QuizQuestion(string Text, IReadOnlyList<Guid> ChunkIds);
