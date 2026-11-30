@@ -192,7 +192,27 @@ topic), evaluates the user's answers, and points to the cited passages they miss
 
 ## L2 – CAPTCHA
 
-Bot protection for the public chatbot, on top of the limits in F9.
+**Who:** visitors (the logged-in admin is exempt)
+
+Bot protection for the public chatbot, on top of the limits in F9: every visitor's question
+carries the solution of a proof-of-work **challenge** (the ALTCHA scheme,
+[ADR-0008](./docs/adr/0008-captcha-by-self-hosted-proof-of-work-altcha.md)), issued and checked by
+our own backend. There is no third-party service, no cookie and nothing to click.
+
+**Acceptance criteria**
+- The browser fetches a challenge and solves it in the background (Web Workers) as soon as the chat
+  opens and again right after each question, so a solution is normally ready when the visitor sends.
+- A question from a visitor without a valid solution is refused with code `captchaFailed` (403): a
+  missing or malformed solution, one whose challenge the server did not sign, an expired one
+  (challenges live `Captcha:ChallengeLifetimeMinutes`, default 10) and one already used (each is
+  accepted once). The check comes after the question's validation and before the daily cost cap and
+  the per-IP limit, so a refused question uses up neither and makes no AI call.
+- On `captchaFailed` the chat fetches a new challenge and asks again once without the visitor
+  noticing; if that is refused too, it shows a Czech message asking to reload the page.
+- The logged-in admin's questions need no solution.
+- The difficulty (`Captcha:MaxNumber`, default 100 000) is configurable; the signing key
+  (`Captcha:HmacKey`, at least 32 characters) is a required secret checked at start.
+- To do with L1: the quiz requests need the same check.
 
 ## L3 – Asynchronous document processing
 

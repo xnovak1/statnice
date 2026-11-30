@@ -462,7 +462,7 @@ public sealed class ChatTests(PostgresFixture postgres)
     {
         using var request = new HttpRequestMessage(HttpMethod.Post, ChatUri)
         {
-            Content = JsonContent.Create(new { question, topicId, history }),
+            Content = JsonContent.Create(new { question, topicId, history, captcha = await CaptchaApi.SolveAsync(client) }),
         };
         request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("text/event-stream"));
         return await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, Ct);

@@ -19,7 +19,8 @@ the basis of uploaded school coursework**, using Retrieval-Augmented Generation 
 > chat on `/chat`, optionally limited to one exam topic, with follow-up questions answered over SSE with citations that open the cited
 > passage highlighted; conversations are kept only in the browser, listed in a history sidebar; each visitor's
 > address may ask 20 questions per hour (the admin is not limited), and a daily cap on AI cost (issue #19)
-> refuses every question once the day's spending reaches it, until midnight Europe/Prague. The production stack (issue #20) is
+> refuses every question once the day's spending reaches it, until midnight Europe/Prague; a visitor's question carries
+> a solved proof-of-work CAPTCHA challenge (issue #41, L2). The production stack (issue #20) is
 > `deploy/docker-compose.yml` for Coolify.
 
 ### Core features
@@ -61,6 +62,7 @@ first added, then pin it.
 | Auth (F7)              | ASP.NET Identity, single admin seeded from configuration, cookie auth  |
 | Rate limiting (F9)     | `System.Threading.RateLimiting` partitioned limiter (fixed window per IP, own `ClockedFixedWindowRateLimiter` so tests can move a `TimeProvider`), taken in the chat endpoint after validation |
 | Cost cap (F9)          | Own table summing OpenRouter's per-request `cost`; credit limit on the OpenRouter key as a backstop |
+| CAPTCHA (L2)           | Self-hosted ALTCHA proof-of-work: challenges signed with BCL SHA-256/HMAC, solved by `altcha-lib` (v1) in Web Workers ([ADR-0008](./docs/adr/0008-captcha-by-self-hosted-proof-of-work-altcha.md)) |
 | File storage           | Files on a Docker volume behind a storage interface; metadata in Postgres |
 | Configuration          | Options pattern with `ValidateOnStart`; secrets via env vars / Aspire parameters / user-secrets; `.env.example` lists every key |
 | Logging                | OpenTelemetry via ServiceDefaults (Aspire dashboard locally), structured console logs in production; never log question text |
@@ -102,7 +104,7 @@ it in dependency injection (composition root).
 | Project                   | Contains                                                         | May depend on |
 |---------------------------|------------------------------------------------------------------|---------------|
 | `Statnice.Domain`         | Entities and value objects (Document, Chunk, ExamTopic, Citation, …) and their invariants; no framework code | nothing |
-| `Statnice.Application`    | Use cases (ask a question, upload/delete a document, manage topics, re-index), ports (interfaces such as `IDocumentRepository`, `IFileStorage`, `IPdfConverter`, `IPdfTextExtractor`, `IHtmlTextExtractor`, `IUsageLedger`), the chunker and citation mapping | Domain, `Microsoft.Extensions.AI.Abstractions`, `Microsoft.Extensions.Logging.Abstractions`, `Microsoft.Extensions.Options` |
+| `Statnice.Application`    | Use cases (ask a question, upload/delete a document, manage topics, re-index, issue/verify CAPTCHA challenges), ports (interfaces such as `IDocumentRepository`, `IFileStorage`, `IPdfConverter`, `IPdfTextExtractor`, `IHtmlTextExtractor`, `IUsageLedger`, `IUsedChallenges`), the chunker and citation mapping | Domain, `Microsoft.Extensions.AI.Abstractions`, `Microsoft.Extensions.Logging.Abstractions`, `Microsoft.Extensions.Options` |
 | `Statnice.Infrastructure` | Adapters for the ports: EF Core `DbContext`, migrations and pgvector, ASP.NET Identity stores, OpenRouter clients, PdfPig, AngleSharp/HtmlSanitizer, Gotenberg client, file storage on the volume | Application, Domain |
 | `Statnice.Api`            | Minimal API endpoints, request/response contracts, SSE, auth, rate limiting, OpenAPI, DI composition | Application (+ Infrastructure for DI only) |
 
@@ -237,6 +239,23 @@ Notes for working in the skeleton:
   turn) and shows it with `askAgainAt`, so another limit can reuse it. API tests move `ApiFactory.Clock`
   (`FakeClock`, runs with real time plus an offset) and send `X-Forwarded-For` through `CreateBrowserClient`.
   Playwright runs ask from a random forwarded address (`playwright.config.ts`), so reruns stay under the limit.
+- CAPTCHA (L2, ADR-0008): `GET /api/captcha/challenge` (public, `IssueChallengeHandler`, `no-store`) issues an ALTCHA
+  challenge (`ProofOfWork`: salt `<hex>?expires=<unix>&`, SHA-256 challenge, HMAC-SHA256 signature with `Captcha:HmacKey`).
+  `HumanVerification.PassesAsync(Requester)` passes `Requester.Admin` and checks a `Requester.Visitor`'s base64 solution
+  (well-formed, signed, not expired by `TimeProvider`, solved, then marked used through `IUsedChallenges`, in memory in
+  Infrastructure until it expires); endpoints build the requester with `HttpContext.Requester(captcha)` and answer a
+  failure with `CaptchaProblems.Failed()` (403, code `captchaFailed`), so other endpoints (the L1 quiz) reuse it.
+  The chat checks it in `AskQuestionHandler.CheckAsync` after validation and the topic, before the daily cap, and the
+  rate-limit permit comes after both. Settings: `Captcha:HmacKey` (required, ≥ 32 characters; the build-time OpenAPI
+  generator skips its start-up validation), `Captcha:MaxNumber` (default 100 000), `Captcha:ChallengeLifetimeMinutes`
+  (default 10); Aspire generates the key and sets `MaxNumber` 10 000. API tests run with `ApiFactory.CaptchaHmacKey`
+  and `MaxNumber` 1000 (`EasyCaptcha = false` for the defaults); every chat request in them sends
+  `CaptchaApi.SolveAsync(client)`, which brute-forces a fetched challenge. The frontend's `features/captcha` module
+  (`createCaptcha`, `useCaptcha`) prepares a solution when the page opens and after each request, attaches it, and on
+  `captchaFailed` retries once with a new one; a second refusal shows `strings.chat.errors.captchaFailed`. The admin
+  sends none. `solveInWorkers` (altcha-lib's v1 worker via Vite's `?worker`) is mocked in `src/test/setup.ts` (jsdom has
+  no workers); MSW stubs the challenge endpoint (`src/test/captchaHandlers.ts`, also through `stubAnswer`). E2E specs and
+  the stream smoke check that call the API directly solve challenges with `e2e/captcha.ts`.
 - Viewer (F3, F4): `GET /api/documents/{id}` (public, `GetDocumentHandler`) gives the details; `/file`
   serves the PDF with range requests. The frontend's `PdfViewer` (`features/viewer`, `react-pdf`,
   loaded lazily through `LazyPdfViewer` because pdf.js is large) lays every page out at its own

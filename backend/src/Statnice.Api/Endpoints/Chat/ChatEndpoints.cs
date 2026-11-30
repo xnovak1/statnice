@@ -1,6 +1,7 @@
 using System.Net.ServerSentEvents;
 using System.Runtime.CompilerServices;
 using Microsoft.AspNetCore.Http.HttpResults;
+using Statnice.Api.Endpoints.Captcha;
 using Statnice.Api.RateLimiting;
 using Statnice.Application.Chat;
 
@@ -16,6 +17,7 @@ internal static class ChatEndpoints
             .WithName("AskQuestion")
             .Produces<AnswerStreamEvents>(StatusCodes.Status200OK, contentType: "text/event-stream")
             .ProducesProblem(StatusCodes.Status400BadRequest)
+            .ProducesProblem(StatusCodes.Status403Forbidden)
             .ProducesProblem(StatusCodes.Status429TooManyRequests)
             .WithSummary("Answers a question from the documents as Server-Sent Events.")
             .WithDescription(
@@ -25,6 +27,9 @@ internal static class ChatEndpoints
                 "rejected with code `unknownTopic`. `history` carries the earlier turns of the conversation (at most " +
                 $"{AskQuestionHandler.MaxHistoryTurns}), so a follow-up is answered and searched in their context; an invalid " +
                 "history is rejected with code `invalidHistory`. " +
+                "Everyone but the logged-in admin sends `captcha`, the solution of a challenge from `GET /api/captcha/challenge`; " +
+                "a missing, invalid, expired or already used one is rejected with 403 and code `captchaFailed` (after the " +
+                "checks above, before the limits below, so it uses up neither). " +
                 "Each client address may ask a limited number of questions per window (the logged-in admin is not " +
                 "limited); over it the question is rejected with 429, code `rateLimited`, `retryAt` (when to ask again) " +
                 "and `Retry-After`. Once the day's AI cost (from midnight Europe/Prague) reaches the daily cap, every question, the " +
@@ -37,7 +42,8 @@ internal static class ChatEndpoints
     private static async Task<Results<ServerSentEventsResult<object>, ProblemHttpResult>> Ask(
         AskQuestionRequest request, AskQuestionHandler handler, QuestionRateLimiter rateLimiter, HttpContext context)
     {
-        var asked = new AskedQuestion(request.Question, request.History.ToTurns(), request.TopicId);
+        var asked = new AskedQuestion(
+            context.Requester(request.Captcha), request.Question, request.History.ToTurns(), request.TopicId);
         switch (await handler.CheckAsync(asked, context.RequestAborted))
         {
             case QuestionRejection.Empty:
@@ -52,6 +58,8 @@ internal static class ChatEndpoints
                 return Rejected(
                     QuestionRejectionCodes.InvalidHistory,
                     $"The conversation has more than {AskQuestionHandler.MaxHistoryTurns} earlier turns, or one that is empty or too long.");
+            case QuestionRejection.CaptchaFailed:
+                return CaptchaProblems.Failed();
             case QuestionRejection.DailyCapReached:
                 return Rejected(
                     QuestionRejectionCodes.DailyCapReached,

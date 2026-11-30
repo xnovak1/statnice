@@ -171,7 +171,7 @@ public sealed class HtmlDocumentsTests(PostgresFixture postgres)
 
         using var request = new HttpRequestMessage(HttpMethod.Post, new Uri("/api/chat", UriKind.Relative))
         {
-            Content = JsonContent.Create(new { question = "Strom je souvislý graf bez cyklů." }),
+            Content = JsonContent.Create(new { question = "Strom je souvislý graf bez cyklů.", captcha = await CaptchaApi.SolveAsync(visitor) }),
         };
         var events = await ServerSentEvents.ReadAllAsync(await visitor.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, Ct), Ct);
 

@@ -46,6 +46,9 @@ services:
       QuestionRateLimit__PermitLimit: ${QuestionRateLimit__PermitLimit:-20}
       QuestionRateLimit__WindowMinutes: ${QuestionRateLimit__WindowMinutes:-60}
       CostCap__DailyLimit: ${CostCap__DailyLimit:-1.00}
+      Captcha__HmacKey: ${Captcha__HmacKey:?Set Captcha__HmacKey (a random secret of at least 32 characters)}
+      Captcha__MaxNumber: ${Captcha__MaxNumber:-100000}
+      Captcha__ChallengeLifetimeMinutes: ${Captcha__ChallengeLifetimeMinutes:-10}
       Uploads__MaxFileSizeMegabytes: ${Uploads__MaxFileSizeMegabytes:-50}
       Gotenberg__BaseUrl: http://gotenberg:3000
       Gotenberg__TimeoutSeconds: ${Gotenberg__TimeoutSeconds:-120}

@@ -16,6 +16,7 @@ port="${SMOKE_PORT:-8088}"
 export POSTGRES_PASSWORD=smoke-check-only
 export Admin__Password=smoke-check-only-password
 export OpenRouter__ApiKey=smoke-check-only
+export Captcha__HmacKey=smoke-check-only-captcha-key-of-32-chars
 export FRONTEND_PORT="$port"
 
 compose=(docker compose -p statnice-smoke -f "$here/docker-compose.yml" -f "$here/docker-compose.smoke.yml")

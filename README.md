@@ -13,8 +13,9 @@ your documents**, using Retrieval-Augmented Generation (RAG).
 > document's section), highlighted. Follow-up questions are answered in the context of
 > the conversation, and conversations are kept only in the browser (`localStorage`), listed in a
 > history sidebar and can be cleared. Each visitor's IP address may ask 20 questions per hour
-> (configurable; the logged-in admin is not limited). It deploys to Coolify with Docker Compose (see
-> [Deploy to Coolify](#deploy-to-coolify)). The other features in [`features.md`](./features.md) come next.
+> (configurable; the logged-in admin is not limited), and each visitor's question carries a
+> proof-of-work CAPTCHA challenge that the browser solves in the background. It deploys to Coolify
+> with Docker Compose (see [Deploy to Coolify](#deploy-to-coolify)). The other features in [`features.md`](./features.md) come next.
 
 ## Features (planned)
 See [`features.md`](./features.md) for the detailed list of use cases and features.
@@ -84,7 +85,9 @@ startup and creates the admin account from the configured credentials if it does
 log in at <http://localhost:5173/login> to reach the admin area (`/admin`), where PDF, HTML and Word files are
 uploaded, deleted and re-indexed after a settings change (the API also logs a warning at startup when
 documents are outdated); the public list is at `/documents` (each document opens in the viewer at
-`/documents/<id>`, `?page=n` for a page) and the chat at `/chat`. There is no registration. All configuration keys are listed in [`.env.example`](./.env.example).
+`/documents/<id>`, `?page=n` for a page) and the chat at `/chat`. Aspire generates the CAPTCHA's
+signing key (kept in the AppHost's user secrets) and sets an easy difficulty (`Captcha__MaxNumber`
+10000). There is no registration. All configuration keys are listed in [`.env.example`](./.env.example).
 
 ### Test
 ```bash
@@ -154,7 +157,8 @@ exist, so a deployment needs no separate migration step.
 1. In Coolify, create a resource from this Git repository with the **Docker Compose** build pack,
    base directory `/` and Docker Compose location `/deploy/docker-compose.yml`.
 2. Set the environment variables. Every key is explained in [`.env.example`](./.env.example);
-   `POSTGRES_PASSWORD`, `Admin__Password` (at least 12 characters) and `OpenRouter__ApiKey` are
+   `POSTGRES_PASSWORD`, `Admin__Password` (at least 12 characters), `OpenRouter__ApiKey` and
+   `Captcha__HmacKey` (a random secret of at least 32 characters, e.g. `openssl rand -base64 48`) are
    required, the rest have defaults. Set `POSTGRES_PASSWORD` before the first deployment: the
    database keeps the password it was created with.
 3. Give the `frontend` service the domain (port 80 in the container); Coolify's proxy provides

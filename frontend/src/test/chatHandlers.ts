@@ -1,5 +1,6 @@
 import { http, HttpResponse } from 'msw'
 import type { AnswerCitations, Citation } from '../api/client'
+import { stubChallenges } from './captchaHandlers'
 import { server } from './server'
 
 export type StreamedEvent = { type: string; data: unknown }
@@ -36,10 +37,18 @@ export const done: StreamedEvent = { type: 'done', data: {} }
 export const providerError: StreamedEvent = { type: 'error', data: { code: 'providerError' } }
 
 /**
- * Stubs `POST /api/chat` with an SSE stream of the given events, written like the backend writes them.
- * Events after `holdBefore` wait until `release()` is called, so a test can look at the page mid-stream.
+ * Stubs `POST /api/chat` with an SSE stream of the given events, written like the backend writes them, and
+ * `GET /api/captcha/challenge` (see `stubChallenges`). Events after `holdBefore` wait until `release()` is
+ * called, so a test can look at the page mid-stream. The first `refuseCaptchas` requests are refused with
+ * 403 `captchaFailed`, as the backend refuses an expired or invalid solution.
  */
-export function stubAnswer(events: StreamedEvent[], { holdBefore }: { holdBefore?: number } = {}) {
+export function stubAnswer(
+  events: StreamedEvent[],
+  { holdBefore, refuseCaptchas = 0 }: { holdBefore?: number; refuseCaptchas?: number } = {},
+) {
+  const challenges = stubChallenges()
+  /** The `captcha` of each request, `null` when it was left out. */
+  const captchas: (string | null)[] = []
   const questions: string[] = []
   /** The `topicId` of each request, `null` when it was left out. */
   const topicIds: (string | null)[] = []
@@ -54,6 +63,14 @@ export function stubAnswer(events: StreamedEvent[], { holdBefore }: { holdBefore
         question: string
         topicId?: string | null
         history?: { question: string; answer: string }[] | null
+        captcha?: string | null
+      }
+      captchas.push(body.captcha ?? null)
+      if (captchas.length <= refuseCaptchas) {
+        return HttpResponse.json(
+          { status: 403, code: 'captchaFailed' },
+          { status: 403, headers: { 'Content-Type': 'application/problem+json' } },
+        )
       }
       questions.push(body.question)
       topicIds.push(body.topicId ?? null)
@@ -73,11 +90,12 @@ export function stubAnswer(events: StreamedEvent[], { holdBefore }: { holdBefore
       return new HttpResponse(stream, { headers: { 'Content-Type': 'text/event-stream' } })
     }),
   )
-  return { questions, topicIds, histories, release: () => release() }
+  return { questions, topicIds, histories, captchas, challenges, release: () => release() }
 }
 
 /** Stubs `POST /api/chat` with a failed response that never starts a stream. */
 export function stubAnswerFailure(status: number, body?: unknown) {
+  stubChallenges()
   server.use(
     http.post('/api/chat', () =>
       body === undefined

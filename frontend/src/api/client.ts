@@ -25,6 +25,7 @@ export type ConversationTurnRequest = components['schemas']['ConversationTurnReq
 export type AnswerDelta = components['schemas']['AnswerDeltaEvent']
 export type AnswerCitations = components['schemas']['AnswerCitationsEvent']
 export type AnswerError = components['schemas']['AnswerErrorEvent']
+export type Challenge = components['schemas']['ChallengeResponse']
 
 /** Where a document's file is downloaded from; a plain link, so the browser handles the download. */
 export const documentFileUrl = (id: string) => `/api/documents/${id}/file`
