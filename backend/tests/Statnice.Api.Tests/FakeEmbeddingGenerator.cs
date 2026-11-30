@@ -24,6 +24,9 @@ public sealed class FakeEmbeddingGenerator(string modelId) : IEmbeddingGenerator
     /// <summary>When set, every call fails with this exception, like an unavailable provider.</summary>
     public Exception? Failure { get; set; }
 
+    /// <summary>Exceptions the next calls fail with, one per call, like a provider that is down for a while.</summary>
+    public ConcurrentQueue<Exception> Failures { get; } = new();
+
     /// <summary>When set, every call waits for it to be released (or cancelled), like a slow provider.</summary>
     public TaskCompletionSource? Gate { get; set; }
 
@@ -42,6 +45,11 @@ public sealed class FakeEmbeddingGenerator(string modelId) : IEmbeddingGenerator
         if (Failure is not null)
         {
             throw Failure;
+        }
+
+        if (Failures.TryDequeue(out var failure))
+        {
+            throw failure;
         }
 
         var embeddings = new GeneratedEmbeddings<Embedding<float>>();

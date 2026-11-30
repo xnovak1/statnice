@@ -194,13 +194,23 @@ Notes for working in the skeleton:
   `ProcessingJobs` table (cascade-deleted with its document). `EnqueueAsync` saves the job together with the document
   changes pending in the scope (`IDocumentRepository.Add` only tracks), then wakes the worker through `ProcessingSignal`.
   `ClaimNextAsync` is one `UPDATE … (SELECT … FOR UPDATE SKIP LOCKED) RETURNING *` that counts an attempt and sets
-  `LeaseUntil` (`ProcessDocumentJobHandler.Lease`, 15 min); `CompleteAsync` deletes the row, `ReleaseAsync` clears the
+  `LeaseUntil` (`Processing:LeaseMinutes`, default 15); `CompleteAsync` deletes the row, `ReleaseAsync` clears the
   lease when the app stops mid-job. `ProcessingWorker` (hosted, after the migrator) runs `Processing:Concurrency` loops,
   each job in its own DI scope, and waits `Processing:PollIntervalSeconds` when idle. A job must be safe to run again: with
   the staged original gone it indexes the stored canonical file, and a document no longer `Processing` is left alone.
+  Leases and retries (#44): while a job runs, `ProcessDocumentJobHandler` checks the clock every poll interval and, past
+  half the lease, extends it (`RenewLeaseAsync`, in a DI scope of its own because the job's `DbContext` is busy); a job
+  whose worker died is claimed again once its lease expires. Any failure of an attempt sends the job back
+  (`RetryLaterAsync`: `AvailableAt` after `ProcessDocumentJobHandler.BackOff`, 30 s doubling per attempt, `LastFailure`
+  `conversionFailed` for `PdfConversionException`, `embeddingFailed` for `EmbeddingFailedException` (thrown by
+  `DocumentIndexer` for any provider error or timeout), none for anything unexpected); after the last of
+  `Processing:MaxAttempts` (default 3) it is made available at once, and the next claim, seeing more attempts than allowed,
+  fails the document in a fresh scope with `LastFailure` or `processingFailed` (also what a job whose worker kept dying
+  ends with) and deletes the staged original. Unreadable files and `noExtractableText` fail at once, without retrying.
   Logs carry job id, document id, kind, attempt and outcome, never text. API tests wait with `DocumentApi.ProcessedAsync`,
   `UploadProcessedAsync` or `WaitUntilProcessedAsync` (polls the admin list); `FakeEmbeddingGenerator.Gate` holds
-  embedding up (e.g. to restart the app mid-job in `AsyncProcessingTests`). The admin list refetches every 2 s while a
+  embedding up (e.g. to restart the app mid-job in `AsyncProcessingTests`) and `Failures` fails the next calls; tests move
+  past a back-off or a lease with `ApiFactory.Clock`, and tests that expect a failure at once set `Processing:MaxAttempts` 1. The admin list refetches every 2 s while a
   document is processing (`useAdminDocuments`, `refetchInterval`); e2e uploads wait with `waitUntilProcessed` in `e2e/admin.ts`.
 - Re-indexing (ADR-0002): extraction, chunking and embedding of a stored file live in `DocumentIndexer`
   (`Extract` by stored format, `IndexAsync`, `CurrentSettings`), shared by `ProcessDocumentJobHandler` and

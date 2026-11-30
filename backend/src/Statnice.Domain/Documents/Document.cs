@@ -179,6 +179,12 @@ public enum DocumentFailure
 
     /// <summary>The Word file could not be converted to PDF for another reason, e.g. the converter is down.</summary>
     ConversionFailed,
+
+    /// <summary>
+    /// Processing failed in every attempt for an unexpected reason, or its worker stopped each time without
+    /// finishing (e.g. the app crashed).
+    /// </summary>
+    ProcessingFailed,
 }
 
 /// <summary>What a document's chunks were made with; documents made with other settings are outdated.</summary>

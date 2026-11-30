@@ -38,8 +38,14 @@ public sealed partial class DocumentIndexer(
         _ => throw new ArgumentOutOfRangeException(nameof(storedFormat), storedFormat, "Files of this format are not stored."),
     };
 
-    /// <summary>Chunks and embeds the text, and marks the processing document ready, or failed with the reason.</summary>
+    /// <summary>
+    /// Chunks and embeds the text, and marks the processing document ready, or failed when it has no text.
+    /// </summary>
     /// <returns>The chunks to store; none when the document failed.</returns>
+    /// <exception cref="EmbeddingFailedException">
+    /// The AI provider could not embed the chunks (unavailable, an error, a timeout); the document is left processing,
+    /// so the caller can try again later.
+    /// </exception>
     public async Task<IReadOnlyCollection<Chunk>> IndexAsync(
         Document document, IReadOnlyList<TextBlock> blocks, CancellationToken cancellationToken)
     {
@@ -57,11 +63,11 @@ public sealed partial class DocumentIndexer(
             document.MarkReady(settings);
             return chunks;
         }
-        catch (Exception exception) when (exception is not OperationCanceledException)
+        // A timeout of the provider's HTTP client is an OperationCanceledException too, but not a cancellation of ours.
+        catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
         {
             LogEmbeddingFailed(exception, document.Id);
-            document.MarkFailed(DocumentFailure.EmbeddingFailed);
-            return [];
+            throw new EmbeddingFailedException(document.Id, exception);
         }
     }
 

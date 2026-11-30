@@ -13,7 +13,15 @@ public sealed class ProcessingOptions
     /// <summary>How many jobs run at the same time, so processing does not starve the chatbot.</summary>
     public int Concurrency { get; set; }
 
+    /// <summary>How long a worker holds a claimed job; it renews the lease while the job runs. A job whose worker died is claimable again after it.</summary>
+    public int LeaseMinutes { get; set; }
+
+    /// <summary>How many times a job is tried in all before its document ends failed.</summary>
+    public int MaxAttempts { get; set; }
+
     public TimeSpan PollInterval => TimeSpan.FromSeconds(PollIntervalSeconds);
+
+    public TimeSpan Lease => TimeSpan.FromMinutes(LeaseMinutes);
 }
 
 /// <summary>Fails startup with a message naming the invalid processing setting.</summary>
@@ -24,6 +32,12 @@ public sealed class ProcessingOptionsValidator : IValidateOptions<ProcessingOpti
 
     /// <summary>An hour; an idle worker should notice jobs queued by another process well before that.</summary>
     public const int MaxPollIntervalSeconds = 3600;
+
+    /// <summary>A day; no document takes that long to process.</summary>
+    public const int MaxLeaseMinutes = 1440;
+
+    /// <summary>With back-off doubling each time, more attempts than this would wait for days.</summary>
+    public const int MaxMaxAttempts = 10;
 
     public ValidateOptionsResult Validate(string? name, ProcessingOptions options)
     {
@@ -36,6 +50,16 @@ public sealed class ProcessingOptionsValidator : IValidateOptions<ProcessingOpti
         if (options.Concurrency is <= 0 or > MaxConcurrency)
         {
             failures.Add($"The setting '{ProcessingOptions.SectionName}:{nameof(ProcessingOptions.Concurrency)}' must be between 1 and {MaxConcurrency}.");
+        }
+
+        if (options.LeaseMinutes is <= 0 or > MaxLeaseMinutes)
+        {
+            failures.Add($"The setting '{ProcessingOptions.SectionName}:{nameof(ProcessingOptions.LeaseMinutes)}' must be between 1 and {MaxLeaseMinutes} minutes.");
+        }
+
+        if (options.MaxAttempts is <= 0 or > MaxMaxAttempts)
+        {
+            failures.Add($"The setting '{ProcessingOptions.SectionName}:{nameof(ProcessingOptions.MaxAttempts)}' must be between 1 and {MaxMaxAttempts}.");
         }
 
         return failures.Count == 0 ? ValidateOptionsResult.Success : ValidateOptionsResult.Fail(failures);

@@ -57,6 +57,8 @@ services:
       Uploads__MaxFileSizeMegabytes: ${Uploads__MaxFileSizeMegabytes:-50}
       Processing__PollIntervalSeconds: ${Processing__PollIntervalSeconds:-2}
       Processing__Concurrency: ${Processing__Concurrency:-1}
+      Processing__LeaseMinutes: ${Processing__LeaseMinutes:-15}
+      Processing__MaxAttempts: ${Processing__MaxAttempts:-3}
       Gotenberg__BaseUrl: http://gotenberg:3000
       Gotenberg__TimeoutSeconds: ${Gotenberg__TimeoutSeconds:-120}
       Storage__Path: /data/storage

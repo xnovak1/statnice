@@ -88,6 +88,10 @@ public sealed class StartupConfigurationTests
     [InlineData("Processing:PollIntervalSeconds", "0", "'Processing:PollIntervalSeconds' must be between 1 and 3600 seconds")]
     [InlineData("Processing:Concurrency", "0", "'Processing:Concurrency' must be between 1 and 16")]
     [InlineData("Processing:Concurrency", "17", "'Processing:Concurrency' must be between 1 and 16")]
+    [InlineData("Processing:LeaseMinutes", "0", "'Processing:LeaseMinutes' must be between 1 and 1440 minutes")]
+    [InlineData("Processing:LeaseMinutes", "1441", "'Processing:LeaseMinutes' must be between 1 and 1440 minutes")]
+    [InlineData("Processing:MaxAttempts", "0", "'Processing:MaxAttempts' must be between 1 and 10")]
+    [InlineData("Processing:MaxAttempts", "11", "'Processing:MaxAttempts' must be between 1 and 10")]
     public void Startup_fails_with_a_clear_error_when_a_document_processing_setting_is_invalid(
         string key, string? value, string message)
     {

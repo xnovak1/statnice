@@ -28,4 +28,16 @@ public interface IProcessingQueue
 
     /// <summary>Gives a claimed job back unfinished, e.g. because the app is stopping, so a worker claims it again.</summary>
     Task ReleaseAsync(Guid jobId, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Holds a job that is still running until <paramref name="leaseUntil"/>. Safe to call while the scope's other
+    /// work is in progress: it does not use the scope's unit of work.
+    /// </summary>
+    Task RenewLeaseAsync(Guid jobId, DateTimeOffset leaseUntil, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Gives a job whose attempt failed back to the queue, claimable again from <paramref name="availableAt"/>,
+    /// recording why it failed.
+    /// </summary>
+    Task RetryLaterAsync(Guid jobId, DateTimeOffset availableAt, DocumentFailure? failure, CancellationToken cancellationToken);
 }

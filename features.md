@@ -282,7 +282,8 @@ once (202). The admin never has to wait for processing to finish.
 - A background worker in the API runs the jobs (`Processing:Concurrency` at a time, default 1),
   woken at once by an upload and otherwise polling every `Processing:PollIntervalSeconds`
   (default 2). The document ends *ready* (searchable) or *failed* with `invalidPdf`,
-  `invalidWord`, `invalidHtml`, `conversionFailed`, `noExtractableText` or `embeddingFailed`.
+  `invalidWord`, `invalidHtml`, `conversionFailed`, `noExtractableText` or `embeddingFailed`
+  (or `processingFailed`, see #44).
 - After processing only the canonical file (the PDF or sanitized HTML) is stored; the staged
   original is deleted.
 - Jobs survive application restarts: a job queued, or interrupted by a shutdown, before a
@@ -292,10 +293,21 @@ once (202). The admin never has to wait for processing to finish.
 - The log has a line when a job starts and finishes, with the job id, document id, kind and
   outcome, never the document's text.
 
+**Delivered (issue #44)**
+- A worker holds a claimed job for `Processing:LeaseMinutes` (default 15) and renews the lease
+  while the job runs; if the worker dies (crash, killed container), the job is picked up again
+  once its lease expires, so no document stays *processing* for ever.
+- Temporary failures (Gotenberg unreachable or failing, AI provider errors and timeouts, anything
+  unexpected) are retried up to `Processing:MaxAttempts` times in all (default 3), waiting 30 s
+  after the first attempt and twice as long after each further one; then the document ends
+  *failed* with `conversionFailed`, `embeddingFailed` or, for an unexpected error or a worker that
+  kept dying, `processingFailed`, each explained in Czech.
+- Permanent failures (an unreadable PDF, Word or HTML file, no extractable text) fail at once.
+- A retry and a final failure are logged with the attempt and the reason, never the text.
+
 **Still to come**
-- Leases renewed while a job runs and retries of transient failures (#44), re-indexing
-  through the queue (#45), deleting a document while it is processing and `documentNotReady`
-  for visitors (#46).
+- Re-indexing through the queue (#45), deleting a document while it is processing and
+  `documentNotReady` for visitors (#46).
 
 ---
 

@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Statnice.Application.Documents.Processing;
 using Statnice.Domain.Documents;
 using Statnice.Infrastructure.Persistence;
@@ -9,7 +10,8 @@ namespace Statnice.Infrastructure.Processing;
 /// The processing queue in PostgreSQL (ADR-0009): a job is claimed with <c>FOR UPDATE SKIP LOCKED</c>, so concurrent
 /// workers never take the same one, and then held by a lease rather than an open transaction.
 /// </summary>
-internal sealed class ProcessingQueue(StatniceDbContext db, ProcessingSignal signal) : IProcessingQueue
+internal sealed class ProcessingQueue(StatniceDbContext db, ProcessingSignal signal, IServiceScopeFactory scopeFactory)
+    : IProcessingQueue
 {
     public async Task EnqueueAsync(ProcessingJob job, CancellationToken cancellationToken)
     {
@@ -47,4 +49,25 @@ internal sealed class ProcessingQueue(StatniceDbContext db, ProcessingSignal sig
     public async Task ReleaseAsync(Guid jobId, CancellationToken cancellationToken) =>
         await db.ProcessingJobs.Where(j => j.Id == jobId)
             .ExecuteUpdateAsync(set => set.SetProperty(j => j.LeaseUntil, (DateTimeOffset?)null), cancellationToken);
+
+    public async Task RenewLeaseAsync(Guid jobId, DateTimeOffset leaseUntil, CancellationToken cancellationToken)
+    {
+        // The job runs on this scope's DbContext meanwhile, and a DbContext cannot do two things at once.
+        await using var scope = scopeFactory.CreateAsyncScope();
+        var leaseUntilUtc = leaseUntil.ToUniversalTime();
+        await scope.ServiceProvider.GetRequiredService<StatniceDbContext>().ProcessingJobs.Where(j => j.Id == jobId)
+            .ExecuteUpdateAsync(set => set.SetProperty(j => j.LeaseUntil, leaseUntilUtc), cancellationToken);
+    }
+
+    public async Task RetryLaterAsync(Guid jobId, DateTimeOffset availableAt, DocumentFailure? failure, CancellationToken cancellationToken)
+    {
+        var availableAtUtc = availableAt.ToUniversalTime();
+        await db.ProcessingJobs.Where(j => j.Id == jobId)
+            .ExecuteUpdateAsync(
+                set => set
+                    .SetProperty(j => j.AvailableAt, availableAtUtc)
+                    .SetProperty(j => j.LeaseUntil, (DateTimeOffset?)null)
+                    .SetProperty(j => j.LastFailure, failure),
+                cancellationToken);
+    }
 }

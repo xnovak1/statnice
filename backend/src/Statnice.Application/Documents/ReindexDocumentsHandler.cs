@@ -62,7 +62,15 @@ public sealed partial class ReindexDocumentsHandler(
             return [];
         }
 
-        return await indexer.IndexAsync(document, blocks, cancellationToken);
+        try
+        {
+            return await indexer.IndexAsync(document, blocks, cancellationToken);
+        }
+        catch (EmbeddingFailedException)
+        {
+            document.MarkFailed(DocumentFailure.EmbeddingFailed);
+            return [];
+        }
     }
 
     private async Task<byte[]> ReadAsync(Document document, CancellationToken cancellationToken)
