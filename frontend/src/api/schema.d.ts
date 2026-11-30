@@ -194,7 +194,7 @@ export interface paths {
         put?: never;
         /**
          * Generates a quiz question from a few consecutive passages of a random ready document.
-         * @description Returns the question (in Czech) and the ids of the chunks it was generated from; send both back with the answer. Without any ready document it is rejected with 409 and code `noPassages`. Each client address shares the chat's limit on questions per window (the logged-in admin is not limited); over it the request is rejected with 429, code `rateLimited`, `retryAt` and `Retry-After`. Only requests that passed every other check count. Once the day's AI cost reaches the daily cap, it is rejected with 429 and code `dailyCapReached` until midnight (Europe/Prague). When the AI provider fails, the response is 502 with code `providerError`.
+         * @description Returns the question (in Czech) and the ids of the chunks it was generated from; send both back with the answer. With `topicId`, only the documents of that exam topic are used; an unknown topic is rejected with code `unknownTopic`. `excludeChunkIds` (the chunks already used in this quiz, at most 50; more is rejected with code `invalidQuiz`) are avoided while other chunks exist. Without any ready document (in the topic) it is rejected with 409 and code `noPassages`. Each client address shares the chat's limit on questions per window (the logged-in admin is not limited); over it the request is rejected with 429, code `rateLimited`, `retryAt` and `Retry-After`. Only requests that passed every other check count. Once the day's AI cost reaches the daily cap, it is rejected with 429 and code `dailyCapReached` until midnight (Europe/Prague). When the AI provider fails, the response is 502 with code `providerError`.
          */
         post: operations["GenerateQuizQuestion"];
         delete?: never;
@@ -514,8 +514,16 @@ export interface components {
             chunkIds: null | string[];
             answer: null | string;
         };
-        /** @description A request for a new quiz question; it has no settings yet, so an empty object. */
-        GenerateQuizQuestionRequest: Record<string, never>;
+        /**
+         * @description A request for a new quiz question: `topicId` limits it to that exam topic's documents (omit it for all
+         *     documents, those with no topic included); `excludeChunkIds` lists the chunk ids already used in this quiz (at
+         *     most 50), avoided while other chunks exist.
+         */
+        GenerateQuizQuestionRequest: {
+            /** Format: uuid */
+            topicId?: null | string;
+            excludeChunkIds?: null | string[];
+        };
         /** Format: binary */
         IFormFile: string;
         /** @description Admin log-in form. */
@@ -908,6 +916,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["QuizQuestionResponse"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
             /** @description Conflict */

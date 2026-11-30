@@ -7,16 +7,25 @@ using Statnice.Infrastructure.Persistence;
 namespace Statnice.Infrastructure.Quiz;
 
 /// <summary>
-/// The chunks of the ready documents for the quiz (L1): a random one (<c>ORDER BY random()</c>), a run of
+/// The chunks of the ready documents for the quiz (L1): a random one (<c>ORDER BY random()</c>, of one topic's
+/// documents when asked, the chunks to avoid last), a run of
 /// consecutive ones by their index in the document, or those with given ids.
 /// </summary>
 internal sealed class QuizPassages(StatniceDbContext db) : IQuizPassages
 {
-    public async Task<QuizAnchor?> PickRandomAsync(CancellationToken cancellationToken) =>
-        await ReadyChunks()
-            .OrderBy(_ => EF.Functions.Random())
+    public async Task<QuizAnchor?> PickRandomAsync(Guid? topicId, IReadOnlyCollection<Guid> avoid, CancellationToken cancellationToken)
+    {
+        var chunks = topicId is { } id
+            ? ReadyChunks().Where(c => db.Documents.Any(d => d.Id == c.DocumentId && d.Topics.Any(t => t.Id == id)))
+            : ReadyChunks();
+        var ids = avoid.ToList();
+        return await chunks
+            // Chunks to avoid sort last (false before true), so they are picked only when nothing else is left.
+            .OrderBy(c => ids.Contains(c.Id))
+            .ThenBy(_ => EF.Functions.Random())
             .Select(c => new QuizAnchor(c.DocumentId, c.Index, db.Chunks.Count(n => n.DocumentId == c.DocumentId)))
             .FirstOrDefaultAsync(cancellationToken);
+    }
 
     public async Task<IReadOnlyList<RetrievedPassage>> InWindowAsync(QuizPassageWindow window, CancellationToken cancellationToken)
     {

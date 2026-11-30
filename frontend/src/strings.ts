@@ -90,6 +90,7 @@ export const strings = {
     skip: 'Přeskočit',
     next: 'Další otázka',
     retry: 'Zkusit znovu',
+    newQuestion: 'Nová otázka',
     /** How many of the evaluated answers were correct in this quiz. */
     score: (correct: number, answered: number) => `Správně: ${correct} / ${answered}`,
     verdicts: { correct: 'Správně', partial: 'Částečně správně', incorrect: 'Špatně' },
@@ -98,6 +99,11 @@ export const strings = {
       answerTooLong: (maxLength: number) =>
         `Odpověď je příliš dlouhá. Zkraťte ji prosím na nejvýše ${maxLength} znaků.`,
       invalidQuiz: 'Otázku se nepodařilo ohodnotit. Vyžádejte si prosím novou otázku.',
+      noPassages: 'Zatím nejsou připravené žádné dokumenty, ze kterých by šlo položit otázku.',
+      noPassagesInTopic:
+        'K tomuto tématu zatím nejsou připravené žádné dokumenty, ze kterých by šlo položit otázku. Vyberte prosím jiné téma.',
+      sourcesGone:
+        'Dokument, ze kterého otázka vznikla, mezitím někdo smazal. Vyžádejte si prosím novou otázku.',
       failed: 'Kvíz se nepodařilo načíst. Zkuste to prosím znovu.',
     },
   },

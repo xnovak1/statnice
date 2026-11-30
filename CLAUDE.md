@@ -20,8 +20,8 @@ the basis of uploaded school coursework**, using Retrieval-Augmented Generation 
 > chat on `/chat`, optionally limited to one exam topic, with follow-up questions answered over SSE with citations that open the cited
 > passage highlighted; conversations are kept only in the browser, listed in a history sidebar; each visitor's
 > address may ask 20 questions per hour (the admin is not limited), and a daily cap on AI cost (issue #19)
-> refuses every question once the day's spending reaches it, until midnight Europe/Prague. The quiz (issue #39) on `/quiz` asks questions generated from the documents and
-> evaluates free-text answers with citations, under the same limits. A visitor's chat question carries a solved
+> refuses every question once the day's spending reaches it, until midnight Europe/Prague. The quiz (issues #39, #40) on `/quiz` asks questions generated from the documents,
+> optionally of one exam topic and avoiding passages already used, and evaluates free-text answers with citations, under the same limits. A visitor's chat question carries a solved
 > proof-of-work CAPTCHA challenge (issue #41, L2). The production stack (issue #20) is
 > `deploy/docker-compose.yml` for Coolify, deployed automatically after CI passes on `main` (issue #47).
 
@@ -353,7 +353,9 @@ Notes for working in the skeleton:
   no server state. Each handler has `PrepareAsync` (validation → passages → daily cap, no AI call; returns a `QuizPreparation`
   with a `QuizRejection` or the passages), then the endpoint takes a `QuestionRateLimiter` permit, then `GenerateAsync` /
   `EvaluateAsync` (`null` = `providerError`, 502). `GenerateQuizQuestionHandler` picks a random chunk of a ready document
-  (`IQuizPassages.PickRandomAsync`, `ORDER BY random()` in `QuizPassages`) and up to `Quiz:PassagesPerQuestion` (1–10, default 3)
+  (`IQuizPassages.PickRandomAsync`, `ORDER BY random()` in `QuizPassages`; with the request's `topicId` only the topic's
+  documents, an unknown one is `unknownTopic` 400; the request's `excludeChunkIds`, at most `MaxExcludedChunks` (50, more is
+  `invalidQuiz`), sort last, so they are picked only when nothing else is left; none at all is `noPassages` 409) and up to `Quiz:PassagesPerQuestion` (1–10, default 3)
   consecutive chunks around it (`QuizPassageWindow.Around`, with the injected `Random`, `Random.Shared` in production; Application
   tests pass a fixed one); the response carries the `chunkIds`. `EvaluateQuizAnswerHandler` re-loads the chunks by id in the
   order given (`invalidQuiz` for missing/repeated/too many ids or an empty/too long question, `emptyAnswer`, `answerTooLong`
@@ -362,8 +364,9 @@ Notes for working in the skeleton:
   have the chat's `CitationResponse` shape. Prompts are `PromptBuilder.BuildQuizQuestion`/`BuildQuizEvaluation`
   (`PromptBuilder.Quiz.cs`): same `<source>` fences, the browser's question and the answer in escaped `<question>`/`<answer>`.
   Costs are recorded as `QuizQuestion`/`QuizEvaluation` (in a `finally`, as for the chat). The frontend's `features/quiz`
-  (`QuizPage`, `quizApi.ts` on the typed client; problems become `AnswerRequestError.fromProblem`) reuses `Answer` for the
-  feedback and `CitationViewer`; the score is component state. `FakeChatClient.GetResponseAsync` returns `Answer` in one piece
+  (`QuizPage`, `quizApi.ts` on the typed client; problems become `AnswerRequestError.fromProblem`) reuses `TopicSelect`, `Answer`
+  for the feedback and `CitationViewer`; the score and the chunk ids used in this quiz (the latest 50 go as `excludeChunkIds`)
+  are component state. `quizSourcesGone` returns the page to its start with a "new question" button. `FakeChatClient.GetResponseAsync` returns `Answer` in one piece
   and records `Options`; `FakeOpenRouterServer` and `e2e/fake-openrouter.ts` answer non-streamed calls (the latter tells the quiz
   prompts apart by their system message). MSW stubs are in `src/test/quizHandlers.ts`; the e2e spec is `e2e/quiz.spec.ts`.
 - Running the stack without an OpenRouter key: point `OpenRouter:BaseUrl` at any

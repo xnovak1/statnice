@@ -105,6 +105,100 @@ public sealed class QuizTests(PostgresFixture postgres)
     }
 
     [Fact]
+    public async Task A_topic_limits_the_question_to_the_topics_ready_documents()
+    {
+        await using var factory = Factory();
+        using var admin = await LogInAsync(factory);
+        var algebra = await TopicApi.CreatedTopicAsync(admin, "Algebra");
+        var biology = await TopicApi.CreatedTopicAsync(admin, "Biologie");
+        await UploadedAsync(admin, "Matice.pdf", TestPdfs.WithText([(12, "A matrix is a rectangular array of numbers.")]), algebra.Id);
+        await UploadedAsync(admin, "Bez tématu.pdf", TestPdfs.WithText([(12, "A cell is the unit of life.")]));
+        using var visitor = factory.CreateBrowserClient();
+
+        for (var i = 0; i < 5; i++)
+        {
+            await GeneratedAsync(visitor, new { topicId = algebra.Id });
+            Assert.Equal(["A matrix is a rectangular array of numbers."], SourceTexts(SystemAndUser(factory.Chat.Prompts.Last()).User));
+        }
+
+        // A topic without documents has nothing to ask about.
+        var prompts = factory.Chat.Prompts.Count;
+        await AssertRejectedAsync(
+            await visitor.PostAsJsonAsync(QuestionsUri, new { topicId = biology.Id }, Ct), HttpStatusCode.Conflict, "noPassages");
+        Assert.Equal(prompts, factory.Chat.Prompts.Count);
+    }
+
+    [Fact]
+    public async Task Without_a_topic_documents_without_any_topic_are_quizzed_too()
+    {
+        await using var factory = Factory();
+        using var admin = await LogInAsync(factory);
+        var algebra = await TopicApi.CreatedTopicAsync(admin, "Algebra");
+        await UploadedAsync(admin, "Matice.pdf", TestPdfs.WithText([(12, "A matrix is a rectangular array of numbers.")]), algebra.Id);
+        await UploadedAsync(admin, "Bez tématu.pdf", TestPdfs.WithText([(12, "A cell is the unit of life.")]));
+        using var visitor = factory.CreateBrowserClient();
+        var matrixChunk = Assert.Single((await GeneratedAsync(visitor, new { topicId = algebra.Id })).ChunkIds);
+
+        await GeneratedAsync(visitor, new { excludeChunkIds = new[] { matrixChunk } });
+
+        Assert.Equal(["A cell is the unit of life."], SourceTexts(SystemAndUser(factory.Chat.Prompts.Last()).User));
+    }
+
+    [Fact]
+    public async Task An_unknown_topic_is_rejected_without_calling_the_provider()
+    {
+        await using var factory = Factory();
+        using var admin = await LogInAsync(factory);
+        await UploadedAsync(admin, "Matice.pdf", TestPdfs.WithText([(12, "A matrix is a rectangular array of numbers.")]));
+        using var visitor = factory.CreateBrowserClient();
+
+        var response = await visitor.PostAsJsonAsync(QuestionsUri, new { topicId = Guid.NewGuid() }, Ct);
+
+        await AssertRejectedAsync(response, HttpStatusCode.BadRequest, "unknownTopic");
+        Assert.Empty(factory.Chat.Prompts);
+    }
+
+    [Fact]
+    public async Task Chunks_used_in_this_quiz_are_avoided_while_other_ready_chunks_exist()
+    {
+        await using var factory = Factory(new(SmallChunks) { ["Quiz:PassagesPerQuestion"] = "1" });
+        using var admin = await LogInAsync(factory);
+        var document = await UploadedAsync(admin, "Algebra.pdf", TestPdfs.WithText(Paragraphs));
+        var chunks = (await admin.GetFromJsonAsync<List<ChunkBody>>(ChunksUri(document), Ct))!;
+        using var visitor = factory.CreateBrowserClient();
+
+        var used = new List<Guid>();
+        for (var i = 0; i < chunks.Count; i++)
+        {
+            var question = await GeneratedAsync(visitor, new { excludeChunkIds = used });
+            Assert.DoesNotContain(Assert.Single(question.ChunkIds), used);
+            used.Add(question.ChunkIds[0]);
+        }
+
+        Assert.Equal(chunks.Count, used.Count);
+
+        // Every chunk has been used: the quiz goes on with one of them rather than stopping.
+        var again = await GeneratedAsync(visitor, new { excludeChunkIds = used });
+        Assert.Contains(Assert.Single(again.ChunkIds), used);
+    }
+
+    [Fact]
+    public async Task More_than_fifty_excluded_chunk_ids_are_an_invalid_quiz()
+    {
+        await using var factory = Factory();
+        using var admin = await LogInAsync(factory);
+        await UploadedAsync(admin, "Matice.pdf", TestPdfs.WithText([(12, "A matrix is a rectangular array of numbers.")]));
+        using var visitor = factory.CreateBrowserClient();
+
+        await GeneratedAsync(visitor, new { excludeChunkIds = Enumerable.Range(0, 50).Select(_ => Guid.NewGuid()) });
+        var response = await visitor.PostAsJsonAsync(
+            QuestionsUri, new { excludeChunkIds = Enumerable.Range(0, 51).Select(_ => Guid.NewGuid()) }, Ct);
+
+        await AssertRejectedAsync(response, HttpStatusCode.BadRequest, "invalidQuiz");
+        Assert.Single(factory.Chat.Prompts);
+    }
+
+    [Fact]
     public async Task Document_text_is_fenced_as_data_in_the_question_prompt()
     {
         await using var factory = Factory();
@@ -375,16 +469,16 @@ public sealed class QuizTests(PostgresFixture postgres)
         return factory;
     }
 
-    private static async Task<QuestionBody> GeneratedAsync(HttpClient client)
+    private static async Task<QuestionBody> GeneratedAsync(HttpClient client, object? request = null)
     {
-        var response = await client.PostAsJsonAsync(QuestionsUri, new { }, Ct);
+        var response = await client.PostAsJsonAsync(QuestionsUri, request ?? new { }, Ct);
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         return (await response.Content.ReadFromJsonAsync<QuestionBody>(Ct))!;
     }
 
-    private static async Task<Guid> UploadedAsync(HttpClient admin, string fileName, byte[] content)
+    private static async Task<Guid> UploadedAsync(HttpClient admin, string fileName, byte[] content, params Guid[] topicIds)
     {
-        var document = await UploadProcessedAsync(admin, fileName, content);
+        var document = await UploadProcessedAsync(admin, fileName, content, topicIds.Select(t => t.ToString()));
         Assert.Equal("ready", document.Status);
         return document.Id;
     }

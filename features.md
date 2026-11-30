@@ -189,14 +189,21 @@ limited.
 
 The user tests themselves on the *Kvíz* page (linked from the navigation): the chatbot asks a
 question generated from the documents, evaluates the user's free-text answer, and points to
-the passages that cover what the answer missed (spec #38, issue #39). Still to come (issue #40):
-limiting the quiz to one exam topic, varying consecutive questions, and clear messages when there
-is nothing to quiz on or a question's document was deleted meanwhile.
+the passages that cover what the answer missed, optionally limited to one exam topic (spec #38,
+issues #39 and #40).
 
 **Acceptance criteria**
 - A question is generated from up to `Quiz:PassagesPerQuestion` (default 3) consecutive
   passages of one ready document, picked at random; it is an open question, answerable from
   those passages alone, written in Czech.
+- The user can limit the quiz to one exam topic with the same topic select as the chat; the
+  default is "All topics", which includes documents without any topic. An unknown topic is
+  rejected (`unknownTopic`).
+- Consecutive questions come from different places: the browser sends the passages already used
+  in this quiz (at most 50), and they are avoided while other passages exist.
+- When there is no ready document (in the chosen topic), the page explains that nothing can be
+  quizzed (`noPassages`); when a question's document was deleted before the answer was evaluated,
+  the page says so and offers a new question (`quizSourcesGone`).
 - The user answers in free text, in Czech or English (at most 2000 characters); an empty answer
   cannot be sent.
 - The evaluation gives a verdict (*correct*, *partly correct* or *incorrect*), feedback in the
