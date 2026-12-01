@@ -65,11 +65,12 @@ internal static class DocumentEndpoints
 
         documents.MapPost("/reindex", ReindexAsync)
             .WithName("ReindexDocuments")
-            .WithSummary("Re-indexes the outdated documents: rebuilds their chunks and embeddings with the current settings.")
+            .WithSummary("Queues the outdated documents for re-indexing: rebuilding their chunks and embeddings with the current settings.")
             .WithDescription(
                 "A document is outdated when the embedding model, chunk length or chunk overlap it was processed with no longer "
-                + "match the configuration (ADR-0002). One that fails ends failed with the reason; the others are still re-indexed. "
-                + "A change of embedding dimension needs a migration instead.");
+                + "match the configuration (ADR-0002). Each one becomes processing and a background worker rebuilds it from its "
+                + "stored file; answers use its old chunks until then. It ends ready, or failed with fileUnavailable when its "
+                + "file is missing or unreadable. A change of embedding dimension needs a migration instead.");
 
         documents.MapPut("/{id:guid}/topics", SetTopicsAsync)
             .WithName("SetDocumentTopics")
@@ -123,11 +124,8 @@ internal static class DocumentEndpoints
         ListAdminDocumentsHandler handler, CancellationToken cancellationToken) =>
         (await handler.HandleAsync(cancellationToken)).Select(d => d.ToAdminResponse());
 
-    private static async Task<ReindexResponse> ReindexAsync(ReindexDocumentsHandler handler, CancellationToken cancellationToken)
-    {
-        var result = await handler.HandleAsync(cancellationToken);
-        return new ReindexResponse(result.Reindexed, result.Failed);
-    }
+    private static async Task<Accepted<ReindexResponse>> ReindexAsync(ReindexDocumentsHandler handler, CancellationToken cancellationToken) =>
+        TypedResults.Accepted((string?)null, new ReindexResponse(await handler.HandleAsync(cancellationToken)));
 
     private static async Task<Results<Ok<IEnumerable<ChunkResponse>>, NotFound>> ListChunksAsync(
         Guid id, ListChunksHandler handler, CancellationToken cancellationToken) =>

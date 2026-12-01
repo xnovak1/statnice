@@ -82,8 +82,8 @@ public enum DocumentFailureResponse
     ProcessingFailed,
 }
 
-/// <summary>How many outdated documents were re-indexed, and how many failed and are now <c>failed</c>.</summary>
-public sealed record ReindexResponse(int Reindexed, int Failed);
+/// <summary>How many outdated documents were queued for re-indexing; each is <c>processing</c> until it is rebuilt.</summary>
+public sealed record ReindexResponse(int Queued);
 
 /// <summary>
 /// The upload form: one file in the field <c>file</c>, and the ids of the exam topics to assign it in

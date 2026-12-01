@@ -1,6 +1,7 @@
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
+using Statnice.Application.Captcha;
 using Statnice.Application.Chat;
 using Statnice.Application.Topics;
 using Statnice.Application.Usage;
@@ -15,12 +16,14 @@ namespace Statnice.Application.Quiz;
 /// <see cref="QuizOptions.PassagesPerQuestion"/> consecutive chunks around it, and the chat model writes one
 /// open question in Czech about them. The question goes back with the ids of its chunks, so that the answer can
 /// be evaluated against the same passages; nothing is stored. Each call is recorded with its cost, and once the
-/// day's AI cost reaches the daily cap, questions are refused before any AI call (F9).
+/// day's AI cost reaches the daily cap, questions are refused before any AI call (F9). A visitor's request must
+/// carry a solved CAPTCHA challenge (L2), checked before the daily cap.
 /// </summary>
 public sealed partial class GenerateQuizQuestionHandler(
     IQuizPassages quizPassages,
     IExamTopicRepository topics,
     IChatClient chatClient,
+    HumanVerification humanVerification,
     DailyCostCap costCap,
     IOptions<QuizOptions> options,
     Random random,
@@ -29,8 +32,12 @@ public sealed partial class GenerateQuizQuestionHandler(
     /// <summary>The most chunk ids a request may ask to avoid; the browser sends the latest ones of the quiz.</summary>
     public const int MaxExcludedChunks = 50;
 
-    /// <summary>Picks the passages of a new question, or says why none can be generated, before any AI call.</summary>
-    public async Task<QuizPreparation> PrepareAsync(QuizQuestionRequest request, CancellationToken cancellationToken)
+    /// <summary>
+    /// Picks the passages of a new question, or says why none can be generated, before any AI call; a visitor's
+    /// CAPTCHA solution is used up only when everything before it passed.
+    /// </summary>
+    public async Task<QuizPreparation> PrepareAsync(
+        Requester requester, QuizQuestionRequest request, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(request);
         var avoid = request.ExcludeChunkIds ?? [];
@@ -48,6 +55,11 @@ public sealed partial class GenerateQuizQuestionHandler(
         if (passages.Count == 0)
         {
             return QuizPreparation.Rejected(QuizRejection.NoPassages);
+        }
+
+        if (!await humanVerification.PassesAsync(requester, cancellationToken))
+        {
+            return QuizPreparation.Rejected(QuizRejection.CaptchaFailed);
         }
 
         var spending = await costCap.CheckAsync(cancellationToken);

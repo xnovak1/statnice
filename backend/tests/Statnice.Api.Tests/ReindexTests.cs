@@ -6,7 +6,8 @@ namespace Statnice.Api.Tests;
 
 /// <summary>
 /// Outdated documents (ADR-0002): after the embedding model, chunk length or chunk overlap changes, the
-/// documents processed with the old settings are flagged, logged at startup and re-indexed by the admin.
+/// documents processed with the old settings are flagged, logged at startup and re-indexed by the admin through
+/// the processing queue (L3): the request queues a re-index job per outdated document and the worker rebuilds it.
 /// Each test runs the app twice over the same database and file storage, before and after the change.
 /// </summary>
 public sealed class ReindexTests(PostgresFixture postgres) : IDisposable
@@ -100,9 +101,9 @@ public sealed class ReindexTests(PostgresFixture postgres) : IDisposable
 
         var reindex = await client.PostAsync(ReindexUri, content: null, Ct);
 
-        Assert.Equal(HttpStatusCode.OK, reindex.StatusCode);
-        Assert.Equal(new ReindexBody(Reindexed: 1, Failed: 0), await reindex.Content.ReadFromJsonAsync<ReindexBody>(Ct));
-        var document = await AdminDocumentAsync(client, old);
+        Assert.Equal(HttpStatusCode.Accepted, reindex.StatusCode);
+        Assert.Equal(new ReindexBody(Queued: 1), await reindex.Content.ReadFromJsonAsync<ReindexBody>(Ct));
+        var document = await WaitUntilProcessedAsync(client, old);
         Assert.Equal("ready", document.Status);
         Assert.False(document.Outdated);
         Assert.Equal(new ProcessingSettingsBody("test/other-embedding-model", 4, 0), document.ProcessedWith);
@@ -132,8 +133,9 @@ public sealed class ReindexTests(PostgresFixture postgres) : IDisposable
 
         var reindex = await client.PostAsync(ReindexUri, content: null, Ct);
 
-        Assert.Equal(new ReindexBody(Reindexed: 1, Failed: 0), await reindex.Content.ReadFromJsonAsync<ReindexBody>(Ct));
-        Assert.Equal(("ready", 3), ((await AdminDocumentAsync(client, id)).Status, (await AdminDocumentAsync(client, id)).ProcessedWith!.ChunkLength));
+        Assert.Equal(new ReindexBody(Queued: 1), await reindex.Content.ReadFromJsonAsync<ReindexBody>(Ct));
+        var reindexed = await WaitUntilProcessedAsync(client, id);
+        Assert.Equal(("ready", 3), (reindexed.Status, reindexed.ProcessedWith!.ChunkLength));
         Assert.Equal(stored, await client.GetStringAsync(FileUri(id), Ct));
         var parsed = await new AngleSharp.Html.Parser.HtmlParser().ParseDocumentAsync(stored, Ct);
         var chunks = await ChunksAsync(client, id);
@@ -163,15 +165,72 @@ public sealed class ReindexTests(PostgresFixture postgres) : IDisposable
 
         var reindex = await client.PostAsync(ReindexUri, content: null, Ct);
 
-        Assert.Equal(HttpStatusCode.OK, reindex.StatusCode);
-        Assert.Equal(new ReindexBody(Reindexed: 1, Failed: 1), await reindex.Content.ReadFromJsonAsync<ReindexBody>(Ct));
-        var failed = await AdminDocumentAsync(client, lost);
+        Assert.Equal(HttpStatusCode.Accepted, reindex.StatusCode);
+        Assert.Equal(new ReindexBody(Queued: 2), await reindex.Content.ReadFromJsonAsync<ReindexBody>(Ct));
+        var failed = await WaitUntilProcessedAsync(client, lost);
         Assert.Equal(("failed", "fileUnavailable", false), (failed.Status, failed.Failure, failed.Outdated));
         Assert.Null(failed.ProcessedWith);
         Assert.Empty(await ChunksAsync(client, lost));
-        var reindexed = await AdminDocumentAsync(client, kept);
+        var reindexed = await WaitUntilProcessedAsync(client, kept);
         Assert.Equal(("ready", false), (reindexed.Status, reindexed.Outdated));
         Assert.Equal(256, reindexed.ProcessedWith!.ChunkLength);
+    }
+
+    [Fact]
+    public async Task Re_indexed_documents_are_processing_and_answers_use_their_old_chunks_until_the_job_replaces_them()
+    {
+        const string text = "A graph has vertices and edges joined in pairs.";
+        Guid id;
+        await using (var before = App())
+        {
+            using var admin = await LogInAsync(before);
+            id = await UploadedAsync(admin, "Grafy.pdf", text);
+        }
+
+        await using var after = App(("Chunking:Length", "4"), ("Chunking:Overlap", "0"));
+        // Holds the re-index job while it embeds the document's new chunks; the question is still embedded.
+        after.Embeddings.Gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        after.Embeddings.Gated = value => value.StartsWith("A graph", StringComparison.Ordinal);
+        using var client = await LogInAsync(after);
+
+        var reindex = await client.PostAsync(ReindexUri, content: null, Ct);
+
+        Assert.Equal(HttpStatusCode.Accepted, reindex.StatusCode);
+        await after.Embeddings.Called.Task.WaitAsync(ProcessingTimeout, Ct);
+        Assert.Equal("processing", (await AdminDocumentAsync(client, id)).Status);
+        var answer = await AskAsync(client, "Which graph has vertices?");
+        Assert.Equal(HttpStatusCode.OK, answer.StatusCode);
+        await answer.Content.ReadAsStringAsync(Ct);
+        var prompt = string.Join("\n", after.Chat.Prompt.Select(m => m.Text));
+        Assert.Contains(text, prompt, StringComparison.Ordinal);
+
+        after.Embeddings.Gate.SetResult();
+        Assert.Equal("ready", (await WaitUntilProcessedAsync(client, id)).Status);
+        Assert.True((await ChunksAsync(client, id)).Count > 1);
+    }
+
+    [Fact]
+    public async Task Re_indexing_again_before_the_jobs_ran_queues_nothing_more()
+    {
+        Guid id;
+        await using (var before = App())
+        {
+            using var admin = await LogInAsync(before);
+            id = await UploadedAsync(admin, "Grafy.pdf", "A graph has vertices and edges.");
+        }
+
+        await using var after = App(("Chunking:Length", "256"));
+        after.Embeddings.Gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var client = await LogInAsync(after);
+
+        var first = await client.PostAsync(ReindexUri, content: null, Ct);
+        var second = await client.PostAsync(ReindexUri, content: null, Ct);
+
+        Assert.Equal(new ReindexBody(Queued: 1), await first.Content.ReadFromJsonAsync<ReindexBody>(Ct));
+        Assert.Equal(new ReindexBody(Queued: 0), await second.Content.ReadFromJsonAsync<ReindexBody>(Ct));
+        after.Embeddings.Gate.SetResult();
+        var reindexed = await WaitUntilProcessedAsync(client, id);
+        Assert.Equal(("ready", 256), (reindexed.Status, reindexed.ProcessedWith!.ChunkLength));
     }
 
     public void Dispose()
@@ -201,10 +260,19 @@ public sealed class ReindexTests(PostgresFixture postgres) : IDisposable
 
     private static readonly Uri ReindexUri = new("/api/admin/documents/reindex", UriKind.Relative);
 
-    private sealed record ReindexBody(int Reindexed, int Failed);
+    private sealed record ReindexBody(int Queued);
 
     private static async Task<List<ChunkBody>> ChunksAsync(HttpClient admin, Guid id) =>
         (await admin.GetFromJsonAsync<List<ChunkBody>>(ChunksUri(id), Ct))!;
+
+    private static async Task<HttpResponseMessage> AskAsync(HttpClient client, string question)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Post, new Uri("/api/chat", UriKind.Relative))
+        {
+            Content = JsonContent.Create(new { question, captcha = await CaptchaApi.SolveAsync(client) }),
+        };
+        return await client.SendAsync(request, Ct);
+    }
 
     private static bool IsOutdatedWarning(string message) =>
         message.StartsWith("Warning ", StringComparison.Ordinal) && message.Contains("outdated", StringComparison.Ordinal);

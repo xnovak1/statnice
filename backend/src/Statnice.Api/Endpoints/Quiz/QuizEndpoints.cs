@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Http.HttpResults;
+using Statnice.Api.Endpoints.Captcha;
 using Statnice.Api.Endpoints.Chat;
 using Statnice.Api.RateLimiting;
 using Statnice.Application.Quiz;
@@ -7,11 +8,15 @@ namespace Statnice.Api.Endpoints.Quiz;
 
 /// <summary>
 /// Quiz mode (L1): anyone gets a question generated from the documents and has their answer evaluated. Both calls
-/// are plain JSON, and both are limited like questions to the chat: the per-IP limit and the daily cost cap (F9).
+/// are plain JSON, and both are limited like questions to the chat: a visitor solves a CAPTCHA challenge (L2), and the
+/// per-IP limit and the daily cost cap apply (F9).
 /// </summary>
 internal static class QuizEndpoints
 {
     private const string LimitsDescription =
+        "Everyone but the logged-in admin sends `captcha`, the solution of a challenge from `GET /api/captcha/challenge`; " +
+        "a missing, invalid, expired or already used one is rejected with 403 and code `captchaFailed` (after the checks " +
+        "above, before the limits below, so it uses up neither). " +
         "Each client address shares the chat's limit on questions per window (the logged-in admin is not limited); over " +
         "it the request is rejected with 429, code `rateLimited`, `retryAt` and `Retry-After`. Only requests that " +
         "passed every other check count. Once the day's AI cost reaches the daily cap, it is rejected with 429 and code " +
@@ -25,6 +30,7 @@ internal static class QuizEndpoints
         quiz.MapPost("/questions", GenerateQuestion)
             .WithName("GenerateQuizQuestion")
             .ProducesProblem(StatusCodes.Status400BadRequest)
+            .ProducesProblem(StatusCodes.Status403Forbidden)
             .ProducesProblem(StatusCodes.Status409Conflict)
             .ProducesProblem(StatusCodes.Status429TooManyRequests)
             .ProducesProblem(StatusCodes.Status502BadGateway)
@@ -40,6 +46,7 @@ internal static class QuizEndpoints
         quiz.MapPost("/evaluations", EvaluateAnswer)
             .WithName("EvaluateQuizAnswer")
             .ProducesProblem(StatusCodes.Status400BadRequest)
+            .ProducesProblem(StatusCodes.Status403Forbidden)
             .ProducesProblem(StatusCodes.Status409Conflict)
             .ProducesProblem(StatusCodes.Status429TooManyRequests)
             .ProducesProblem(StatusCodes.Status502BadGateway)
@@ -58,7 +65,9 @@ internal static class QuizEndpoints
         GenerateQuizQuestionRequest request, GenerateQuizQuestionHandler handler, QuestionRateLimiter rateLimiter, HttpContext context)
     {
         var preparation = await handler.PrepareAsync(
-            new QuizQuestionRequest(request.TopicId, request.ExcludeChunkIds), context.RequestAborted);
+            context.Requester(request.Captcha),
+            new QuizQuestionRequest(request.TopicId, request.ExcludeChunkIds),
+            context.RequestAborted);
         if (preparation.Rejection is { } rejection)
         {
             return Rejected(rejection);
@@ -79,7 +88,7 @@ internal static class QuizEndpoints
         EvaluateQuizAnswerRequest request, EvaluateQuizAnswerHandler handler, QuestionRateLimiter rateLimiter, HttpContext context)
     {
         var submitted = new SubmittedQuizAnswer(request.Question, request.ChunkIds, request.Answer);
-        var preparation = await handler.PrepareAsync(submitted, context.RequestAborted);
+        var preparation = await handler.PrepareAsync(context.Requester(request.Captcha), submitted, context.RequestAborted);
         if (preparation.Rejection is { } rejection)
         {
             return Rejected(rejection);
@@ -105,6 +114,7 @@ internal static class QuizEndpoints
 
     private static ProblemHttpResult Rejected(QuizRejection rejection) => rejection switch
     {
+        QuizRejection.CaptchaFailed => CaptchaProblems.Failed(),
         QuizRejection.EmptyAnswer => Problem(QuizRejectionCodes.EmptyAnswer, "Type an answer."),
         QuizRejection.AnswerTooLong => Problem(
             QuizRejectionCodes.AnswerTooLong,

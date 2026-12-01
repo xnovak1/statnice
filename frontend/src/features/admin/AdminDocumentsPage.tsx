@@ -173,7 +173,7 @@ function describeRejection(rejection: UploadRejection): string {
   }
 }
 
-/** When documents are outdated, says so and re-indexes them; then reports how it went. */
+/** When documents are outdated, says so and queues them for re-indexing; then says how many were queued. */
 function Reindex() {
   const documents = useAdminDocuments()
   const reindex = useReindexDocuments()
@@ -212,13 +212,8 @@ function Reindex() {
         </p>
       )}
       {reindex.isSuccess && (
-        <p
-          role="status"
-          className={`rounded-md p-3 text-sm ${
-            reindex.data.failed > 0 ? 'bg-amber-50 text-amber-900' : 'bg-green-50 text-green-800'
-          }`}
-        >
-          {s.done(reindex.data.reindexed, reindex.data.failed)}
+        <p role="status" className="rounded-md bg-green-50 p-3 text-sm text-green-800">
+          {s.queued(reindex.data.queued)}
         </p>
       )}
     </div>

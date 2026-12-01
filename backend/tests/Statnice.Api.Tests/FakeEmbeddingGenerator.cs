@@ -30,6 +30,9 @@ public sealed class FakeEmbeddingGenerator(string modelId) : IEmbeddingGenerator
     /// <summary>When set, every call waits for it to be released (or cancelled), like a slow provider.</summary>
     public TaskCompletionSource? Gate { get; set; }
 
+    /// <summary>Which calls <see cref="Gate"/> holds: those embedding a text that matches; every call by default.</summary>
+    public Func<string, bool> Gated { get; set; } = _ => true;
+
     /// <summary>Completed when the first call starts.</summary>
     public TaskCompletionSource Called { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
@@ -37,7 +40,7 @@ public sealed class FakeEmbeddingGenerator(string modelId) : IEmbeddingGenerator
         IEnumerable<string> values, EmbeddingGenerationOptions? options = null, CancellationToken cancellationToken = default)
     {
         Called.TrySetResult();
-        if (Gate is { } gate)
+        if (Gate is { } gate && values.Any(Gated))
         {
             await gate.Task.WaitAsync(cancellationToken);
         }

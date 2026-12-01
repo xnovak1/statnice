@@ -41,6 +41,16 @@ public sealed class ProcessingJob
         return new ProcessingJob(Guid.CreateVersion7(now), document.Id, ProcessingJobKind.Process, now);
     }
 
+    /// <summary>
+    /// A job that rebuilds a document's chunks from its stored file with the current settings (ADR-0002); the
+    /// document must be re-indexing (<see cref="Document.StartReindexing"/>).
+    /// </summary>
+    public static ProcessingJob Reindex(Document document, DateTimeOffset now)
+    {
+        ArgumentNullException.ThrowIfNull(document);
+        return new ProcessingJob(Guid.CreateVersion7(now), document.Id, ProcessingJobKind.Reindex, now);
+    }
+
     /// <summary>A worker takes the job, holding it until <paramref name="leaseUntil"/>; this counts an attempt.</summary>
     public void Claim(DateTimeOffset leaseUntil)
     {

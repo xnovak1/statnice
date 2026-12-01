@@ -71,8 +71,11 @@ The admin can upload new documents and delete existing ones.
 - **Re-indexing** ([ADR-0002](./docs/adr/0002-fixed-vector-dimension-and-reindexing.md)): a
   document is *outdated* when the embedding model, chunk length or chunk overlap it was
   processed with no longer match the configuration. The admin documents page marks outdated
-  documents and re-indexes them all with one button, without re-uploading; a document that
-  fails ends *failed* with the reason and the others are still re-indexed. Startup logs a
+  documents and queues them all for re-indexing with one button, without re-uploading; the
+  button returns at once and says how many were queued. Each document shows *processing* until
+  the background worker has rebuilt it (the list refreshes itself), and until then the chatbot
+  keeps answering from its old chunks, which are replaced in one step. A document whose file is
+  missing or unreadable ends *failed* (`fileUnavailable`); the others are still re-indexed. Startup logs a
   warning with the number of outdated documents. A change of embedding dimension still needs
   a migration.
 
@@ -240,16 +243,12 @@ clicking deploy (spec #38, issue #47).
 - Database migrations still run when the backend starts, so a deploy needs no manual step.
 - The smoke check of the Compose stack still builds the images from source.
 
----
-
-# Later
-
 ## L2 – CAPTCHA
 
 **Who:** visitors (the logged-in admin is exempt)
 
-Bot protection for the public chatbot, on top of the limits in F9: every visitor's question
-carries the solution of a proof-of-work **challenge** (the ALTCHA scheme,
+Bot protection for the public chatbot and the quiz, on top of the limits in F9: every visitor's
+question, and each quiz request (a new question, an answer to evaluate), carries the solution of a proof-of-work **challenge** (the ALTCHA scheme,
 [ADR-0008](./docs/adr/0008-captcha-by-self-hosted-proof-of-work-altcha.md)), issued and checked by
 our own backend. There is no third-party service, no cookie and nothing to click.
 
@@ -266,7 +265,13 @@ our own backend. There is no third-party service, no cookie and nothing to click
 - The logged-in admin's questions need no solution.
 - The difficulty (`Captcha:MaxNumber`, default 100 000) is configurable; the signing key
   (`Captcha:HmacKey`, at least 32 characters) is a required secret checked at start.
-- To do with L1: the quiz requests need the same check.
+- The quiz (L1) checks its requests the same way, in the same order (validation, solution, daily
+  cost cap, per-IP limit), prepares a solution when the page opens and after each request, and
+  retries once on `captchaFailed` before asking to reload the page (spec #38, issue #42).
+
+---
+
+# Later
 
 ## L3 – Asynchronous document processing
 
@@ -306,8 +311,7 @@ once (202). The admin never has to wait for processing to finish.
 - A retry and a final failure are logged with the attempt and the reason, never the text.
 
 **Still to come**
-- Re-indexing through the queue (#45), deleting a document while it is processing and
-  `documentNotReady` for visitors (#46).
+- Deleting a document while it is processing and `documentNotReady` for visitors (#46).
 
 ---
 

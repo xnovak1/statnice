@@ -27,6 +27,9 @@ public enum QuizRejection
     /// <summary>A passage of the quiz question no longer exists, e.g. its document was deleted meanwhile.</summary>
     SourcesGone,
 
+    /// <summary>A visitor sent no CAPTCHA solution, or one that is invalid, expired or used before (L2).</summary>
+    CaptchaFailed,
+
     /// <summary>Today's AI calls have cost the daily cap or more (F9).</summary>
     DailyCapReached,
 }

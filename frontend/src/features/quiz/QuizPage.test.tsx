@@ -2,6 +2,7 @@ import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { stubAuth } from '../../test/authHandlers'
+import { decodeSolution } from '../../test/captchaHandlers'
 import { matrixCitation } from '../../test/chatHandlers'
 import { readyDocument, stubDocument } from '../../test/documentHandlers'
 import {
@@ -322,5 +323,77 @@ describe('QuizPage', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Nová otázka' }))
     expect(await screen.findByRole('heading', { name: 'Co je graf?' })).toBeInTheDocument()
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
+  it('prepares CAPTCHA solutions as soon as the page opens and sends a fresh one with each request', async () => {
+    stubAuth({ loggedInAs: null })
+    const questions = stubQuizQuestions([matrixQuestion])
+    const evaluations = stubQuizEvaluations([partial])
+    renderApp('/quiz')
+
+    await waitFor(() => expect(questions.challenges.count).toBe(1))
+    await start()
+    await screen.findByRole('heading', { name: 'Co je matice?' })
+    await answer('Matice je tabulka.')
+
+    expect(await screen.findByText('Částečně správně')).toBeInTheDocument()
+    expect(decodeSolution(questions.captchas[0])).toMatchObject({
+      challenge: 'challenge-1',
+      number: 42,
+      signature: 'signature-1',
+    })
+    expect(decodeSolution(evaluations.captchas[0])?.challenge).toBe('challenge-2')
+    // The next request gets a fresh solution, prepared right away.
+    await waitFor(() => expect(questions.challenges.count).toBe(3))
+  })
+
+  it('sends the request again with a new solution when the server refuses one, without the visitor noticing', async () => {
+    stubAuth({ loggedInAs: null })
+    const questions = stubQuizQuestions([matrixQuestion], { refuseCaptchas: 1 })
+    const evaluations = stubQuizEvaluations([partial], { refuseCaptchas: 1 })
+    renderApp('/quiz')
+
+    await start()
+    expect(await screen.findByRole('heading', { name: 'Co je matice?' })).toBeInTheDocument()
+    await answer('Matice je tabulka.')
+
+    expect(await screen.findByText('Částečně správně')).toBeInTheDocument()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    expect(questions.captchas.map((c) => decodeSolution(c)?.challenge)).toEqual([
+      'challenge-1',
+      'challenge-2',
+    ])
+    expect(evaluations.captchas.map((c) => decodeSolution(c)?.challenge)).toEqual([
+      'challenge-3',
+      'challenge-4',
+    ])
+  })
+
+  it('asks the visitor to reload the page when the new solution is refused too', async () => {
+    stubAuth({ loggedInAs: null })
+    stubQuizQuestions([matrixQuestion], { refuseCaptchas: 2 })
+    renderApp('/quiz')
+
+    await start()
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Nepodařilo se ověřit, že kvíz používá člověk. Načtěte prosím stránku znovu.',
+    )
+  })
+
+  it('sends no CAPTCHA solution for the logged-in admin', async () => {
+    stubAuth({ loggedInAs: 'admin' })
+    const questions = stubQuizQuestions([matrixQuestion])
+    const evaluations = stubQuizEvaluations([partial])
+    renderApp('/quiz')
+
+    await start()
+    await screen.findByRole('heading', { name: 'Co je matice?' })
+    await answer('Matice je tabulka.')
+
+    expect(await screen.findByText('Částečně správně')).toBeInTheDocument()
+    expect(questions.captchas).toEqual([null])
+    expect(evaluations.captchas).toEqual([null])
+    expect(questions.challenges.count).toBe(0)
   })
 })

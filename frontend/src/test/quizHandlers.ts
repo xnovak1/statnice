@@ -1,5 +1,6 @@
 import { http, HttpResponse } from 'msw'
 import type { QuizEvaluation, QuizQuestion } from '../api/client'
+import { stubChallenges } from './captchaHandlers'
 import { server } from './server'
 
 export const matrixQuestion: QuizQuestion = {
@@ -21,44 +22,53 @@ const problem = ({ status, ...rest }: Problem) =>
     { status, headers: { 'Content-Type': 'application/problem+json' } },
   )
 
+/** How a quiz stub answers: `holdUntil` delays every response until it resolves; the first `refuseCaptchas` requests are refused. */
+export type QuizStubOptions = { holdUntil?: Promise<void>; refuseCaptchas?: number }
+
 /**
  * Stubs `POST /api/quiz/questions` with the given responses, one per request (the last one repeats); a
- * response is a question or a problem. `holdUntil` delays every response until it resolves.
+ * response is a question or a problem. It also stubs `GET /api/captcha/challenge` (see `stubChallenges`).
+ * `requests` holds the bodies without their `captcha`, which is in `captchas` (`null` when left out); the first
+ * `refuseCaptchas` requests are refused with 403 `captchaFailed`, as the backend refuses an invalid solution.
  */
 export function stubQuizQuestions(
   responses: (QuizQuestion | Problem)[],
-  { holdUntil }: { holdUntil?: Promise<void> } = {},
+  options: QuizStubOptions = {},
 ) {
-  const requests: unknown[] = []
-  server.use(
-    http.post('/api/quiz/questions', async ({ request }) => {
-      requests.push(await request.json())
-      const response = responses[Math.min(requests.length, responses.length) - 1]
-      if (holdUntil) await holdUntil
-      return 'code' in response ? problem(response) : HttpResponse.json(response)
-    }),
-  )
-  return { requests }
+  const challenges = stubChallenges()
+  return { ...stubQuiz('/api/quiz/questions', responses, options), challenges }
 }
 
 /** The body the quiz sends to have an answer evaluated. */
 export type EvaluationRequest = { question: string; chunkIds: string[]; answer: string }
 
-/** Stubs `POST /api/quiz/evaluations` like {@link stubQuizQuestions}. */
+/** Stubs `POST /api/quiz/evaluations` like {@link stubQuizQuestions}, but not the challenges. */
 export function stubQuizEvaluations(
   responses: (QuizEvaluation | Problem)[],
-  { holdUntil }: { holdUntil?: Promise<void> } = {},
+  options: QuizStubOptions = {},
 ) {
-  const requests: EvaluationRequest[] = []
+  return stubQuiz<EvaluationRequest>('/api/quiz/evaluations', responses, options)
+}
+
+function stubQuiz<Body = unknown>(
+  path: string,
+  responses: (QuizQuestion | QuizEvaluation | Problem)[],
+  { holdUntil, refuseCaptchas = 0 }: QuizStubOptions,
+) {
+  const requests: Body[] = []
+  const captchas: (string | null)[] = []
   server.use(
-    http.post('/api/quiz/evaluations', async ({ request }) => {
-      requests.push((await request.json()) as EvaluationRequest)
+    http.post(path, async ({ request }) => {
+      const { captcha, ...body } = (await request.json()) as { captcha?: string | null }
+      captchas.push(captcha ?? null)
+      if (captchas.length <= refuseCaptchas) return problem({ status: 403, code: 'captchaFailed' })
+      requests.push(body as Body)
       const response = responses[Math.min(requests.length, responses.length) - 1]
       if (holdUntil) await holdUntil
       return 'code' in response ? problem(response) : HttpResponse.json(response)
     }),
   )
-  return { requests }
+  return { requests, captchas }
 }
 
 /** A promise to hold responses with, and the function that releases them. */

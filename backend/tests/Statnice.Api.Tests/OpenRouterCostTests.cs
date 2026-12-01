@@ -66,7 +66,8 @@ public sealed class OpenRouterCostTests(PostgresFixture postgres)
         openRouter.ChatCost = 0.004m;
         openRouter.Reply = "Co je matice?";
 
-        var questionResponse = await visitor.PostAsJsonAsync(new Uri("/api/quiz/questions", UriKind.Relative), new { }, Ct);
+        var questionResponse = await visitor.PostAsJsonAsync(
+            new Uri("/api/quiz/questions", UriKind.Relative), new { captcha = await CaptchaApi.SolveAsync(visitor) }, Ct);
         Assert.Equal(HttpStatusCode.OK, questionResponse.StatusCode);
         var question = await questionResponse.Content.ReadFromJsonAsync<System.Text.Json.JsonElement>(Ct);
         Assert.Equal("Co je matice?", question.GetProperty("question").GetString());
@@ -75,7 +76,7 @@ public sealed class OpenRouterCostTests(PostgresFixture postgres)
         openRouter.Reply = """{"verdict":"correct","feedback":"Ano [1]."}""";
         var evaluation = await visitor.PostAsJsonAsync(
             new Uri("/api/quiz/evaluations", UriKind.Relative),
-            new { question = "Co je matice?", chunkIds = question.GetProperty("chunkIds"), answer = "Pole." },
+            new { question = "Co je matice?", chunkIds = question.GetProperty("chunkIds"), answer = "Pole.", captcha = await CaptchaApi.SolveAsync(visitor) },
             Ct);
 
         Assert.Equal(HttpStatusCode.OK, evaluation.StatusCode);

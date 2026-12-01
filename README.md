@@ -15,7 +15,7 @@ your documents**, using Retrieval-Augmented Generation (RAG).
 > history sidebar and can be cleared. Each visitor's IP address may ask 20 questions per hour
 > (configurable; the logged-in admin is not limited). On the quiz page (`/quiz`) a visitor answers questions
 > generated from the documents (optionally of one exam topic) and gets an evaluation (correct / partly correct / incorrect) with cited
-> feedback; the quiz shares the limits of the chat. Each visitor's chat question carries a
+> feedback; the quiz shares the limits of the chat. Each visitor's chat question and quiz request carries a
 > proof-of-work CAPTCHA challenge that the browser solves in the background. Every merge to `main` that passes CI is deployed
 > to Coolify automatically (see [Deploy to Coolify](#deploy-to-coolify)). The other features in [`features.md`](./features.md) come next.
 
@@ -88,8 +88,8 @@ and prints a link to its dashboard. Open the app at <http://localhost:5173>; the
 shows the database status read from `GET /api/status`. The API applies EF Core migrations on
 startup and creates the admin account from the configured credentials if it does not exist;
 log in at <http://localhost:5173/login> to reach the admin area (`/admin`), where PDF, HTML and Word files are
-uploaded, deleted and re-indexed after a settings change (the API also logs a warning at startup when
-documents are outdated); the public list is at `/documents` (each document opens in the viewer at
+uploaded, deleted and re-indexed after a settings change (re-indexing queues the documents for the background
+worker; the API also logs a warning at startup when documents are outdated); the public list is at `/documents` (each document opens in the viewer at
 `/documents/<id>`, `?page=n` for a page), the chat at `/chat` and the quiz at `/quiz`. Aspire generates the
 CAPTCHA's signing key (kept in the AppHost's user secrets) and sets an easy difficulty
 (`Captcha__MaxNumber` 10000). There is no registration. All configuration keys are listed in [`.env.example`](./.env.example).

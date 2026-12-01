@@ -187,6 +187,29 @@ public sealed class ProcessDocumentJobTests
     }
 
     [Fact]
+    public async Task A_reindex_whose_embedding_fails_in_every_attempt_ends_failed_without_its_old_chunks()
+    {
+        var document = Document.Upload("Grafy.pdf", DocumentFormat.Pdf, 10, Now);
+        document.MarkReady(new ProcessingSettings("old/model", 100, 0));
+        _documents.Stored[document.Id] = document;
+        _documents.Chunks[document.Id] = [new Chunk(document.Id, 0, "Old chunk.", new ChunkLocation(1, null, []), new float[Chunk.EmbeddingDimension])];
+        _files.Put(DocumentFiles.StorageKey(document), "Graphs have vertices.");
+        document.StartReindexing();
+        _queue.Jobs.Add(ProcessingJob.Reindex(document, Now));
+        var embeddings = new FakeEmbeddings();
+        for (var i = 0; i < 2; i++)
+        {
+            embeddings.Failures.Enqueue(new HttpRequestException("OpenRouter is down."));
+        }
+
+        await RunUntilQueueEmptyAsync(Handler(embeddings: embeddings, maxAttempts: 2));
+
+        Assert.Equal((DocumentStatus.Failed, DocumentFailure.EmbeddingFailed), (document.Status, document.Failure));
+        Assert.Empty(_documents.Chunks[document.Id]);
+        Assert.Equal([$"documents/{document.Id:N}.pdf"], _files.Keys);
+    }
+
+    [Fact]
     public async Task An_unexpected_error_in_every_attempt_ends_failed_with_processing_failed()
     {
         var document = Upload("Grafy.pdf", DocumentFormat.Pdf, "Graphs have vertices.");

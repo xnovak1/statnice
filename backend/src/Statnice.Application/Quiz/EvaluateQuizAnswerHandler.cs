@@ -2,6 +2,7 @@ using System.Text.Json;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
+using Statnice.Application.Captcha;
 using Statnice.Application.Chat;
 using Statnice.Application.Usage;
 using Statnice.Domain.Usage;
@@ -13,10 +14,12 @@ namespace Statnice.Application.Quiz;
 /// the question came with, never taken from the browser; the question text is the browser's, so it is only data in
 /// the prompt, like the answer. The chat model replies with structured output (a verdict and Markdown feedback),
 /// whose <c>[n]</c> markers go through the <see cref="CitationFilter"/>. Nothing is stored or logged but the cost.
+/// A visitor's request must carry a solved CAPTCHA challenge (L2), checked before the daily cap.
 /// </summary>
 public sealed partial class EvaluateQuizAnswerHandler(
     IQuizPassages quizPassages,
     IChatClient chatClient,
+    HumanVerification humanVerification,
     DailyCostCap costCap,
     IOptions<QuizOptions> options,
     ILogger<EvaluateQuizAnswerHandler> logger)
@@ -62,8 +65,12 @@ public sealed partial class EvaluateQuizAnswerHandler(
             : null;
     }
 
-    /// <summary>Checks the answer and re-loads the question's passages, or says why it is rejected, before any AI call.</summary>
-    public async Task<QuizPreparation> PrepareAsync(SubmittedQuizAnswer submitted, CancellationToken cancellationToken)
+    /// <summary>
+    /// Checks the answer and re-loads the question's passages, or says why it is rejected, before any AI call; a
+    /// visitor's CAPTCHA solution is used up only when everything before it passed.
+    /// </summary>
+    public async Task<QuizPreparation> PrepareAsync(
+        Requester requester, SubmittedQuizAnswer submitted, CancellationToken cancellationToken)
     {
         if (Check(submitted) is { } rejection)
         {
@@ -75,6 +82,11 @@ public sealed partial class EvaluateQuizAnswerHandler(
         if (found.Count != ids.Count)
         {
             return QuizPreparation.Rejected(QuizRejection.SourcesGone);
+        }
+
+        if (!await humanVerification.PassesAsync(requester, cancellationToken))
+        {
+            return QuizPreparation.Rejected(QuizRejection.CaptchaFailed);
         }
 
         var spending = await costCap.CheckAsync(cancellationToken);

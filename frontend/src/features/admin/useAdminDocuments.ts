@@ -158,12 +158,13 @@ export function useDeleteDocument() {
   })
 }
 
-/** How many outdated documents were re-indexed and how many failed. */
-export type ReindexResult = { reindexed: number; failed: number }
+/** How many outdated documents were queued for re-indexing. */
+export type ReindexResult = { queued: number }
 
 /**
- * Re-indexes the outdated documents (`POST /api/admin/documents/reindex`): their chunks are rebuilt with the
- * current settings. Resolves with how many were re-indexed and how many failed.
+ * Queues the outdated documents for re-indexing (`POST /api/admin/documents/reindex`): each becomes `processing`
+ * until the backend has rebuilt its chunks with the current settings, so the list refreshes itself meanwhile.
+ * Resolves with how many were queued.
  */
 export function useReindexDocuments() {
   const queryClient = useQueryClient()
@@ -174,7 +175,7 @@ export function useReindexDocuments() {
         throw new Error(`POST /api/admin/documents/reindex failed with ${response.status}`)
       }
       // The OpenAPI document allows integers as strings too; the API sends numbers.
-      return { reindexed: Number(data.reindexed), failed: Number(data.failed) }
+      return { queued: Number(data.queued) }
     },
     onSuccess: () => invalidateDocumentLists(queryClient),
   })

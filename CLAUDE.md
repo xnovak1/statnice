@@ -15,14 +15,14 @@ the basis of uploaded school coursework**, using Retrieval-Augmented Generation 
 > asynchronous processing through a persistent queue (issue #43): the admin
 > manages exam topics, uploads PDFs, HTML pages (sanitized) and Word files (converted to PDF by
 > Gotenberg) with their topics, deletes documents after confirming and re-indexes those processed with old settings; uploads are
-> queued and converted, extracted, chunked and embedded by a background worker (re-indexing is still synchronous); visitors list them, filter the list by one topic, open them in the viewer (PDF, or HTML in a
+> queued and converted, extracted, chunked and embedded by a background worker, which also re-indexes (issue #45); visitors list them, filter the list by one topic, open them in the viewer (PDF, or HTML in a
 > sandboxed frame) and download them, and
 > chat on `/chat`, optionally limited to one exam topic, with follow-up questions answered over SSE with citations that open the cited
 > passage highlighted; conversations are kept only in the browser, listed in a history sidebar; each visitor's
 > address may ask 20 questions per hour (the admin is not limited), and a daily cap on AI cost (issue #19)
 > refuses every question once the day's spending reaches it, until midnight Europe/Prague. The quiz (issues #39, #40) on `/quiz` asks questions generated from the documents,
-> optionally of one exam topic and avoiding passages already used, and evaluates free-text answers with citations, under the same limits. A visitor's chat question carries a solved
-> proof-of-work CAPTCHA challenge (issue #41, L2). The production stack (issue #20) is
+> optionally of one exam topic and avoiding passages already used, and evaluates free-text answers with citations, under the same limits. A visitor's chat question and quiz requests carry a solved
+> proof-of-work CAPTCHA challenge (issues #41, #42, L2). The production stack (issue #20) is
 > `deploy/docker-compose.yml` for Coolify, deployed automatically after CI passes on `main` (issue #47).
 
 ### Core features
@@ -213,16 +213,22 @@ Notes for working in the skeleton:
   past a back-off or a lease with `ApiFactory.Clock`, and tests that expect a failure at once set `Processing:MaxAttempts` 1. The admin list refetches every 2 s while a
   document is processing (`useAdminDocuments`, `refetchInterval`); e2e uploads wait with `waitUntilProcessed` in `e2e/admin.ts`.
 - Re-indexing (ADR-0002): extraction, chunking and embedding of a stored file live in `DocumentIndexer`
-  (`Extract` by stored format, `IndexAsync`, `CurrentSettings`), shared by `ProcessDocumentJobHandler` and
-  `ReindexDocumentsHandler`, so a new format only needs a branch in `Extract`. `Document.IsOutdated(current)`
+  (`Extract` by stored format, `IndexAsync`, `CurrentSettings`), shared by the `Process` and `Reindex` jobs of
+  `ProcessDocumentJobHandler`, so a new format only needs a branch in `Extract`. `Document.IsOutdated(current)`
   is true for a ready document whose `ProcessedWith` differs from the current embedding model, chunk length
-  or overlap; the admin list returns it as `outdated`. `POST /api/admin/documents/reindex` rebuilds each
-  outdated document from its stored file (`StartReindexing`, then `SaveReindexedAsync` replaces its chunks in
-  one transaction) and returns `{ reindexed, failed }`; a missing or unreadable file ends it `failed` with
-  `fileUnavailable`, without chunks. `OutdatedDocumentsWarning` (hosted service after the migrator) logs a
+  or overlap; the admin list returns it as `outdated`. `POST /api/admin/documents/reindex` (`ReindexDocumentsHandler`)
+  marks each outdated document `processing` (`StartReindexing`) and enqueues a `ProcessingJob.Reindex` with it, then
+  returns **202** `{ queued }` (0 when another request already queued them). The worker's `ProcessDocumentJobHandler`
+  rebuilds it from its stored file and `SaveReindexedAsync` replaces its chunks in one transaction, so chat retrieval
+  (`PassageSearch`, which does not filter by status) keeps answering from the old chunks until then; a missing or
+  unreadable file ends it `failed` with `fileUnavailable`, without chunks, and so does a re-index that fails in every
+  attempt (e.g. `embeddingFailed`, #44). The quiz (`QuizPassages`) only uses ready
+  documents, so it skips a document while it is re-indexed. `OutdatedDocumentsWarning` (hosted service after the migrator) logs a
   warning with the count at startup. A change of embedding dimension still needs a migration. API tests
   in `ReindexTests` run the app twice over one database and storage folder; `ApiFactory.Embeddings` can be
-  replaced to change the model, and `ApiFactory.Logs` messages start with the log level.
+  replaced to change the model, and `ApiFactory.Logs` messages start with the log level. To hold a re-index job while
+  the chat still embeds questions, set `FakeEmbeddingGenerator.Gate` with `Gated` matching only the document's texts.
+  The admin page says how many were queued and the list refreshes while they are processing.
 - Deleting (F2): `DELETE /api/admin/documents/{id}` (`DeleteDocumentHandler`) deletes the row, which
   the database cascades to its chunks and topic links, then the stored file (`IFileStorage.DeleteAsync`).
   A missing document is a 404 problem with `code` `documentNotFound`, also from `GET /api/documents/{id}`
@@ -275,17 +281,20 @@ Notes for working in the skeleton:
   `HumanVerification.PassesAsync(Requester)` passes `Requester.Admin` and checks a `Requester.Visitor`'s base64 solution
   (well-formed, signed, not expired by `TimeProvider`, solved, then marked used through `IUsedChallenges`, in memory in
   Infrastructure until it expires); endpoints build the requester with `HttpContext.Requester(captcha)` and answer a
-  failure with `CaptchaProblems.Failed()` (403, code `captchaFailed`), so other endpoints (the L1 quiz) reuse it.
-  The chat checks it in `AskQuestionHandler.CheckAsync` after validation and the topic, before the daily cap, and the
-  rate-limit permit comes after both. Settings: `Captcha:HmacKey` (required, ≥ 32 characters; the build-time OpenAPI
+  failure with `CaptchaProblems.Failed()` (403, code `captchaFailed`). The chat checks it in
+  `AskQuestionHandler.CheckAsync` after validation and the topic, the quiz in both handlers' `PrepareAsync(requester, …)`
+  after validation and the passages (`QuizRejection.CaptchaFailed`), always before the daily cap, and the rate-limit
+  permit comes after both. Settings: `Captcha:HmacKey` (required, ≥ 32 characters; the build-time OpenAPI
   generator skips its start-up validation), `Captcha:MaxNumber` (default 100 000), `Captcha:ChallengeLifetimeMinutes`
   (default 10); Aspire generates the key and sets `MaxNumber` 10 000. API tests run with `ApiFactory.CaptchaHmacKey`
-  and `MaxNumber` 1000 (`EasyCaptcha = false` for the defaults); every chat request in them sends
-  `CaptchaApi.SolveAsync(client)`, which brute-forces a fetched challenge. The frontend's `features/captcha` module
+  and `MaxNumber` 1000 (`EasyCaptcha = false` for the defaults); every visitor's chat and quiz request in them sends
+  `CaptchaApi.SolveAsync(client)`, which brute-forces a fetched challenge (`CaptchaTests`, `QuizCaptchaTests`). The frontend's `features/captcha` module
   (`createCaptcha`, `useCaptcha`) prepares a solution when the page opens and after each request, attaches it, and on
-  `captchaFailed` retries once with a new one; a second refusal shows `strings.chat.errors.captchaFailed`. The admin
+  `captchaFailed` retries once with a new one; a second refusal shows `strings.chat.errors.captchaFailed` (the quiz:
+  `strings.quiz.errors.captchaFailed`). The chat (`useConversation`) and `QuizPage` send through `useCaptcha`; the admin
   sends none. `solveInWorkers` (altcha-lib's v1 worker via Vite's `?worker`) is mocked in `src/test/setup.ts` (jsdom has
-  no workers); MSW stubs the challenge endpoint (`src/test/captchaHandlers.ts`, also through `stubAnswer`). E2E specs and
+  no workers); MSW stubs the challenge endpoint (`src/test/captchaHandlers.ts`, also through `stubAnswer` and
+  `stubQuizQuestions`, which record each request's `captcha` apart from its body and can refuse the first ones). E2E specs and
   the stream smoke check that call the API directly solve challenges with `e2e/captcha.ts`.
 - Viewer (F3, F4): `GET /api/documents/{id}` (public, `GetDocumentHandler`) gives the details; `/file`
   serves the PDF with range requests. The frontend's `PdfViewer` (`features/viewer`, `react-pdf`,
@@ -360,7 +369,7 @@ Notes for working in the skeleton:
   against `FakeOpenRouterServer` (`ApiFactory.UseRealAiClients`). A question is checked against the cap before it takes a rate-limit permit. The frontend shows
   `dailyCapReached` beside `rateLimited` in `ChatPage`'s `describeError` (`strings.chat.errors`).
 - Quiz (L1, spec #38): `POST /api/quiz/questions` and `POST /api/quiz/evaluations` (`Endpoints/Quiz`), plain JSON,
-  no server state. Each handler has `PrepareAsync` (validation → passages → daily cap, no AI call; returns a `QuizPreparation`
+  no server state. Each handler has `PrepareAsync` (validation → passages → CAPTCHA (L2) → daily cap, no AI call; returns a `QuizPreparation`
   with a `QuizRejection` or the passages), then the endpoint takes a `QuestionRateLimiter` permit, then `GenerateAsync` /
   `EvaluateAsync` (`null` = `providerError`, 502). `GenerateQuizQuestionHandler` picks a random chunk of a ready document
   (`IQuizPassages.PickRandomAsync`, `ORDER BY random()` in `QuizPassages`; with the request's `topicId` only the topic's
