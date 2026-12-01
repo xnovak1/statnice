@@ -153,7 +153,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** A document's details with its exam topics, for the viewer. */
+        /** A document's details with its exam topics, for the viewer, and whether its file can be opened. */
         get: operations["GetDocument"];
         put?: never;
         post?: never;
@@ -172,7 +172,7 @@ export interface paths {
         };
         /**
          * Downloads the document's stored file (a PDF for Word uploads, sanitized HTML for HTML ones) under its uploaded name.
-         * @description Supports range requests, so the viewer loads a large PDF a part at a time.
+         * @description Supports range requests, so the viewer loads a large PDF a part at a time. A ready document has a file to download, and one being re-indexed keeps its file; one whose file processing has not stored yet, or that failed, is 409 documentNotReady (the details' fileAvailable says which).
          */
         get: operations["DownloadDocument"];
         put?: never;
@@ -482,6 +482,24 @@ export interface components {
             state: components["schemas"]["DatabaseStateResponse"];
             /** @description Installed pgvector version, when the database is ready. */
             pgvectorVersion: null | string;
+        };
+        /**
+         * @description A document's details for the viewer (F3, F4): as in the list, and bool DocumentDetailsResponse.FileAvailable, whether its file
+         *     can be opened and downloaded. That is so for a ready document and for one being re-indexed (its stored file stays),
+         *     but not before processing has stored the file after an upload, nor after processing failed (the download is then
+         *     409 `documentNotReady`).
+         */
+        DocumentDetailsResponse: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            originalFormat: components["schemas"]["DocumentFormatResponse"];
+            format: components["schemas"]["DocumentFormatResponse"];
+            status: components["schemas"]["DocumentStatusResponse"];
+            /** Format: date-time */
+            uploadedAt: string;
+            topics: components["schemas"]["TopicResponse"][];
+            fileAvailable: boolean;
         };
         /** @enum {unknown} */
         DocumentFailureResponse: "noExtractableText" | "embeddingFailed" | "fileUnavailable" | "invalidPdf" | "invalidWord" | "invalidHtml" | "conversionFailed" | null;
@@ -848,7 +866,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["DocumentResponse"];
+                    "application/json": components["schemas"]["DocumentDetailsResponse"];
                 };
             };
             /** @description Not Found */
@@ -889,6 +907,15 @@ export interface operations {
             };
             /** @description Not Found */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

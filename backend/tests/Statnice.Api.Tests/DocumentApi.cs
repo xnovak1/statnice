@@ -98,6 +98,9 @@ public static class DocumentApi
 
     public sealed record DocumentBody(Guid Id, string Name, string OriginalFormat, string Format, string Status);
 
+    /// <summary>A document's details for the viewer: whether its file can be opened (<c>/file</c> is 409 otherwise).</summary>
+    public sealed record DocumentDetailsBody(Guid Id, string Name, string Status, bool FileAvailable);
+
     public sealed record AdminDocumentBody(
         Guid Id,
         string Name,

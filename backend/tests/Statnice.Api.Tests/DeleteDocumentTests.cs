@@ -76,6 +76,69 @@ public sealed class DeleteDocumentTests(PostgresFixture postgres)
         Assert.DoesNotContain("Grafy.pdf", sources, StringComparison.Ordinal);
     }
 
+    [Fact]
+    public async Task Deleting_a_document_whose_job_is_running_leaves_no_files_and_the_job_does_nothing()
+    {
+        await using var factory = new ApiFactory(postgres);
+        factory.Embeddings.Gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var admin = await LogInAsync(factory);
+        var upload = await UploadAsync(admin, "Grafy.pdf", TestPdfs.WithText([(12, "A graph has vertices and edges.")]));
+        var id = (await upload.Content.ReadFromJsonAsync<AdminDocumentBody>(Ct))!.Id;
+        // The job has stored the canonical file and is embedding it.
+        await factory.Embeddings.Called.Task.WaitAsync(ProcessingTimeout, Ct);
+
+        Assert.Equal(HttpStatusCode.NoContent, (await admin.DeleteAsync(AdminDocumentUri(id), Ct)).StatusCode);
+        factory.Embeddings.Gate.SetResult();
+
+        await LoggedAsync(factory, $"document {id} finished: Process, documentDeleted");
+        Assert.Empty(factory.StoredFiles());
+        Assert.Empty((await admin.GetFromJsonAsync<List<AdminDocumentBody>>(AdminDocumentsUri, Ct))!);
+        Assert.DoesNotContain(factory.Logs.Messages, m => m.StartsWith("Error Statnice.", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task Deleting_a_document_while_its_job_converts_it_removes_the_file_the_job_stores_afterwards()
+    {
+        var converter = new GatedPdfConverter(TestPdfs.WithText([(12, "A graph has vertices and edges.")]));
+        await using var app = new ApiFactory(postgres);
+        await using var factory = converter.In(app);
+        using var admin = await GatedPdfConverter.LogInAsync(factory);
+        var upload = await UploadAsync(admin, "Grafy.docx", TestWordDocuments.Docx([(12, "A graph has vertices and edges.")]));
+        var id = (await upload.Content.ReadFromJsonAsync<AdminDocumentBody>(Ct))!.Id;
+        await converter.Called.Task.WaitAsync(ProcessingTimeout, Ct);
+
+        Assert.Equal(HttpStatusCode.NoContent, (await admin.DeleteAsync(AdminDocumentUri(id), Ct)).StatusCode);
+        // The job stores the converted PDF only now, after the delete removed the document's files.
+        converter.Gate.SetResult();
+
+        await LoggedAsync(app, $"document {id} finished: Process, documentDeleted");
+        Assert.Empty(app.StoredFiles());
+    }
+
+    [Fact]
+    public async Task Deleting_a_document_whose_job_is_still_queued_removes_the_job_and_the_staged_file()
+    {
+        await using var factory = new ApiFactory(postgres) { Settings = { ["Processing:Concurrency"] = "1" } };
+        factory.Embeddings.Gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var admin = await LogInAsync(factory);
+        var running = await UploadAsync(admin, "Grafy.pdf", TestPdfs.WithText([(12, "A graph has vertices and edges.")]));
+        await factory.Embeddings.Called.Task.WaitAsync(ProcessingTimeout, Ct);
+        // The only worker is busy, so this job waits in the queue.
+        var queued = (await (await UploadAsync(admin, "Matice.pdf", TestPdfs.WithText([(12, "A matrix is an array.")])))
+            .Content.ReadFromJsonAsync<AdminDocumentBody>(Ct))!.Id;
+        Assert.Contains($"staging/{queued:N}.pdf", factory.StoredFiles().Select(ForwardSlashes));
+
+        Assert.Equal(HttpStatusCode.NoContent, (await admin.DeleteAsync(AdminDocumentUri(queued), Ct)).StatusCode);
+
+        Assert.DoesNotContain(factory.StoredFiles(), f => f.Contains($"{queued:N}", StringComparison.Ordinal));
+        factory.Embeddings.Gate.SetResult();
+        var kept = await ProcessedAsync(admin, running);
+        Assert.Equal("ready", kept.Status);
+        Assert.Equal([$"documents/{kept.Id:N}.pdf"], factory.StoredFiles().Select(ForwardSlashes));
+        Assert.Equal([kept.Id], (await admin.GetFromJsonAsync<List<AdminDocumentBody>>(AdminDocumentsUri, Ct))!.Select(d => d.Id));
+        Assert.DoesNotContain(factory.Logs.Messages, m => m.Contains($"document {queued} started", StringComparison.Ordinal));
+    }
+
     private static async Task<List<Guid>> CitedDocumentsAsync(HttpClient client, string question)
     {
         using var request = new HttpRequestMessage(HttpMethod.Post, new Uri("/api/chat", UriKind.Relative))
@@ -96,4 +159,16 @@ public sealed class DeleteDocumentTests(PostgresFixture postgres)
         Assert.Equal("ready", document.Status);
         return document.Id;
     }
+    /// <summary>Waits until the app has logged a message containing <paramref name="text"/>.</summary>
+    private static async Task LoggedAsync(ApiFactory factory, string text)
+    {
+        var deadline = DateTime.UtcNow + ProcessingTimeout;
+        while (!factory.Logs.Messages.Any(m => m.Contains(text, StringComparison.Ordinal)))
+        {
+            Assert.True(DateTime.UtcNow < deadline, $"Nothing containing \"{text}\" was logged within {ProcessingTimeout}.");
+            await Task.Delay(TimeSpan.FromMilliseconds(20), Ct);
+        }
+    }
+
+    private static string ForwardSlashes(string path) => path.Replace('\\', '/');
 }

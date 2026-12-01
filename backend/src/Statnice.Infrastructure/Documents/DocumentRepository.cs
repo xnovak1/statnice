@@ -10,10 +10,23 @@ internal sealed class DocumentRepository(StatniceDbContext db) : IDocumentReposi
     // Saved by ProcessingQueue.EnqueueAsync, in the same SaveChanges as the document's processing job.
     public void Add(Document document) => db.Documents.Add(document);
 
-    public async Task SaveProcessedAsync(Document document, IReadOnlyCollection<Chunk> chunks, CancellationToken cancellationToken)
+    public async Task<bool> SaveProcessedAsync(Document document, IReadOnlyCollection<Chunk> chunks, CancellationToken cancellationToken)
     {
+        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+        // Locking the row makes a concurrent delete wait for this save, or this save see the delete.
+        var locked = await db.Database
+            .SqlQuery<Guid>($"SELECT \"Id\" AS \"Value\" FROM \"Documents\" WHERE \"Id\" = {document.Id} FOR UPDATE")
+            .ToListAsync(cancellationToken);
+        if (locked.Count == 0)
+        {
+            db.ChangeTracker.Clear();
+            return false;
+        }
+
         db.Chunks.AddRange(chunks);
         await db.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+        return true;
     }
 
     public async Task SaveReindexedAsync(Document document, IReadOnlyCollection<Chunk> chunks, CancellationToken cancellationToken)

@@ -11,7 +11,8 @@ public interface IDocumentRepository
     void Add(Document document);
 
     /// <summary>Saves a document's changed status together with the chunks it was split into.</summary>
-    Task SaveProcessedAsync(Document document, IReadOnlyCollection<Chunk> chunks, CancellationToken cancellationToken);
+    /// <returns><c>false</c>, saving nothing, when the document was deleted meanwhile.</returns>
+    Task<bool> SaveProcessedAsync(Document document, IReadOnlyCollection<Chunk> chunks, CancellationToken cancellationToken);
 
     /// <summary>
     /// Saves a re-indexed document's changed status and replaces its chunks with the given ones (none

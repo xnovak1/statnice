@@ -114,6 +114,10 @@ export const strings = {
     loading: 'Načítám dokument…',
     /** The document is gone (the admin deleted it), e.g. an old citation or link from the history. */
     deleted: 'Tento dokument byl smazán, a proto ho už nelze zobrazit.',
+    /** The document was uploaded but is still being processed in the background (L3), so it has no file to show yet. */
+    processing: 'Tento dokument se ještě zpracovává, a proto ho zatím nelze zobrazit.',
+    /** Processing the document failed, so it has no file to show. */
+    failed: 'Tento dokument se nepodařilo zpracovat, a proto ho nelze zobrazit.',
     loadFailed: 'Dokument se nepodařilo načíst. Zkuste to prosím znovu.',
     fileFailed: 'Dokument se nepodařilo zobrazit. Můžete si ho stáhnout.',
     page: (pageNumber: number) => `Strana ${pageNumber}`,

@@ -201,6 +201,26 @@ describe('ChatPage', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   })
 
+  it('says the cited document has no file to show instead of opening it', async () => {
+    stubAuth({ loggedInAs: null })
+    stubPdf.reset()
+    stubDocument([{ ...readyDocument, status: 'failed', failure: 'fileUnavailable' }])
+    stubAnswer([delta('Matice je pole čísel [1].'), citations([matrixCitation]), done])
+    renderApp('/chat')
+    await ask('Co je matice?')
+
+    await userEvent.click(
+      await within(answer()).findByRole('button', { name: 'Otevřít Lineární algebra.pdf, s. 3' }),
+    )
+
+    const viewer = await screen.findByRole('dialog', { name: 'Lineární algebra.pdf, s. 3' })
+    expect(await within(viewer).findByRole('alert')).toHaveTextContent(
+      'Tento dokument se nepodařilo zpracovat, a proto ho nelze zobrazit.',
+    )
+    expect(stubPdf.opened).toEqual([])
+    expect(within(viewer).queryByRole('link', { name: /Stáhnout/ })).not.toBeInTheDocument()
+  })
+
   it('makes a chip clickable only once its citation has arrived', async () => {
     stubAuth({ loggedInAs: null })
     const stream = stubAnswer([delta('Matice [1].'), citations([matrixCitation]), done], {

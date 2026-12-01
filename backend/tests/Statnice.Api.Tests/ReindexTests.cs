@@ -177,7 +177,7 @@ public sealed class ReindexTests(PostgresFixture postgres) : IDisposable
     }
 
     [Fact]
-    public async Task Re_indexed_documents_are_processing_and_answers_use_their_old_chunks_until_the_job_replaces_them()
+    public async Task Re_indexed_documents_are_processing_and_answers_and_the_viewer_use_their_old_chunks_and_file_until_the_job_replaces_them()
     {
         const string text = "A graph has vertices and edges joined in pairs.";
         Guid id;
@@ -203,6 +203,13 @@ public sealed class ReindexTests(PostgresFixture postgres) : IDisposable
         await answer.Content.ReadAsStringAsync(Ct);
         var prompt = string.Join("\n", after.Chat.Prompt.Select(m => m.Text));
         Assert.Contains(text, prompt, StringComparison.Ordinal);
+        // Its stored file is still the document's file, so citations of the old chunks open and download it.
+        using var visitor = after.CreateBrowserClient();
+        var details = await visitor.GetFromJsonAsync<DocumentDetailsBody>(DocumentUri(id), Ct);
+        Assert.Equal(("processing", true), (details!.Status, details.FileAvailable));
+        var download = await visitor.GetAsync(FileUri(id), Ct);
+        Assert.Equal(HttpStatusCode.OK, download.StatusCode);
+        Assert.Equal("application/pdf", download.Content.Headers.ContentType?.MediaType);
 
         after.Embeddings.Gate.SetResult();
         Assert.Equal("ready", (await WaitUntilProcessedAsync(client, id)).Status);

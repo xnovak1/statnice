@@ -14,9 +14,9 @@ the basis of uploaded school coursework**, using Retrieval-Augmented Generation 
 > follow-ups with browser chat history (issue #17), HTML documents (issue #21), the per-IP question limit (issue #18) and
 > asynchronous processing through a persistent queue (issue #43): the admin
 > manages exam topics, uploads PDFs, HTML pages (sanitized) and Word files (converted to PDF by
-> Gotenberg) with their topics, deletes documents after confirming and re-indexes those processed with old settings; uploads are
+> Gotenberg) with their topics, deletes documents after confirming (also while processing, issue #46) and re-indexes those processed with old settings; uploads are
 > queued and converted, extracted, chunked and embedded by a background worker, which also re-indexes (issue #45); visitors list them, filter the list by one topic, open them in the viewer (PDF, or HTML in a
-> sandboxed frame) and download them, and
+> sandboxed frame) and download them once their file is stored (a re-indexed one stays available), and
 > chat on `/chat`, optionally limited to one exam topic, with follow-up questions answered over SSE with citations that open the cited
 > passage highlighted; conversations are kept only in the browser, listed in a history sidebar; each visitor's
 > address may ask 20 questions per hour (the admin is not limited), and a daily cap on AI cost (issue #19)
@@ -218,12 +218,23 @@ Notes for working in the skeleton:
   replaced to change the model, and `ApiFactory.Logs` messages start with the log level. To hold a re-index job while
   the chat still embeds questions, set `FakeEmbeddingGenerator.Gate` with `Gated` matching only the document's texts.
   The admin page says how many were queued and the list refreshes while they are processing.
-- Deleting (F2): `DELETE /api/admin/documents/{id}` (`DeleteDocumentHandler`) deletes the row, which
-  the database cascades to its chunks and topic links, then the stored file (`IFileStorage.DeleteAsync`).
-  A missing document is a 404 problem with `code` `documentNotFound`, also from `GET /api/documents/{id}`
-  and `/file`; the frontend shows `strings.viewer.deleted` on `DocumentPage` and in `CitationViewer`
-  (which checks the document's details before loading the PDF). The admin page confirms in a Radix
-  Dialog with `role="alertdialog"`. API tests check the stored files with `ApiFactory.StoredFiles()`.
+- Deleting (F2, L3): `DELETE /api/admin/documents/{id}` (`DeleteDocumentHandler`) deletes the row, which
+  the database cascades to its chunks, topic links and processing job, then the stored and staged files
+  (`IFileStorage.DeleteAsync`, a no-op for a missing file or folder). A document may be deleted while processing:
+  `IDocumentRepository.SaveProcessedAsync` locks the document's row (`FOR UPDATE`) and returns `false` when it is
+  gone, and the job then deletes the files it may have stored after the delete and finishes as `documentDeleted`
+  (rows go before files on both sides, so nothing is left whatever the order). A missing document is a 404 problem
+  with `code` `documentNotFound`, also from `GET /api/documents/{id}` and `/file`. Only the canonical file is ever
+  served, once stored (`DocumentFiles.OpenServableAsync`): `/file` of a failed document, or of one whose upload
+  processing has not stored it yet, is 409 `documentNotReady` (`GetDocumentFileHandler` → `DocumentFileResult`), so the
+  staged original is never served; a document being re-indexed is `processing` but keeps its file, which its old chunks'
+  citations open. The details (`DocumentDetailsResponse`) say so in `fileAvailable`; the frontend's `unavailableMessage`
+  (`useDocument.ts`) gives `strings.viewer.deleted`, `processing` or `failed` on `DocumentPage` and in `CitationViewer`
+  (which checks the document's details before loading the file). The admin page confirms in a Radix Dialog with
+  `role="alertdialog"`. API tests check the stored files with `ApiFactory.StoredFiles()`; `DeleteDocumentTests` hold a
+  job up with `FakeEmbeddingGenerator.Gate` or `GatedPdfConverter` (`converter.In(factory)`, before the file is stored)
+  and wait for its `finished` log line. MSW's `stubDocument` makes a processing document's file available unless it is
+  `uploadedDocument` (a re-index otherwise).
 - Chat (F1, F4, F5): `POST /api/chat` validates the question (`AskQuestionHandler.Check`, 400 problem
   with a `code`), then streams SSE `delta`* → `citations` → `done`, or `error` (`providerError`) and
   nothing after. `AskQuestionHandler` embeds the question, takes `Retrieval:TopK` chunks from

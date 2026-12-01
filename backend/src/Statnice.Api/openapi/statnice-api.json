@@ -242,7 +242,7 @@
         "tags": [
           "Documents"
         ],
-        "summary": "A document's details with its exam topics, for the viewer.",
+        "summary": "A document's details with its exam topics, for the viewer, and whether its file can be opened.",
         "operationId": "GetDocument",
         "parameters": [
           {
@@ -261,7 +261,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/DocumentResponse"
+                  "$ref": "#/components/schemas/DocumentDetailsResponse"
                 }
               }
             }
@@ -285,7 +285,7 @@
           "Documents"
         ],
         "summary": "Downloads the document's stored file (a PDF for Word uploads, sanitized HTML for HTML ones) under its uploaded name.",
-        "description": "Supports range requests, so the viewer loads a large PDF a part at a time.",
+        "description": "Supports range requests, so the viewer loads a large PDF a part at a time. A ready document has a file to download, and one being re-indexed keeps its file; one whose file processing has not stored yet, or that failed, is 409 documentNotReady (the details' fileAvailable says which).",
         "operationId": "DownloadDocument",
         "parameters": [
           {
@@ -307,6 +307,16 @@
           },
           "404": {
             "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -1345,6 +1355,51 @@
             "description": "Installed pgvector version, when the database is ready."
           }
         }
+      },
+      "DocumentDetailsResponse": {
+        "required": [
+          "id",
+          "name",
+          "originalFormat",
+          "format",
+          "status",
+          "uploadedAt",
+          "topics",
+          "fileAvailable"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "originalFormat": {
+            "$ref": "#/components/schemas/DocumentFormatResponse"
+          },
+          "format": {
+            "$ref": "#/components/schemas/DocumentFormatResponse"
+          },
+          "status": {
+            "$ref": "#/components/schemas/DocumentStatusResponse"
+          },
+          "uploadedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "topics": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TopicResponse"
+            }
+          },
+          "fileAvailable": {
+            "type": "boolean"
+          }
+        },
+        "description": "A document's details for the viewer (F3, F4): as in the list, and bool DocumentDetailsResponse.FileAvailable, whether its file\ncan be opened and downloaded. That is so for a ready document and for one being re-indexed (its stored file stays),\nbut not before processing has stored the file after an upload, nor after processing failed (the download is then\n409 `documentNotReady`)."
       },
       "DocumentFailureResponse": {
         "enum": [

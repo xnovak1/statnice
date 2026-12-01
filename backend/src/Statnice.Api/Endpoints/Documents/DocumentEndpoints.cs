@@ -20,7 +20,7 @@ internal static class DocumentEndpoints
         documents.MapGet("/{id:guid}", GetAsync)
             .WithName("GetDocument")
             .ProducesProblem(StatusCodes.Status404NotFound)
-            .WithSummary("A document's details with its exam topics, for the viewer.");
+            .WithSummary("A document's details with its exam topics, for the viewer, and whether its file can be opened.");
 
         documents.MapGet("/{id:guid}/file", DownloadAsync)
             .WithName("DownloadDocument")
@@ -28,8 +28,12 @@ internal static class DocumentEndpoints
             .Produces(StatusCodes.Status206PartialContent, contentType: "application/pdf")
             .Produces(StatusCodes.Status200OK, contentType: "text/html")
             .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict)
             .WithSummary("Downloads the document's stored file (a PDF for Word uploads, sanitized HTML for HTML ones) under its uploaded name.")
-            .WithDescription("Supports range requests, so the viewer loads a large PDF a part at a time.");
+            .WithDescription(
+                "Supports range requests, so the viewer loads a large PDF a part at a time. A ready document has a file to "
+                + "download, and one being re-indexed keeps its file; one whose file processing has not stored yet, or that failed, is "
+                + "409 documentNotReady (the details' fileAvailable says which).");
 
         return routes;
     }
@@ -94,18 +98,21 @@ internal static class DocumentEndpoints
         Guid? topicId, ListDocumentsHandler handler, CancellationToken cancellationToken) =>
         (await handler.HandleAsync(topicId, cancellationToken)).Select(d => d.ToResponse());
 
-    private static async Task<Results<Ok<DocumentResponse>, ProblemHttpResult>> GetAsync(
+    private static async Task<Results<Ok<DocumentDetailsResponse>, ProblemHttpResult>> GetAsync(
         Guid id, GetDocumentHandler handler, CancellationToken cancellationToken) =>
-        await handler.HandleAsync(id, cancellationToken) is { } document
-            ? TypedResults.Ok(document.ToResponse())
+        await handler.HandleAsync(id, cancellationToken) is { } details
+            ? TypedResults.Ok(details.ToResponse())
             : DocumentNotFound();
 
     private static async Task<Results<FileStreamHttpResult, ProblemHttpResult>> DownloadAsync(
         Guid id, GetDocumentFileHandler handler, HttpResponse response, CancellationToken cancellationToken)
     {
-        if (await handler.HandleAsync(id, cancellationToken) is not { } file)
+        var result = await handler.HandleAsync(id, cancellationToken);
+        if (result is not DocumentFileResult.Found(var file))
         {
-            return DocumentNotFound();
+            return result is DocumentFileResult.NotReady
+                ? Rejected(StatusCodes.Status409Conflict, DocumentErrorCodes.DocumentNotReady, "The document has no file yet: it is still being processed, or processing failed.")
+                : DocumentNotFound();
         }
 
         if (file.IsHtml)

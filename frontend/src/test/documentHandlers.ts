@@ -125,12 +125,20 @@ export const documentNotFound = () =>
     { status: 404, headers: { 'Content-Type': 'application/problem+json' } },
   )
 
-/** Stubs one document's details (`GET /api/documents/:id`): those in `documents`, 404 for the rest. */
+/**
+ * Stubs one document's details (`GET /api/documents/:id`): those in `documents`, 404 for the rest. Like the backend,
+ * a document's file is available unless it failed, or is processing after an upload (`uploadedDocument`'s id);
+ * a processing document with another id stands for one being re-indexed, which keeps its file.
+ */
 export function stubDocument(documents: AdminDocument[]) {
   server.use(
     http.get('/api/documents/:id', ({ params }) => {
       const document = documents.find((d) => d.id === params.id)
-      return document === undefined ? documentNotFound() : HttpResponse.json(toPublic(document))
+      if (document === undefined) return documentNotFound()
+      const fileAvailable =
+        document.status === 'ready' ||
+        (document.status === 'processing' && document.id !== uploadedDocument.id)
+      return HttpResponse.json({ ...toPublic(document), fileAvailable })
     }),
   )
 }

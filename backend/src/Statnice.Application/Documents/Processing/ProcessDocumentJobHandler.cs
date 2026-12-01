@@ -78,7 +78,16 @@ public sealed partial class ProcessDocumentJobHandler(
         }
 
         var chunks = await StoreAndIndexAsync(document, cancellationToken);
-        await documents.SaveProcessedAsync(document, chunks, cancellationToken);
+        if (!await documents.SaveProcessedAsync(document, chunks, cancellationToken))
+        {
+            // The admin deleted the document while it was processed. The delete removed the files it found, but this
+            // job may have stored the canonical file after that; the rows go before the files, so removing them now
+            // leaves nothing behind whatever the order.
+            await files.DeleteAsync(DocumentFiles.StorageKey(document), CancellationToken.None);
+            await files.DeleteAsync(DocumentFiles.StagingKey(document), CancellationToken.None);
+            return "documentDeleted";
+        }
+
         return document.Failure is { } failure ? $"{document.Status} ({failure})" : document.Status.ToString();
     }
 

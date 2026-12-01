@@ -27,7 +27,15 @@ internal sealed class LocalFileStorage(IOptions<StorageOptions> options) : IFile
 
     public Task DeleteAsync(string key, CancellationToken cancellationToken)
     {
-        File.Delete(PathFor(key));
+        try
+        {
+            File.Delete(PathFor(key));
+        }
+        catch (DirectoryNotFoundException)
+        {
+            // Nothing was ever stored in that folder, e.g. a document deleted before processing stored its file.
+        }
+
         return Task.CompletedTask;
     }
 

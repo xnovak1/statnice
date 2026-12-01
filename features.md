@@ -65,6 +65,8 @@ The admin can upload new documents and delete existing ones.
   longer uses or cites it. The admin confirms the delete in a dialog first.
 - Opening a deleted document, e.g. from an old citation, shows a clear message that it was
   deleted instead of a broken viewer.
+- A document can be deleted while it is still processing; its pending job then does nothing
+  and no file of it is left behind (see L3).
 - Unsupported files, files over the size limit and unknown topics are rejected at once with a
   clear error message; a file that turns out unreadable (invalid PDF, Word or HTML), that Gotenberg
   cannot convert, or that has no text ends *failed* with a clear reason.
@@ -90,7 +92,10 @@ Every user can browse the uploaded documents, open them in the app, and download
 - The document list can be filtered by exam topic (see F6).
 - Each document can be opened in the app (PDF and HTML viewer). HTML documents are shown in a
   sandboxed frame where scripts cannot run.
-- Each document can be downloaded (Word documents are downloaded as the converted PDF).
+- Each document can be downloaded once its file is stored (Word documents are downloaded as the
+  converted PDF). A document whose upload is still being processed before that, or whose
+  processing failed, cannot be opened or downloaded (`documentNotReady`, 409); the viewer says
+  so in Czech instead. A document being re-indexed keeps its file and stays viewable.
 
 ## F4 – Answers always cite their sources; citations are clickable
 
@@ -297,9 +302,18 @@ once (202). The admin never has to wait for processing to finish.
 - The log has a line when a job starts and finishes, with the job id, document id, kind and
   outcome, never the document's text.
 
+**Delivered (issue #46)**
+- The admin can delete a document that is still processing: its queued job goes with it, and
+  a job already running finds no document when it saves, completes as a no-op (logged as
+  `documentDeleted`) and deletes the staged and canonical files, so nothing is left behind.
+- Downloading a document whose file processing has not stored yet, or whose processing failed,
+  is 409 `documentNotReady`; the staged original is never served. The details carry
+  `fileAvailable`, and the viewer (document page and citation dialog) shows a Czech message
+  instead of loading the file. A document being re-indexed keeps its stored file, so its
+  details, download and viewer keep working while its old chunks answer questions.
+
 **Still to come**
-- Leases renewed while a job runs and retries of transient failures (#44), deleting a
-  document while it is processing and `documentNotReady` for visitors (#46).
+- Leases renewed while a job runs and retries of transient failures (#44).
 
 ---
 

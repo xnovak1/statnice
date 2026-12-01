@@ -186,10 +186,15 @@ internal sealed class InMemoryDocuments : IDocumentRepository
 
     public void Add(Document document) => Pending.Add(document);
 
-    public Task SaveProcessedAsync(Document document, IReadOnlyCollection<Chunk> chunks, CancellationToken cancellationToken)
+    public Task<bool> SaveProcessedAsync(Document document, IReadOnlyCollection<Chunk> chunks, CancellationToken cancellationToken)
     {
+        if (!Stored.ContainsKey(document.Id))
+        {
+            return Task.FromResult(false);
+        }
+
         Chunks[document.Id] = chunks;
-        return Task.CompletedTask;
+        return Task.FromResult(true);
     }
 
     public Task SaveReindexedAsync(Document document, IReadOnlyCollection<Chunk> chunks, CancellationToken cancellationToken) =>
