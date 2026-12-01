@@ -23,7 +23,7 @@ public sealed partial class GenerateQuizQuestionHandler(
     IQuizPassages quizPassages,
     IExamTopicRepository topics,
     IChatClient chatClient,
-    HumanVerification humanVerification,
+    AiRequestGuard guard,
     DailyCostCap costCap,
     IOptions<QuizOptions> options,
     Random random,
@@ -57,19 +57,7 @@ public sealed partial class GenerateQuizQuestionHandler(
             return QuizPreparation.Rejected(QuizRejection.NoPassages);
         }
 
-        if (!await humanVerification.PassesAsync(requester, cancellationToken))
-        {
-            return QuizPreparation.Rejected(QuizRejection.CaptchaFailed);
-        }
-
-        var spending = await costCap.CheckAsync(cancellationToken);
-        if (spending.IsReached)
-        {
-            costCap.LogRefused(spending);
-            return QuizPreparation.Rejected(QuizRejection.DailyCapReached);
-        }
-
-        return QuizPreparation.Ready(passages);
+        return QuizPreparation.Guarded(await guard.CheckAsync(requester, cancellationToken), passages);
     }
 
     /// <summary>

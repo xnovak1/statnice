@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Http.HttpResults;
 using Statnice.Api.Endpoints.Captcha;
 using Statnice.Api.RateLimiting;
 using Statnice.Application.Chat;
+using static Statnice.Api.Endpoints.AiRequestProblems;
 
 namespace Statnice.Api.Endpoints.Chat;
 
@@ -47,24 +48,21 @@ internal static class ChatEndpoints
         switch (await handler.CheckAsync(asked, context.RequestAborted))
         {
             case QuestionRejection.Empty:
-                return Rejected(QuestionRejectionCodes.EmptyQuestion, "Type a question.");
+                return Problem(QuestionRejectionCodes.EmptyQuestion, "Type a question.");
             case QuestionRejection.TooLong:
-                return Rejected(
+                return Problem(
                     QuestionRejectionCodes.QuestionTooLong,
                     $"The question is longer than {AskQuestionHandler.MaxQuestionLength} characters.");
             case QuestionRejection.UnknownTopic:
-                return Rejected(QuestionRejectionCodes.UnknownTopic, "There is no such topic.");
+                return UnknownTopic();
             case QuestionRejection.InvalidHistory:
-                return Rejected(
+                return Problem(
                     QuestionRejectionCodes.InvalidHistory,
                     $"The conversation has more than {AskQuestionHandler.MaxHistoryTurns} earlier turns, or one that is empty or too long.");
             case QuestionRejection.CaptchaFailed:
                 return CaptchaProblems.Failed();
             case QuestionRejection.DailyCapReached:
-                return Rejected(
-                    QuestionRejectionCodes.DailyCapReached,
-                    "Today's AI cost has reached the daily cap. Questions are answered again after midnight (Europe/Prague).",
-                    StatusCodes.Status429TooManyRequests);
+                return DailyCapReached();
         }
 
         // Last, so that only questions that are going to be answered use up the address's limit.
@@ -98,10 +96,4 @@ internal static class ChatEndpoints
             };
         }
     }
-
-    private static ProblemHttpResult Rejected(string code, string title, int statusCode = StatusCodes.Status400BadRequest) =>
-        TypedResults.Problem(
-            statusCode: statusCode,
-            title: title,
-            extensions: new Dictionary<string, object?> { ["code"] = code });
 }

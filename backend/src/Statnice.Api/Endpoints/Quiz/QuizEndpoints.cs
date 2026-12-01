@@ -3,6 +3,7 @@ using Statnice.Api.Endpoints.Captcha;
 using Statnice.Api.Endpoints.Chat;
 using Statnice.Api.RateLimiting;
 using Statnice.Application.Quiz;
+using static Statnice.Api.Endpoints.AiRequestProblems;
 
 namespace Statnice.Api.Endpoints.Quiz;
 
@@ -121,26 +122,17 @@ internal static class QuizEndpoints
             $"The answer is longer than {EvaluateQuizAnswerHandler.MaxAnswerLength} characters."),
         QuizRejection.InvalidQuiz => Problem(
             QuizRejectionCodes.InvalidQuiz, "The quiz question or its chunk ids are not ones the quiz returned."),
-        QuizRejection.UnknownTopic => Problem(QuestionRejectionCodes.UnknownTopic, "There is no such topic."),
+        QuizRejection.UnknownTopic => UnknownTopic(),
         QuizRejection.NoPassages => Problem(
             QuizRejectionCodes.NoPassages, "There is no ready document to ask about.", StatusCodes.Status409Conflict),
         QuizRejection.SourcesGone => Problem(
             QuizRejectionCodes.QuizSourcesGone,
             "A passage of the question no longer exists; ask for a new question.",
             StatusCodes.Status409Conflict),
-        QuizRejection.DailyCapReached => Problem(
-            QuestionRejectionCodes.DailyCapReached,
-            "Today's AI cost has reached the daily cap. The quiz is available again after midnight (Europe/Prague).",
-            StatusCodes.Status429TooManyRequests),
+        QuizRejection.DailyCapReached => DailyCapReached(),
         _ => throw new InvalidOperationException($"Unexpected quiz rejection {rejection}."),
     };
 
     private static ProblemHttpResult ProviderError() =>
         Problem(QuizRejectionCodes.ProviderError, "The AI provider failed; try again.", StatusCodes.Status502BadGateway);
-
-    private static ProblemHttpResult Problem(string code, string title, int statusCode = StatusCodes.Status400BadRequest) =>
-        TypedResults.Problem(
-            statusCode: statusCode,
-            title: title,
-            extensions: new Dictionary<string, object?> { ["code"] = code });
 }

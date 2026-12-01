@@ -297,10 +297,11 @@ Notes for working in the skeleton:
   `HumanVerification.PassesAsync(Requester)` passes `Requester.Admin` and checks a `Requester.Visitor`'s base64 solution
   (well-formed, signed, not expired by `TimeProvider`, solved, then marked used through `IUsedChallenges`, in memory in
   Infrastructure until it expires); endpoints build the requester with `HttpContext.Requester(captcha)` and answer a
-  failure with `CaptchaProblems.Failed()` (403, code `captchaFailed`). The chat checks it in
-  `AskQuestionHandler.CheckAsync` after validation and the topic, the quiz in both handlers' `PrepareAsync(requester, …)`
-  after validation and the passages (`QuizRejection.CaptchaFailed`), always before the daily cap, and the rate-limit
-  permit comes after both. Settings: `Captcha:HmacKey` (required, ≥ 32 characters; the build-time OpenAPI
+  failure with `CaptchaProblems.Failed()` (403, code `captchaFailed`). `AiRequestGuard` (Application `Usage`) runs the
+  CAPTCHA and then the daily cap in one place: the chat in `AskQuestionHandler.CheckAsync` after validation and the topic,
+  the quiz in both handlers' `PrepareAsync(requester, …)` after validation and the passages
+  (`QuizPreparation.Guarded`), and the rate-limit permit comes after it. The rejections the chat and the quiz share
+  (`unknownTopic`, `dailyCapReached`) are built by `AiRequestProblems` in the API. Settings: `Captcha:HmacKey` (required, ≥ 32 characters; the build-time OpenAPI
   generator skips its start-up validation), `Captcha:MaxNumber` (default 100 000), `Captcha:ChallengeLifetimeMinutes`
   (default 10); Aspire generates the key and sets `MaxNumber` 10 000. API tests run with `ApiFactory.CaptchaHmacKey`
   and `MaxNumber` 1000 (`EasyCaptcha = false` for the defaults); every visitor's chat and quiz request in them sends

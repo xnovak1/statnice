@@ -119,6 +119,7 @@ internal static class StatniceRegistration
         }
         builder.Services.AddScoped<IssueChallengeHandler>();
         builder.Services.AddScoped<HumanVerification>();
+        builder.Services.AddScoped<AiRequestGuard>();
     }
 
     private static void AddTopicUseCases(this WebApplicationBuilder builder)

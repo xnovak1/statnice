@@ -19,7 +19,7 @@ namespace Statnice.Application.Quiz;
 public sealed partial class EvaluateQuizAnswerHandler(
     IQuizPassages quizPassages,
     IChatClient chatClient,
-    HumanVerification humanVerification,
+    AiRequestGuard guard,
     DailyCostCap costCap,
     IOptions<QuizOptions> options,
     ILogger<EvaluateQuizAnswerHandler> logger)
@@ -84,20 +84,9 @@ public sealed partial class EvaluateQuizAnswerHandler(
             return QuizPreparation.Rejected(QuizRejection.SourcesGone);
         }
 
-        if (!await humanVerification.PassesAsync(requester, cancellationToken))
-        {
-            return QuizPreparation.Rejected(QuizRejection.CaptchaFailed);
-        }
-
-        var spending = await costCap.CheckAsync(cancellationToken);
-        if (spending.IsReached)
-        {
-            costCap.LogRefused(spending);
-            return QuizPreparation.Rejected(QuizRejection.DailyCapReached);
-        }
-
         // Numbered in the order the question was generated with, so [n] means the same passage both times.
-        return QuizPreparation.Ready([.. ids.Select(id => found.Single(p => p.Chunk.Id == id))]);
+        return QuizPreparation.Guarded(
+            await guard.CheckAsync(requester, cancellationToken), [.. ids.Select(id => found.Single(p => p.Chunk.Id == id))]);
     }
 
     /// <summary>

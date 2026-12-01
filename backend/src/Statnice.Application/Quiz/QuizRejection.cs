@@ -1,4 +1,5 @@
 using Statnice.Application.Chat;
+using Statnice.Application.Usage;
 
 namespace Statnice.Application.Quiz;
 
@@ -55,4 +56,12 @@ public sealed record QuizPreparation
     public static QuizPreparation Rejected(QuizRejection rejection) => new(rejection, []);
 
     public static QuizPreparation Ready(IReadOnlyList<RetrievedPassage> passages) => new(null, passages);
+
+    /// <summary>Ready with the passages, unless <see cref="AiRequestGuard"/> refused the request.</summary>
+    public static QuizPreparation Guarded(AiRequestRefusal? refusal, IReadOnlyList<RetrievedPassage> passages) => refusal switch
+    {
+        AiRequestRefusal.CaptchaFailed => Rejected(QuizRejection.CaptchaFailed),
+        AiRequestRefusal.DailyCapReached => Rejected(QuizRejection.DailyCapReached),
+        _ => Ready(passages),
+    };
 }

@@ -2,7 +2,6 @@ using System.Runtime.CompilerServices;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
-using Statnice.Application.Captcha;
 using Statnice.Application.Topics;
 using Statnice.Application.Usage;
 using Statnice.Domain.Usage;
@@ -24,7 +23,7 @@ public sealed partial class AskQuestionHandler(
     IPassageSearch passageSearch,
     IExamTopicRepository topics,
     IChatClient chatClient,
-    HumanVerification humanVerification,
+    AiRequestGuard guard,
     DailyCostCap costCap,
     IOptions<RetrievalOptions> retrievalOptions,
     ILogger<AskQuestionHandler> logger)
@@ -64,19 +63,12 @@ public sealed partial class AskQuestionHandler(
             return QuestionRejection.UnknownTopic;
         }
 
-        if (!await humanVerification.PassesAsync(asked.Requester, cancellationToken))
+        return await guard.CheckAsync(asked.Requester, cancellationToken) switch
         {
-            return QuestionRejection.CaptchaFailed;
-        }
-
-        var spending = await costCap.CheckAsync(cancellationToken);
-        if (spending.IsReached)
-        {
-            costCap.LogRefused(spending);
-            return QuestionRejection.DailyCapReached;
-        }
-
-        return null;
+            AiRequestRefusal.CaptchaFailed => QuestionRejection.CaptchaFailed,
+            AiRequestRefusal.DailyCapReached => QuestionRejection.DailyCapReached,
+            _ => null,
+        };
     }
 
     private static bool IsValid(IReadOnlyList<ConversationTurn?> history) =>
