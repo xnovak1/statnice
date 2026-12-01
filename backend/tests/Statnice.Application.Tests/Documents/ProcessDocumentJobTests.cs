@@ -329,7 +329,8 @@ public sealed class ProcessDocumentJobTests
 
     private ProcessDocumentJobHandler Handler(FakeEmbeddings? embeddings = null, int maxAttempts = 3, int leaseMinutes = 15) =>
         new(
-            _queue, _documents, _files, new LineExtractor(), _converter, DocumentFakes.Indexer(Now, embeddings), _clock,
+            _queue, _documents, _files, new DocumentFormats(new LineExtractor(), new LineExtractor(), _converter),
+            DocumentFakes.Indexer(Now, embeddings), _clock,
             Options.Create(new ProcessingOptions { PollIntervalSeconds = 2, Concurrency = 1, LeaseMinutes = leaseMinutes, MaxAttempts = maxAttempts }),
             NullLogger<ProcessDocumentJobHandler>.Instance);
 }

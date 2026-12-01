@@ -24,8 +24,6 @@ internal static class DocumentFakes
         var costCap = new DailyCostCap(
             new NullLedger(), Options.Create(new CostCapOptions { DailyLimit = 1m }), clock, NullLogger<DailyCostCap>.Instance);
         return new DocumentIndexer(
-            new LineExtractor(),
-            new LineExtractor(),
             new Chunker(new WordCounter()),
             embeddings ?? new FakeEmbeddings(),
             costCap,

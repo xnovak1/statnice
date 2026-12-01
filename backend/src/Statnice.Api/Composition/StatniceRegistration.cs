@@ -79,6 +79,7 @@ internal static class StatniceRegistration
         builder.Services.AddSingleton<IValidateOptions<ProcessingOptions>, ProcessingOptionsValidator>();
 
         builder.Services.AddSingleton<Chunker>();
+        builder.Services.AddScoped<DocumentFormats>();
         builder.Services.AddScoped<DocumentIndexer>();
         builder.Services.AddScoped<OutdatedDocuments>();
         builder.Services.AddScoped<ListAdminDocumentsHandler>();
