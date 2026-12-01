@@ -66,7 +66,7 @@ first added, then pin it.
 | Cost cap (F9)          | Own table summing OpenRouter's per-request `cost`; credit limit on the OpenRouter key as a backstop |
 | CAPTCHA (L2)           | Self-hosted ALTCHA proof-of-work: challenges signed with BCL SHA-256/HMAC, solved by `altcha-lib` (v1) in Web Workers ([ADR-0008](./docs/adr/0008-captcha-by-self-hosted-proof-of-work-altcha.md)) |
 | File storage           | Files on a Docker volume behind a storage interface; metadata in Postgres |
-| Background processing (L3) | `ProcessingJobs` table in Postgres behind `IProcessingQueue`, claimed with `FOR UPDATE SKIP LOCKED` under a lease, run by a hosted `BackgroundService` ([ADR-0009](./docs/adr/0009-persistent-processing-queue-in-postgresql.md)) |
+| Background processing (L3) | `ProcessingJobs` table in Postgres behind `IProcessingJobs`, claimed with `FOR UPDATE SKIP LOCKED` under a lease, run by a hosted `BackgroundService` ([ADR-0009](./docs/adr/0009-persistent-processing-queue-in-postgresql.md)) |
 | Configuration          | Options pattern with `ValidateOnStart`; secrets via env vars / Aspire parameters / user-secrets; `.env.example` lists every key |
 | Logging                | OpenTelemetry via ServiceDefaults (Aspire dashboard locally), structured console logs in production; never log question text |
 | Tests                  | xUnit, `WebApplicationFactory`, Testcontainers (`pgvector/pgvector` image); AI provider faked at its port; NetArchTest for the dependency rule |
@@ -107,7 +107,7 @@ it in dependency injection (composition root).
 | Project                   | Contains                                                         | May depend on |
 |---------------------------|------------------------------------------------------------------|---------------|
 | `Statnice.Domain`         | Entities and value objects (Document, Chunk, ExamTopic, Citation, …) and their invariants; no framework code | nothing |
-| `Statnice.Application`    | Use cases (ask a question, generate/evaluate a quiz question, upload/delete a document, manage topics, re-index, issue/verify CAPTCHA challenges), ports (interfaces such as `IDocumentRepository`, `IFileStorage`, `IPdfConverter`, `IPdfTextExtractor`, `IHtmlTextExtractor`, `IUsageLedger`, `IQuizPassages`, `IUsedChallenges`, `IProcessingQueue`), the chunker and citation mapping | Domain, `Microsoft.Extensions.AI.Abstractions`, `Microsoft.Extensions.Logging.Abstractions`, `Microsoft.Extensions.Options` |
+| `Statnice.Application`    | Use cases (ask a question, generate/evaluate a quiz question, upload/delete a document, manage topics, re-index, issue/verify CAPTCHA challenges), ports (interfaces such as `IDocumentRepository`, `IFileStorage`, `IPdfConverter`, `IPdfTextExtractor`, `IHtmlTextExtractor`, `IUsageLedger`, `IQuizPassages`, `IUsedChallenges`, `IProcessingJobs`), the chunker and citation mapping | Domain, `Microsoft.Extensions.AI.Abstractions`, `Microsoft.Extensions.Logging.Abstractions`, `Microsoft.Extensions.Options` |
 | `Statnice.Infrastructure` | Adapters for the ports: EF Core `DbContext`, migrations and pgvector, ASP.NET Identity stores, OpenRouter clients, PdfPig, AngleSharp/HtmlSanitizer, Gotenberg client, file storage on the volume, the processing queue and its worker | Application, Domain |
 | `Statnice.Api`            | Minimal API endpoints, request/response contracts, SSE, auth, rate limiting, OpenAPI, DI composition | Application (+ Infrastructure for DI only) |
 
@@ -190,7 +190,7 @@ Notes for working in the skeleton:
   `Statnice.AppHost`) and build `.docx` files with `TestWordDocuments`; the `.doc` fixture in
   `TestData/` was made with that image's LibreOffice. Other tests point Gotenberg at an unreachable
   address (`ApiFactory.UnreachableGotenberg`).
-- Processing queue (L3, ADR-0009): `IProcessingQueue` (Application) with `ProcessingQueue` (Infrastructure) over the
+- Processing queue (L3, ADR-0009): `IProcessingJobs` (Application) with `ProcessingJobs` (Infrastructure) over the
   `ProcessingJobs` table (cascade-deleted with its document). `EnqueueAsync` saves the job together with the document
   changes pending in the scope (`IDocumentRepository.Add` only tracks), then wakes the worker through `ProcessingSignal`.
   `ClaimNextAsync` is one `UPDATE … (SELECT … FOR UPDATE SKIP LOCKED) RETURNING *` that counts an attempt and sets

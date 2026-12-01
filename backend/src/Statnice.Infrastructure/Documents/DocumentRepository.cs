@@ -7,7 +7,7 @@ namespace Statnice.Infrastructure.Documents;
 
 internal sealed class DocumentRepository(StatniceDbContext db) : IDocumentRepository
 {
-    // Saved by ProcessingQueue.EnqueueAsync, in the same SaveChanges as the document's processing job.
+    // Saved by ProcessingJobs.EnqueueAsync, in the same SaveChanges as the document's processing job.
     public void Add(Document document) => db.Documents.Add(document);
 
     public Task<bool> SaveProcessedAsync(Document document, IReadOnlyCollection<Chunk> chunks, CancellationToken cancellationToken) =>

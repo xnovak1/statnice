@@ -7,7 +7,7 @@ namespace Statnice.Application.Documents.Processing;
 /// claimed job is held until its lease runs out, so concurrent workers never take the same job and a job whose
 /// worker died becomes claimable again.
 /// </summary>
-public interface IProcessingQueue
+public interface IProcessingJobs
 {
     /// <summary>
     /// Queues a job, saved at once together with the document changes pending in the same scope (a document added

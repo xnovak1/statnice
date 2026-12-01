@@ -15,7 +15,7 @@ public sealed class UploadDocumentHandler(
     IDocumentRepository documents,
     IExamTopicRepository topics,
     IFileStorage files,
-    IProcessingQueue queue,
+    IProcessingJobs queue,
     OutdatedDocuments outdated,
     IOptions<UploadOptions> uploadOptions,
     TimeProvider clock)

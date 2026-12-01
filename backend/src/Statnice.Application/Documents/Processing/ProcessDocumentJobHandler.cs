@@ -27,7 +27,7 @@ namespace Statnice.Application.Documents.Processing;
 /// </para>
 /// </remarks>
 public sealed partial class ProcessDocumentJobHandler(
-    IProcessingQueue queue,
+    IProcessingJobs queue,
     IDocumentRepository documents,
     IFileStorage files,
     IHtmlTextExtractor htmlTextExtractor,

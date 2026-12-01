@@ -75,7 +75,7 @@ public static class DependencyInjection
 
         // The processing queue (L3, ADR-0009) and its worker, started after the migrator like the services above.
         services.AddSingleton<ProcessingSignal>();
-        services.AddScoped<IProcessingQueue, ProcessingQueue>();
+        services.AddScoped<IProcessingJobs, ProcessingJobs>();
         services.AddHostedService<ProcessingWorker>();
         services.AddGotenberg(configuration);
     }

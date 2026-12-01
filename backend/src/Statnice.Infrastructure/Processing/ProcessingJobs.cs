@@ -10,8 +10,8 @@ namespace Statnice.Infrastructure.Processing;
 /// The processing queue in PostgreSQL (ADR-0009): a job is claimed with <c>FOR UPDATE SKIP LOCKED</c>, so concurrent
 /// workers never take the same one, and then held by a lease rather than an open transaction.
 /// </summary>
-internal sealed class ProcessingQueue(StatniceDbContext db, ProcessingSignal signal, IServiceScopeFactory scopeFactory)
-    : IProcessingQueue
+internal sealed class ProcessingJobs(StatniceDbContext db, ProcessingSignal signal, IServiceScopeFactory scopeFactory)
+    : IProcessingJobs
 {
     public async Task EnqueueAsync(ProcessingJob job, CancellationToken cancellationToken)
     {

@@ -161,7 +161,7 @@ internal sealed class InMemoryFiles : IFileStorage
     }
 }
 
-internal sealed class InMemoryQueue : IProcessingQueue
+internal sealed class InMemoryQueue : IProcessingJobs
 {
     public List<ProcessingJob> Jobs { get; } = [];
 

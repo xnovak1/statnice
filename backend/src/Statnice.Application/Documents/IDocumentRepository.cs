@@ -6,7 +6,7 @@ public interface IDocumentRepository
 {
     /// <summary>
     /// Adds a newly uploaded document, saved together with its processing job by
-    /// <see cref="Processing.IProcessingQueue.EnqueueAsync"/>.
+    /// <see cref="Processing.IProcessingJobs.EnqueueAsync"/>.
     /// </summary>
     void Add(Document document);
 

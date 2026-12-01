@@ -47,7 +47,7 @@ public sealed class UploadDocumentTests
     private static UploadedFile Pdf(string name) =>
         new(name, 8, new MemoryStream("%PDF-1.7"u8.ToArray()));
 
-    private UploadDocumentHandler Handler(IProcessingQueue queue) =>
+    private UploadDocumentHandler Handler(IProcessingJobs queue) =>
         new(
             _documents,
             _topics,
@@ -58,7 +58,7 @@ public sealed class UploadDocumentTests
             new FixedClock(Now));
 
     /// <summary>Saves the document and its job, and a worker processes it before EnqueueAsync returns.</summary>
-    private sealed class ProcessingAtOnceQueue(InMemoryDocuments documents) : IProcessingQueue
+    private sealed class ProcessingAtOnceQueue(InMemoryDocuments documents) : IProcessingJobs
     {
         private Document? _added;
 

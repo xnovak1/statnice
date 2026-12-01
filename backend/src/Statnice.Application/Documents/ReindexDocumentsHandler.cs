@@ -11,7 +11,7 @@ namespace Statnice.Application.Documents;
 /// </summary>
 public sealed class ReindexDocumentsHandler(
     IDocumentRepository documents,
-    IProcessingQueue queue,
+    IProcessingJobs queue,
     OutdatedDocuments outdatedDocuments,
     TimeProvider clock)
 {
