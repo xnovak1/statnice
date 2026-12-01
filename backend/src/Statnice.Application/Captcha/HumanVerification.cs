@@ -69,10 +69,10 @@ public sealed partial class HumanVerification(
 
         try
         {
-            var solution = JsonSerializer.Deserialize<Solution>(
+            var sent = JsonSerializer.Deserialize<SentSolution>(
                 Encoding.UTF8.GetString(Convert.FromBase64String(encoded)), JsonSerializerOptions.Web);
-            return solution is { Algorithm: ProofOfWork.Algorithm, Challenge: not null, Salt: not null, Signature: not null, Number: >= 0 }
-                ? solution
+            return sent is { Algorithm: ProofOfWork.Algorithm, Challenge: { } challenge, Salt: { } salt, Signature: { } signature, Number: >= 0 }
+                ? new Solution(challenge, sent.Number, salt, signature)
                 : null;
         }
         catch (Exception exception) when (exception is FormatException or JsonException)
@@ -81,7 +81,10 @@ public sealed partial class HumanVerification(
         }
     }
 
-    private sealed record Solution(string? Algorithm, string? Challenge, long Number, string? Salt, string? Signature);
+    /// <summary>The solution as the browser sent it, before its fields are checked.</summary>
+    private sealed record SentSolution(string? Algorithm, string? Challenge, long Number, string? Salt, string? Signature);
+
+    private sealed record Solution(string Challenge, long Number, string Salt, string Signature);
 
     private enum CaptchaFailure
     {
