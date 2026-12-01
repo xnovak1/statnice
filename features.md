@@ -5,7 +5,6 @@ does, and the acceptance criteria that tests should cover (see the test-driven
 development rule in [`CLAUDE.md`](./CLAUDE.md)).
 
 - **[v1](#v1)** – what we build first.
-- **[Later](#later)** – agreed features that come after v1.
 - **[Dropped](#dropped)** – ideas considered and rejected for now.
 
 ## Roles
@@ -274,36 +273,31 @@ our own backend. There is no third-party service, no cookie and nothing to click
   cost cap, per-IP limit), prepares a solution when the page opens and after each request, and
   retries once on `captchaFailed` before asking to reload the page (spec #38, issue #42).
 
----
-
-# Later
-
 ## L3 – Asynchronous document processing
+
+**Who:** Admin (uploads, re-indexes and deletes documents); every user sees only ready documents' answers
 
 Document upload is asynchronous: the upload request only checks the size, the file type and
 the topics, stores the original file and puts a **processing job** (conversion, text
 extraction, chunking, embedding) into a **persistent queue** in PostgreSQL
 ([ADR-0009](./docs/adr/0009-persistent-processing-queue-in-postgresql.md)), then returns at
-once (202). The admin never has to wait for processing to finish.
+once (202). The admin never has to wait for processing to finish (spec #38, issues #43–#46).
 
-**Delivered (issue #43)**
+**Acceptance criteria**
 - `POST /api/admin/documents` answers **202 Accepted** with the document as *processing*;
   `fileTooLarge`, `unsupportedFileType` and `unknownTopic` are still rejected immediately.
 - A background worker in the API runs the jobs (`Processing:Concurrency` at a time, default 1),
   woken at once by an upload and otherwise polling every `Processing:PollIntervalSeconds`
   (default 2). The document ends *ready* (searchable) or *failed* with `invalidPdf`,
-  `invalidWord`, `invalidHtml`, `conversionFailed`, `noExtractableText` or `embeddingFailed`
-  (or `processingFailed`, see #44).
+  `invalidWord`, `invalidHtml`, `conversionFailed`, `noExtractableText`, `embeddingFailed` or
+  `processingFailed`, each explained in Czech.
 - After processing only the canonical file (the PDF or sanitized HTML) is stored; the staged
   original is deleted.
+- Re-indexing outdated documents (ADR-0002) goes through the same queue: the request queues a job
+  per outdated document and returns 202 with how many were queued; until a job finishes, the
+  document is *processing* and its old chunks keep answering questions.
 - Jobs survive application restarts: a job queued, or interrupted by a shutdown, before a
   restart is processed after it.
-- The upload form resets right after the upload and allows the next one; the admin documents
-  page refetches every 2 s while any document is processing and stops after.
-- The log has a line when a job starts and finishes, with the job id, document id, kind and
-  outcome, never the document's text.
-
-**Delivered (issue #44)**
 - A worker holds a claimed job for `Processing:LeaseMinutes` (default 15) and renews the lease
   while the job runs; if the worker dies (crash, killed container), the job is picked up again
   once its lease expires, so no document stays *processing* for ever. A worker that lost its
@@ -312,19 +306,21 @@ once (202). The admin never has to wait for processing to finish.
   unexpected) are retried up to `Processing:MaxAttempts` times in all (default 3), waiting 30 s
   after the first attempt and twice as long after each further one; then the document ends
   *failed* with `conversionFailed`, `embeddingFailed` or, for an unexpected error or a worker that
-  kept dying, `processingFailed`, each explained in Czech.
+  kept dying, `processingFailed`.
 - Permanent failures (an unreadable PDF, Word or HTML file, no extractable text) fail at once.
-- A retry and a final failure are logged with the attempt and the reason, never the text.
-
-**Delivered (issue #46)**
-- The admin can delete a document that is still processing: its queued job goes with it, and
-  a job already running finds no document when it saves, completes as a no-op (logged as
-  `documentDeleted`) and deletes the staged and canonical files, so nothing is left behind.
+- The admin can delete a document that is still processing or being re-indexed: its queued job
+  goes with it, and a job already running finds no document when it saves, completes as a no-op
+  (logged as `documentDeleted`) and deletes the staged and canonical files, so nothing is left
+  behind.
 - Downloading a document whose file processing has not stored yet, or whose processing failed,
   is 409 `documentNotReady`; the staged original is never served. The details carry
   `fileAvailable`, and the viewer (document page and citation dialog) shows a Czech message
   instead of loading the file. A document being re-indexed keeps its stored file, so its
   details, download and viewer keep working while its old chunks answer questions.
+- The upload form resets right after the upload and allows the next one; the admin documents
+  page refetches every 2 s while any document is processing and stops after.
+- The log has a line when a job starts, finishes, is retried, gives up or lost its lease, with
+  the job id, document id, kind, attempt and outcome, never the document's text.
 
 ---
 
