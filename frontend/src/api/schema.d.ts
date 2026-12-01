@@ -502,7 +502,7 @@ export interface components {
             fileAvailable: boolean;
         };
         /** @enum {unknown} */
-        DocumentFailureResponse: "noExtractableText" | "embeddingFailed" | "fileUnavailable" | "invalidPdf" | "invalidWord" | "invalidHtml" | "conversionFailed" | null;
+        DocumentFailureResponse: "noExtractableText" | "embeddingFailed" | "fileUnavailable" | "invalidPdf" | "invalidWord" | "invalidHtml" | "conversionFailed" | "processingFailed" | null;
         /** @enum {unknown} */
         DocumentFormatResponse: "pdf" | "word" | "html";
         /**

@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 using Statnice.Domain.Documents;
 
 namespace Statnice.Application.Documents.Processing;
@@ -13,8 +14,17 @@ namespace Statnice.Application.Documents.Processing;
 /// A job whose document was deleted does nothing.
 /// </summary>
 /// <remarks>
+/// <para>
 /// Running a job again is safe: once the original is gone, the stored canonical file is indexed instead, and a
 /// document that is no longer processing is left alone.
+/// </para>
+/// <para>
+/// A claimed job holds a lease of <see cref="ProcessingOptions.Lease"/>, renewed while it runs. A failure that may
+/// pass (the converter or the AI provider unavailable, a timeout, anything unexpected) sends the job back to the
+/// queue with exponential back-off (<see cref="BackOff"/>); once <see cref="ProcessingOptions.MaxAttempts"/> are
+/// used up the document ends failed with the last reason. An unreadable file or one without text fails at once.
+/// A job claimed again after its attempts ran out (its worker kept dying) fails without another try.
+/// </para>
 /// </remarks>
 public sealed partial class ProcessDocumentJobHandler(
     IProcessingQueue queue,
@@ -24,32 +34,42 @@ public sealed partial class ProcessDocumentJobHandler(
     IPdfConverter pdfConverter,
     DocumentIndexer indexer,
     TimeProvider clock,
+    IOptions<ProcessingOptions> options,
     ILogger<ProcessDocumentJobHandler> logger)
 {
-    /// <summary>How long a worker holds a claimed job; a job whose worker died is claimable again after it.</summary>
-    public static readonly TimeSpan Lease = TimeSpan.FromMinutes(15);
+    /// <summary>How long a job waits before its first retry; each later retry waits twice as long as the one before.</summary>
+    public static readonly TimeSpan FirstRetryDelay = TimeSpan.FromSeconds(30);
 
-    /// <summary>Claims the next available job and runs it to the end.</summary>
+    private ProcessingOptions Options => options.Value;
+
+    /// <summary>How long a job waits after its attempt number <paramref name="attempts"/> failed.</summary>
+    public static TimeSpan BackOff(int attempts) => FirstRetryDelay * Math.Pow(2, attempts - 1);
+
+    /// <summary>Claims the next available job and runs it: to the end, or until it fails and goes back to the queue.</summary>
     /// <returns>Whether there was a job to run.</returns>
     /// <exception cref="OperationCanceledException">The app is stopping; the job went back to the queue unfinished.</exception>
     public async Task<bool> RunNextAsync(CancellationToken cancellationToken)
     {
         var now = clock.GetUtcNow();
-        if (await queue.ClaimNextAsync(now, now + Lease, cancellationToken) is not { } job)
+        if (await queue.ClaimNextAsync(now, now + Options.Lease, cancellationToken) is not { } job)
         {
             return false;
+        }
+
+        if (job.Attempts > Options.MaxAttempts)
+        {
+            var failure = job.LastFailure ?? DocumentFailure.ProcessingFailed;
+            await GiveUpAsync(job, failure, cancellationToken);
+            await queue.CompleteAsync(job.Id, CancellationToken.None);
+            LogGaveUp(job.Id, job.DocumentId, job.Kind, job.Attempts - 1, failure);
+            return true;
         }
 
         LogStarted(job.Id, job.DocumentId, job.Kind, job.Attempts);
         string outcome;
         try
         {
-            outcome = job.Kind switch
-            {
-                ProcessingJobKind.Process => await ProcessAsync(job, cancellationToken),
-                ProcessingJobKind.Reindex => await ReindexAsync(job, cancellationToken),
-                _ => throw new NotSupportedException($"Processing jobs of kind {job.Kind} are not supported."),
-            };
+            outcome = await RunHoldingLeaseAsync(job, now + Options.Lease, cancellationToken);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -57,10 +77,118 @@ public sealed partial class ProcessDocumentJobHandler(
             LogReleased(job.Id, job.DocumentId, job.Kind);
             throw;
         }
+#pragma warning disable CA1031 // Any failure of one attempt sends the job back to the queue, so it is tried again.
+        catch (Exception exception)
+#pragma warning restore CA1031
+        {
+            await RetryLaterAsync(job, exception);
+            return true;
+        }
 
         await queue.CompleteAsync(job.Id, CancellationToken.None);
         LogFinished(job.Id, job.DocumentId, job.Kind, outcome);
         return true;
+    }
+
+    /// <summary>
+    /// Runs the job, renewing its lease meanwhile. The renewal has stopped by the time this returns or throws, so it
+    /// never extends a lease the job has already given back.
+    /// </summary>
+    /// <returns>The outcome for the log.</returns>
+    private async Task<string> RunHoldingLeaseAsync(ProcessingJob job, DateTimeOffset leaseUntil, CancellationToken cancellationToken)
+    {
+        using var running = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        var renewing = RenewLeaseAsync(job, leaseUntil, running.Token);
+        try
+        {
+            return job.Kind switch
+            {
+                ProcessingJobKind.Process => await ProcessAsync(job, cancellationToken),
+                ProcessingJobKind.Reindex => await ReindexAsync(job, cancellationToken),
+                _ => throw new NotSupportedException($"Processing jobs of kind {job.Kind} are not supported."),
+            };
+        }
+        finally
+        {
+            await running.CancelAsync();
+            await renewing;
+        }
+    }
+
+    /// <summary>
+    /// Sends the job back to the queue after a failed attempt: after the back-off, or at once when no attempts are
+    /// left, so the next claim fails the document in a fresh scope (this one's changes are not saved).
+    /// </summary>
+    private async Task RetryLaterAsync(ProcessingJob job, Exception exception)
+    {
+        var failure = exception switch
+        {
+            PdfConversionException => DocumentFailure.ConversionFailed,
+            EmbeddingFailedException => DocumentFailure.EmbeddingFailed,
+            _ => (DocumentFailure?)null,
+        };
+        if (failure is null)
+        {
+            // Converter and provider failures are logged where they happen.
+            LogUnexpectedFailure(exception, job.Id, job.DocumentId, job.Kind);
+        }
+
+        var now = clock.GetUtcNow();
+        var availableAt = job.Attempts < Options.MaxAttempts ? now + BackOff(job.Attempts) : now;
+        await queue.RetryLaterAsync(job.Id, availableAt, failure, CancellationToken.None);
+        LogRetrying(job.Id, job.DocumentId, job.Kind, job.Attempts, failure?.ToString() ?? "unexpected", availableAt);
+    }
+
+    /// <summary>No attempts are left: the document ends failed, and its staged original, never served, is deleted.</summary>
+    private async Task GiveUpAsync(ProcessingJob job, DocumentFailure failure, CancellationToken cancellationToken)
+    {
+        var document = await documents.FindForUpdateAsync(job.DocumentId, cancellationToken);
+        if (document is not { Status: DocumentStatus.Processing })
+        {
+            return;
+        }
+
+        document.MarkFailed(failure);
+        if (job.Kind == ProcessingJobKind.Reindex)
+        {
+            // Like a re-index that failed outright: the old chunks go, so a failed document is not searched.
+            await documents.SaveReindexedAsync(document, [], cancellationToken);
+            return;
+        }
+
+        await documents.SaveProcessedAsync(document, [], cancellationToken);
+        await files.DeleteAsync(DocumentFiles.StagingKey(document), cancellationToken);
+    }
+
+    /// <summary>
+    /// Keeps holding the job while it runs: once half the lease has passed, extends it by a whole lease. Checks the
+    /// clock every poll interval, until <paramref name="cancellationToken"/> says the job is over.
+    /// </summary>
+    private async Task RenewLeaseAsync(ProcessingJob job, DateTimeOffset leaseUntil, CancellationToken cancellationToken)
+    {
+        try
+        {
+            while (true)
+            {
+                await Task.Delay(Options.PollInterval, cancellationToken);
+                var now = clock.GetUtcNow();
+                if (now >= leaseUntil - (Options.Lease / 2))
+                {
+                    leaseUntil = now + Options.Lease;
+                    await queue.RenewLeaseAsync(job.Id, leaseUntil, cancellationToken);
+                    LogLeaseRenewed(job.Id, job.DocumentId, leaseUntil);
+                }
+            }
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+        }
+#pragma warning disable CA1031 // A failed renewal must not fail the job; the lease simply runs out.
+        catch (Exception exception)
+#pragma warning restore CA1031
+        {
+            LogLeaseRenewalFailed(exception, job.Id, job.DocumentId);
+        }
     }
 
     /// <returns>The outcome for the log: the document's status and failure, or why nothing was done.</returns>
@@ -148,8 +276,9 @@ public sealed partial class ProcessDocumentJobHandler(
             }
             catch (PdfConversionException exception)
             {
+                // The original stays staged for the next attempt.
                 LogConversionFailed(exception, document.Id);
-                return await FailAsync(document, DocumentFailure.ConversionFailed, stagingKey, cancellationToken);
+                throw;
             }
 
             using (var stream = new MemoryStream(canonical, writable: false))
@@ -229,6 +358,21 @@ public sealed partial class ProcessDocumentJobHandler(
 
     [LoggerMessage(LogLevel.Information, "Processing job {JobId} for document {DocumentId} was interrupted and goes back to the queue: {Kind}")]
     private partial void LogReleased(Guid jobId, Guid documentId, ProcessingJobKind kind);
+
+    [LoggerMessage(LogLevel.Warning, "Processing job {JobId} for document {DocumentId} failed and goes back to the queue: {Kind}, attempt {Attempt}, {Failure}, available at {AvailableAt}")]
+    private partial void LogRetrying(Guid jobId, Guid documentId, ProcessingJobKind kind, int attempt, string failure, DateTimeOffset availableAt);
+
+    [LoggerMessage(LogLevel.Error, "Processing job {JobId} for document {DocumentId} failed after {Attempts} attempts: {Kind}, Failed ({Failure})")]
+    private partial void LogGaveUp(Guid jobId, Guid documentId, ProcessingJobKind kind, int attempts, DocumentFailure failure);
+
+    [LoggerMessage(LogLevel.Error, "Processing job {JobId} for document {DocumentId} failed unexpectedly: {Kind}")]
+    private partial void LogUnexpectedFailure(Exception exception, Guid jobId, Guid documentId, ProcessingJobKind kind);
+
+    [LoggerMessage(LogLevel.Debug, "Processing job {JobId} for document {DocumentId} is still running; its lease was renewed until {LeaseUntil}")]
+    private partial void LogLeaseRenewed(Guid jobId, Guid documentId, DateTimeOffset leaseUntil);
+
+    [LoggerMessage(LogLevel.Warning, "Renewing the lease of processing job {JobId} for document {DocumentId} failed")]
+    private partial void LogLeaseRenewalFailed(Exception exception, Guid jobId, Guid documentId);
 
     [LoggerMessage(LogLevel.Error, "The stored file of document {DocumentId} could not be read for re-indexing")]
     private partial void LogFileUnavailable(Exception exception, Guid documentId);

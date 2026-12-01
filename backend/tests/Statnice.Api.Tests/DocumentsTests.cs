@@ -96,7 +96,8 @@ public sealed class DocumentsTests(PostgresFixture postgres)
     [Fact]
     public async Task A_pdf_the_ai_provider_cannot_embed_ends_failed()
     {
-        await using var factory = new ApiFactory(postgres);
+        // Retrying is covered by AsyncProcessingTests.
+        await using var factory = new ApiFactory(postgres) { Settings = { ["Processing:MaxAttempts"] = "1" } };
         factory.Embeddings.Failure = new HttpRequestException("OpenRouter is unavailable.");
         using var admin = await LogInAsync(factory);
 

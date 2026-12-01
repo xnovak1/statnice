@@ -7,3 +7,9 @@ Uploaded documents are converted, extracted, chunked and embedded in the backgro
 - Running several API instances would work for claiming, but the in-process wake-up only reaches the instance that took the upload; the others find jobs by polling.
 - Running a job must be safe to repeat: the job handler indexes the stored canonical file when the staged original is already gone, and leaves a document that is no longer processing alone.
 - Deleting a document cascades to its jobs in the database.
+- A running job renews its lease (past half of `Processing:LeaseMinutes`), so the lease only has to outlast a
+  worker's death, not the longest job. A worker that hangs without dying keeps renewing, and its job is not taken over.
+- Every claim counts an attempt, also one whose worker died, so a file that crashes the process each time ends
+  failed (`processingFailed`) after `Processing:MaxAttempts` instead of crashing it for ever. Failed attempts wait
+  with exponential back-off in `AvailableAt`; a job's last failure is kept in `LastFailure` and becomes the
+  document's failure when no attempts are left.

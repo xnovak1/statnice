@@ -132,6 +132,106 @@ public sealed class AsyncProcessingTests(PostgresFixture postgres) : IDisposable
     }
 
     [Fact]
+    public async Task A_job_whose_worker_died_is_processed_by_another_once_its_lease_expires()
+    {
+        var connectionString = postgres.CreateIsolatedConnectionString();
+        await using var dead = App(connectionString);
+        // The provider never answers, like a worker that hangs or whose process died without giving the job back.
+        dead.Embeddings.Gate = new TaskCompletionSource();
+        using var admin = await LogInAsync(dead);
+        var upload = await UploadAsync(admin, "Grafy.pdf", TestPdfs.WithText([(12, "A graph has vertices and edges.")]));
+        var id = (await upload.Content.ReadFromJsonAsync<AdminDocumentBody>(Ct))!.Id;
+        await dead.Embeddings.Called.Task.WaitAsync(ProcessingTimeout, Ct);
+
+        // Another instance over the same database, at a time after the lease of 15 minutes ran out.
+        await using var other = App(connectionString);
+        other.Clock.Advance(TimeSpan.FromMinutes(16));
+        using var client = await LogInAsync(other);
+
+        var document = await WaitUntilProcessedAsync(client, id);
+
+        Assert.Equal("ready", document.Status);
+        Assert.Single((await client.GetFromJsonAsync<List<ChunkBody>>(ChunksUri(id), Ct))!);
+        Assert.Contains(other.Logs.Messages, m => m.Contains($"document {id} started: Process, attempt 2", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task A_running_job_renews_its_lease_so_no_other_worker_takes_it()
+    {
+        await using var factory = new ApiFactory(postgres)
+        {
+            Settings = { ["Processing:Concurrency"] = "2", ["Processing:PollIntervalSeconds"] = "1" },
+        };
+        factory.Embeddings.Gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var admin = await LogInAsync(factory);
+        var upload = await UploadAsync(admin, "Grafy.pdf", TestPdfs.WithText([(12, "A graph has vertices and edges.")]));
+        var id = (await upload.Content.ReadFromJsonAsync<AdminDocumentBody>(Ct))!.Id;
+        await factory.Embeddings.Called.Task.WaitAsync(ProcessingTimeout, Ct);
+
+        // Past half the lease of 15 minutes, then past its original end.
+        factory.Clock.Advance(TimeSpan.FromMinutes(10));
+        await LoggedAsync(factory, $"document {id} is still running; its lease was renewed", count: 1);
+        factory.Clock.Advance(TimeSpan.FromMinutes(10));
+        await LoggedAsync(factory, $"document {id} is still running; its lease was renewed", count: 2);
+        factory.Embeddings.Gate.SetResult();
+
+        Assert.Equal("ready", (await WaitUntilProcessedAsync(admin, id)).Status);
+        Assert.Single(factory.Logs.Messages, m => m.Contains($"document {id} started", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task Embedding_that_fails_once_is_retried_after_a_back_off_and_ends_ready()
+    {
+        await using var factory = new ApiFactory(postgres);
+        factory.Embeddings.Failures.Enqueue(new HttpRequestException("OpenRouter is unavailable."));
+        using var admin = await LogInAsync(factory);
+        var upload = await UploadAsync(admin, "Grafy.pdf", TestPdfs.WithText([(12, "A graph has vertices and edges.")]));
+        var id = (await upload.Content.ReadFromJsonAsync<AdminDocumentBody>(Ct))!.Id;
+
+        await LoggedAsync(factory, $"document {id} failed and goes back to the queue: Process, attempt 1, EmbeddingFailed");
+        Assert.Equal("processing", (await AdminDocumentAsync(admin, id)).Status);
+        factory.Clock.Advance(TimeSpan.FromSeconds(30));
+
+        var document = await WaitUntilProcessedAsync(admin, id);
+        Assert.Equal(("ready", (string?)null), (document.Status, document.Failure));
+        Assert.Single((await admin.GetFromJsonAsync<List<ChunkBody>>(ChunksUri(id), Ct))!);
+    }
+
+    [Fact]
+    public async Task A_word_file_is_retried_while_gotenberg_is_unreachable_and_then_ends_failed_with_conversion_failed()
+    {
+        await using var factory = new ApiFactory(postgres);
+        using var admin = await LogInAsync(factory);
+        var upload = await UploadAsync(admin, "Grafy.docx", TestWordDocuments.Docx([[(12, "A graph has vertices and edges.")]]));
+        var id = (await upload.Content.ReadFromJsonAsync<AdminDocumentBody>(Ct))!.Id;
+
+        // Back-off doubles: 30 s after the first attempt, 60 s after the second; the third is the last.
+        await LoggedAsync(factory, $"document {id} failed and goes back to the queue: Process, attempt 1, ConversionFailed");
+        factory.Clock.Advance(TimeSpan.FromSeconds(30));
+        await LoggedAsync(factory, $"document {id} failed and goes back to the queue: Process, attempt 2, ConversionFailed");
+        Assert.Equal("processing", (await AdminDocumentAsync(admin, id)).Status);
+        factory.Clock.Advance(TimeSpan.FromSeconds(60));
+
+        var document = await WaitUntilProcessedAsync(admin, id);
+        Assert.Equal(("failed", "conversionFailed"), (document.Status, document.Failure));
+        Assert.Equal(3, factory.Logs.Messages.Count(m => m.Contains($"document {id} started", StringComparison.Ordinal)));
+        Assert.Empty(factory.StoredFiles());
+    }
+
+    [Fact]
+    public async Task A_pdf_without_text_is_not_retried()
+    {
+        await using var factory = new ApiFactory(postgres);
+        using var admin = await LogInAsync(factory);
+
+        var document = await UploadProcessedAsync(admin, "scan.pdf", TestPdfs.WithoutText());
+
+        Assert.Equal(("failed", "noExtractableText"), (document.Status, document.Failure));
+        Assert.Single(factory.Logs.Messages, m => m.Contains($"document {document.Id} started", StringComparison.Ordinal));
+        Assert.DoesNotContain(factory.Logs.Messages, m => m.Contains("goes back to the queue", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public async Task Each_job_is_logged_with_its_id_document_kind_and_outcome_but_never_the_documents_text()
     {
         const string text = "Confidential coursework about spanning trees.";
@@ -163,21 +263,28 @@ public sealed class AsyncProcessingTests(PostgresFixture postgres) : IDisposable
         return factory;
     }
 
-    /// <summary>Waits until the app has logged a message containing <paramref name="text"/>, and returns it.</summary>
-    private static async Task<string> LoggedAsync(ApiFactory factory, string text)
+    /// <summary>
+    /// Waits until the app has logged <paramref name="count"/> messages containing <paramref name="text"/>, and returns
+    /// the last of them.
+    /// </summary>
+    private static async Task<string> LoggedAsync(ApiFactory factory, string text, int count = 1)
     {
         var deadline = DateTime.UtcNow + ProcessingTimeout;
         while (true)
         {
-            if (factory.Logs.Messages.FirstOrDefault(m => m.Contains(text, StringComparison.Ordinal)) is { } message)
+            var messages = factory.Logs.Messages.Where(m => m.Contains(text, StringComparison.Ordinal)).ToList();
+            if (messages.Count >= count)
             {
-                return message;
+                return messages[count - 1];
             }
 
-            Assert.True(DateTime.UtcNow < deadline, $"Nothing containing \"{text}\" was logged within {ProcessingTimeout}.");
+            Assert.True(DateTime.UtcNow < deadline, $"{count} messages containing \"{text}\" were not logged within {ProcessingTimeout}.");
             await Task.Delay(TimeSpan.FromMilliseconds(20), Ct);
         }
     }
+
+    private static async Task<AdminDocumentBody> AdminDocumentAsync(HttpClient admin, Guid id) =>
+        (await admin.GetFromJsonAsync<List<AdminDocumentBody>>(AdminDocumentsUri, Ct))!.Single(d => d.Id == id);
 
     private static string ForwardSlashes(string path) => path.Replace('\\', '/');
 }

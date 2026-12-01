@@ -58,8 +58,24 @@ public sealed class ProcessingJob
         LeaseUntil = leaseUntil;
     }
 
+    /// <summary>The worker still runs the job and holds it for longer, so no other worker takes it meanwhile.</summary>
+    public void RenewLease(DateTimeOffset leaseUntil) => LeaseUntil = leaseUntil;
+
     /// <summary>The worker gives the job back unfinished, so another claim can take it at once.</summary>
     public void Release() => LeaseUntil = null;
+
+    /// <summary>
+    /// The attempt failed for a reason that may pass (e.g. the converter or the AI provider was unavailable): the
+    /// job goes back to the queue and can be claimed again from <paramref name="availableAt"/>.
+    /// </summary>
+    /// <param name="availableAt">When a worker may claim the job again, at the earliest.</param>
+    /// <param name="failure">Why the attempt failed; the document fails with it once no attempts are left.</param>
+    public void RetryLater(DateTimeOffset availableAt, DocumentFailure? failure)
+    {
+        AvailableAt = availableAt;
+        LeaseUntil = null;
+        LastFailure = failure;
+    }
 }
 
 public enum ProcessingJobKind

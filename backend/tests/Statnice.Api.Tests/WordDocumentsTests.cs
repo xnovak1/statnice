@@ -80,7 +80,11 @@ public sealed class WordDocumentsTests(PostgresFixture postgres, GotenbergFixtur
     [Fact]
     public async Task A_word_file_ends_failed_with_conversion_failed_when_gotenberg_cannot_convert_it()
     {
-        await using var factory = new ApiFactory(postgres) { Settings = { ["Gotenberg:BaseUrl"] = ApiFactory.UnreachableGotenberg } };
+        // Retrying is covered by AsyncProcessingTests.
+        await using var factory = new ApiFactory(postgres)
+        {
+            Settings = { ["Gotenberg:BaseUrl"] = ApiFactory.UnreachableGotenberg, ["Processing:MaxAttempts"] = "1" },
+        };
         using var admin = await LogInAsync(factory);
 
         var upload = await UploadAsync(admin, "Grafy.docx", TestWordDocuments.Docx(GraphsPages));
@@ -102,6 +106,7 @@ public sealed class WordDocumentsTests(PostgresFixture postgres, GotenbergFixtur
             {
                 ["Gotenberg:BaseUrl"] = $"http://127.0.0.1:{((IPEndPoint)hungGotenberg.LocalEndpoint).Port}",
                 ["Gotenberg:TimeoutSeconds"] = "1",
+                ["Processing:MaxAttempts"] = "1",
             },
         };
         using var admin = await LogInAsync(factory);

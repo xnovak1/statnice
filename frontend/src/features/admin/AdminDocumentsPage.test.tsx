@@ -155,7 +155,17 @@ describe('AdminDocumentsPage', () => {
     [
       'conversionFailed',
       'word',
-      'Dokument Word se nepodařilo převést do PDF. Smažte ho a nahrajte ho prosím znovu později.',
+      'Dokument Word se nepodařilo převést do PDF ani po několika pokusech. Smažte ho a nahrajte ho prosím znovu později.',
+    ],
+    [
+      'embeddingFailed',
+      'pdf',
+      'Dokument se nepodařilo připravit pro vyhledávání ani po několika pokusech (chyba poskytovatele AI). Smažte ho a nahrajte ho prosím znovu později.',
+    ],
+    [
+      'processingFailed',
+      'pdf',
+      'Zpracování dokumentu se nepodařilo ani po několika pokusech. Smažte ho a nahrajte ho prosím znovu.',
     ],
   ] as const)(
     'explains a document that failed processing with %s in Czech',

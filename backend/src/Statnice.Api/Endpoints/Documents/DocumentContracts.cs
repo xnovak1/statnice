@@ -95,6 +95,7 @@ public enum DocumentFailureResponse
     InvalidWord,
     InvalidHtml,
     ConversionFailed,
+    ProcessingFailed,
 }
 
 /// <summary>How many outdated documents were queued for re-indexing; each is <c>processing</c> until it is rebuilt.</summary>
@@ -214,6 +215,7 @@ internal static class DocumentContractMapping
         DocumentFailure.InvalidWord => DocumentFailureResponse.InvalidWord,
         DocumentFailure.InvalidHtml => DocumentFailureResponse.InvalidHtml,
         DocumentFailure.ConversionFailed => DocumentFailureResponse.ConversionFailed,
+        DocumentFailure.ProcessingFailed => DocumentFailureResponse.ProcessingFailed,
         _ => throw new ArgumentOutOfRangeException(nameof(failure), failure, null),
     };
 }

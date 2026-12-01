@@ -80,6 +80,11 @@ public sealed class UploadDocumentTests
 
         public Task ReleaseAsync(Guid jobId, CancellationToken cancellationToken) => Task.CompletedTask;
 
+        public Task RenewLeaseAsync(Guid jobId, DateTimeOffset leaseUntil, CancellationToken cancellationToken) => Task.CompletedTask;
+
+        public Task RetryLaterAsync(Guid jobId, DateTimeOffset availableAt, DocumentFailure? failure, CancellationToken cancellationToken) =>
+            Task.CompletedTask;
+
         /// <summary>A copy of <paramref name="document"/> under the id of the uploaded one.</summary>
         private static Document Clone(Guid id, Document document)
         {

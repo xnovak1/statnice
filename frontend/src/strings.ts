@@ -255,7 +255,7 @@ export const strings = {
         'PDF neobsahuje text, který by šlo přečíst (např. sken). Nahrajte PDF s textovou vrstvou.',
       noExtractableTextHtml: 'Stránka HTML neobsahuje žádný text. Nahrajte stránku s textem.',
       embeddingFailed:
-        'Nepodařilo se připravit dokument pro vyhledávání (chyba poskytovatele AI). Nahrajte ho prosím znovu později.',
+        'Dokument se nepodařilo připravit pro vyhledávání ani po několika pokusech (chyba poskytovatele AI). Smažte ho a nahrajte ho prosím znovu později.',
       fileUnavailable:
         'Uložený soubor se nepodařilo přečíst, a tak ho nešlo přeindexovat. Smažte dokument a nahrajte ho znovu.',
       invalidPdf: 'Soubor není platné PDF. Nahrajte ho znovu jako platné PDF.',
@@ -264,7 +264,9 @@ export const strings = {
       invalidWord:
         'Soubor není platný dokument Word, nebo je poškozený. Uložte ho ve Wordu znovu a nahrajte ho.',
       conversionFailed:
-        'Dokument Word se nepodařilo převést do PDF. Smažte ho a nahrajte ho prosím znovu později.',
+        'Dokument Word se nepodařilo převést do PDF ani po několika pokusech. Smažte ho a nahrajte ho prosím znovu později.',
+      processingFailed:
+        'Zpracování dokumentu se nepodařilo ani po několika pokusech. Smažte ho a nahrajte ho prosím znovu.',
     },
     outdated: 'Zastaralé',
     outdatedTitle: 'Zpracováno s jiným nastavením, než je nyní. Dokument je potřeba přeindexovat.',

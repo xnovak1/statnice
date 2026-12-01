@@ -34,9 +34,12 @@ internal static class DocumentFakes
     }
 }
 
+/// <summary>A clock that stands still until a test moves it.</summary>
 internal sealed class FixedClock(DateTimeOffset now) : TimeProvider
 {
-    public override DateTimeOffset GetUtcNow() => now;
+    public DateTimeOffset Now { get; set; } = now;
+
+    public override DateTimeOffset GetUtcNow() => Now;
 }
 
 internal sealed class NullLedger : IUsageLedger
@@ -96,11 +99,19 @@ internal sealed class FakeEmbeddings : IEmbeddingGenerator<string, Embedding<flo
 {
     public Action? OnCall { get; init; }
 
+    /// <summary>Exceptions the next calls fail with, one per call, like an unavailable provider.</summary>
+    public Queue<Exception> Failures { get; } = new();
+
     public Task<GeneratedEmbeddings<Embedding<float>>> GenerateAsync(
         IEnumerable<string> values, EmbeddingGenerationOptions? options = null, CancellationToken cancellationToken = default)
     {
         OnCall?.Invoke();
         cancellationToken.ThrowIfCancellationRequested();
+        if (Failures.TryDequeue(out var failure))
+        {
+            throw failure;
+        }
+
         return Task.FromResult(new GeneratedEmbeddings<Embedding<float>>(
             values.Select(_ => new Embedding<float>(new float[Chunk.EmbeddingDimension]))));
     }
@@ -125,8 +136,16 @@ internal sealed class InMemoryFiles : IFileStorage
 
     public void Delete(string key) => _files.Remove(key);
 
+    /// <summary>When set, saving a file fails with it, like a full disk.</summary>
+    public Exception? SaveFailure { get; set; }
+
     public async Task SaveAsync(string key, Stream content, CancellationToken cancellationToken)
     {
+        if (SaveFailure is not null)
+        {
+            throw SaveFailure;
+        }
+
         using var buffer = new MemoryStream();
         await content.CopyToAsync(buffer, cancellationToken);
         _files[key] = buffer.ToArray();
@@ -170,6 +189,18 @@ internal sealed class InMemoryQueue : IProcessingQueue
     public Task ReleaseAsync(Guid jobId, CancellationToken cancellationToken)
     {
         Jobs.Single(j => j.Id == jobId).Release();
+        return Task.CompletedTask;
+    }
+
+    public Task RetryLaterAsync(Guid jobId, DateTimeOffset availableAt, DocumentFailure? failure, CancellationToken cancellationToken)
+    {
+        Jobs.Single(j => j.Id == jobId).RetryLater(availableAt, failure);
+        return Task.CompletedTask;
+    }
+
+    public Task RenewLeaseAsync(Guid jobId, DateTimeOffset leaseUntil, CancellationToken cancellationToken)
+    {
+        Jobs.SingleOrDefault(j => j.Id == jobId)?.RenewLease(leaseUntil);
         return Task.CompletedTask;
     }
 }
