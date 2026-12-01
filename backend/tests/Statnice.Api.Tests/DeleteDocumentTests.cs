@@ -159,16 +159,6 @@ public sealed class DeleteDocumentTests(PostgresFixture postgres)
         Assert.Equal("ready", document.Status);
         return document.Id;
     }
-    /// <summary>Waits until the app has logged a message containing <paramref name="text"/>.</summary>
-    private static async Task LoggedAsync(ApiFactory factory, string text)
-    {
-        var deadline = DateTime.UtcNow + ProcessingTimeout;
-        while (!factory.Logs.Messages.Any(m => m.Contains(text, StringComparison.Ordinal)))
-        {
-            Assert.True(DateTime.UtcNow < deadline, $"Nothing containing \"{text}\" was logged within {ProcessingTimeout}.");
-            await Task.Delay(TimeSpan.FromMilliseconds(20), Ct);
-        }
-    }
 
     private static string ForwardSlashes(string path) => path.Replace('\\', '/');
 }

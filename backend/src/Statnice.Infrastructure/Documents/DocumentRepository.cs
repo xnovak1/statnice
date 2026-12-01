@@ -10,7 +10,18 @@ internal sealed class DocumentRepository(StatniceDbContext db) : IDocumentReposi
     // Saved by ProcessingQueue.EnqueueAsync, in the same SaveChanges as the document's processing job.
     public void Add(Document document) => db.Documents.Add(document);
 
-    public async Task<bool> SaveProcessedAsync(Document document, IReadOnlyCollection<Chunk> chunks, CancellationToken cancellationToken)
+    public Task<bool> SaveProcessedAsync(Document document, IReadOnlyCollection<Chunk> chunks, CancellationToken cancellationToken) =>
+        SaveWithChunksAsync(document, chunks, replaceChunks: false, cancellationToken);
+
+    public Task<bool> SaveReindexedAsync(Document document, IReadOnlyCollection<Chunk> chunks, CancellationToken cancellationToken) =>
+        SaveWithChunksAsync(document, chunks, replaceChunks: true, cancellationToken);
+
+    /// <summary>
+    /// Saves the document's changes and adds its chunks (after deleting its old ones when <paramref name="replaceChunks"/>)
+    /// in one transaction, unless the document was deleted meanwhile.
+    /// </summary>
+    private async Task<bool> SaveWithChunksAsync(
+        Document document, IReadOnlyCollection<Chunk> chunks, bool replaceChunks, CancellationToken cancellationToken)
     {
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
         // Locking the row makes a concurrent delete wait for this save, or this save see the delete.
@@ -23,19 +34,15 @@ internal sealed class DocumentRepository(StatniceDbContext db) : IDocumentReposi
             return false;
         }
 
+        if (replaceChunks)
+        {
+            await db.Chunks.Where(c => c.DocumentId == document.Id).ExecuteDeleteAsync(cancellationToken);
+        }
+
         db.Chunks.AddRange(chunks);
         await db.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
         return true;
-    }
-
-    public async Task SaveReindexedAsync(Document document, IReadOnlyCollection<Chunk> chunks, CancellationToken cancellationToken)
-    {
-        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
-        await db.Chunks.Where(c => c.DocumentId == document.Id).ExecuteDeleteAsync(cancellationToken);
-        db.Chunks.AddRange(chunks);
-        await db.SaveChangesAsync(cancellationToken);
-        await transaction.CommitAsync(cancellationToken);
     }
 
     public async Task<IReadOnlyList<Document>> ListAsync(Guid? topicId, CancellationToken cancellationToken) =>

@@ -29,6 +29,26 @@ public static class DocumentApi
         return problem!;
     }
 
+    /// <summary>
+    /// Waits until the app has logged <paramref name="count"/> messages containing <paramref name="text"/>, and returns
+    /// the last of them.
+    /// </summary>
+    public static async Task<string> LoggedAsync(ApiFactory factory, string text, int count = 1)
+    {
+        var deadline = DateTime.UtcNow + ProcessingTimeout;
+        while (true)
+        {
+            var messages = factory.Logs.Messages.Where(m => m.Contains(text, StringComparison.Ordinal)).ToList();
+            if (messages.Count >= count)
+            {
+                return messages[count - 1];
+            }
+
+            Assert.True(DateTime.UtcNow < deadline, $"{count} messages containing \"{text}\" were not logged within {ProcessingTimeout}.");
+            await Task.Delay(TimeSpan.FromMilliseconds(20), Ct);
+        }
+    }
+
     public static async Task<HttpClient> LogInAsync(ApiFactory factory)
     {
         var client = factory.CreateBrowserClient();

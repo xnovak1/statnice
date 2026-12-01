@@ -233,7 +233,12 @@ public sealed partial class ProcessDocumentJobHandler(
         }
 
         var chunks = await RebuildAsync(document, cancellationToken);
-        await documents.SaveReindexedAsync(document, chunks, cancellationToken);
+        if (!await documents.SaveReindexedAsync(document, chunks, cancellationToken))
+        {
+            // The admin deleted the document while it was re-indexed; the delete removed its file.
+            return "documentDeleted";
+        }
+
         return document.Failure is { } failure ? $"{document.Status} ({failure})" : document.Status.ToString();
     }
 

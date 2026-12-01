@@ -18,7 +18,8 @@ public interface IDocumentRepository
     /// Saves a re-indexed document's changed status and replaces its chunks with the given ones (none
     /// when it failed), at once, so a search never sees a mix of old and new chunks.
     /// </summary>
-    Task SaveReindexedAsync(Document document, IReadOnlyCollection<Chunk> chunks, CancellationToken cancellationToken);
+    /// <returns><c>false</c>, saving nothing, when the document was deleted meanwhile.</returns>
+    Task<bool> SaveReindexedAsync(Document document, IReadOnlyCollection<Chunk> chunks, CancellationToken cancellationToken);
 
     /// <summary>All documents with their topics, newest first; only those of one topic when it is given.</summary>
     Task<IReadOnlyList<Document>> ListAsync(Guid? topicId, CancellationToken cancellationToken);

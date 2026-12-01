@@ -263,26 +263,6 @@ public sealed class AsyncProcessingTests(PostgresFixture postgres) : IDisposable
         return factory;
     }
 
-    /// <summary>
-    /// Waits until the app has logged <paramref name="count"/> messages containing <paramref name="text"/>, and returns
-    /// the last of them.
-    /// </summary>
-    private static async Task<string> LoggedAsync(ApiFactory factory, string text, int count = 1)
-    {
-        var deadline = DateTime.UtcNow + ProcessingTimeout;
-        while (true)
-        {
-            var messages = factory.Logs.Messages.Where(m => m.Contains(text, StringComparison.Ordinal)).ToList();
-            if (messages.Count >= count)
-            {
-                return messages[count - 1];
-            }
-
-            Assert.True(DateTime.UtcNow < deadline, $"{count} messages containing \"{text}\" were not logged within {ProcessingTimeout}.");
-            await Task.Delay(TimeSpan.FromMilliseconds(20), Ct);
-        }
-    }
-
     private static async Task<AdminDocumentBody> AdminDocumentAsync(HttpClient admin, Guid id) =>
         (await admin.GetFromJsonAsync<List<AdminDocumentBody>>(AdminDocumentsUri, Ct))!.Single(d => d.Id == id);
 

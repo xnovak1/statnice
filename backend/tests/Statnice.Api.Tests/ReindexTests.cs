@@ -217,6 +217,32 @@ public sealed class ReindexTests(PostgresFixture postgres) : IDisposable
     }
 
     [Fact]
+    public async Task Deleting_a_document_while_it_is_re_indexed_makes_the_job_do_nothing()
+    {
+        Guid id;
+        await using (var before = App())
+        {
+            using var admin = await LogInAsync(before);
+            id = await UploadedAsync(admin, "Grafy.pdf", "A graph has vertices and edges.");
+        }
+
+        await using var after = App(("Chunking:Length", "256"));
+        after.Embeddings.Gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var client = await LogInAsync(after);
+        Assert.Equal(HttpStatusCode.Accepted, (await client.PostAsync(ReindexUri, content: null, Ct)).StatusCode);
+        // The job has read the stored file and is embedding its new chunks.
+        await after.Embeddings.Called.Task.WaitAsync(ProcessingTimeout, Ct);
+
+        Assert.Equal(HttpStatusCode.NoContent, (await client.DeleteAsync(AdminDocumentUri(id), Ct)).StatusCode);
+        after.Embeddings.Gate.SetResult();
+
+        await LoggedAsync(after, $"document {id} finished: Reindex, documentDeleted");
+        Assert.Empty((await client.GetFromJsonAsync<List<AdminDocumentBody>>(AdminDocumentsUri, Ct))!);
+        Assert.DoesNotContain(after.Logs.Messages, m => m.StartsWith("Error Statnice.", StringComparison.Ordinal));
+        Assert.DoesNotContain(after.Logs.Messages, m => m.Contains("goes back to the queue", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public async Task Re_indexing_again_before_the_jobs_ran_queues_nothing_more()
     {
         Guid id;

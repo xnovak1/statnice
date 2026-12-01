@@ -228,7 +228,7 @@ internal sealed class InMemoryDocuments : IDocumentRepository
         return Task.FromResult(true);
     }
 
-    public Task SaveReindexedAsync(Document document, IReadOnlyCollection<Chunk> chunks, CancellationToken cancellationToken) =>
+    public Task<bool> SaveReindexedAsync(Document document, IReadOnlyCollection<Chunk> chunks, CancellationToken cancellationToken) =>
         SaveProcessedAsync(document, chunks, cancellationToken);
 
     public Task<IReadOnlyList<Document>> ListAsync(Guid? topicId, CancellationToken cancellationToken) =>
