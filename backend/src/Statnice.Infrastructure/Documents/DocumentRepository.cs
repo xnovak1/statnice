@@ -10,41 +10,6 @@ internal sealed class DocumentRepository(StatniceDbContext db) : IDocumentReposi
     // Saved by ProcessingJobs.EnqueueAsync, in the same SaveChanges as the document's processing job.
     public void Add(Document document) => db.Documents.Add(document);
 
-    public Task<bool> SaveProcessedAsync(Document document, IReadOnlyCollection<Chunk> chunks, CancellationToken cancellationToken) =>
-        SaveWithChunksAsync(document, chunks, replaceChunks: false, cancellationToken);
-
-    public Task<bool> SaveReindexedAsync(Document document, IReadOnlyCollection<Chunk> chunks, CancellationToken cancellationToken) =>
-        SaveWithChunksAsync(document, chunks, replaceChunks: true, cancellationToken);
-
-    /// <summary>
-    /// Saves the document's changes and adds its chunks (after deleting its old ones when <paramref name="replaceChunks"/>)
-    /// in one transaction, unless the document was deleted meanwhile.
-    /// </summary>
-    private async Task<bool> SaveWithChunksAsync(
-        Document document, IReadOnlyCollection<Chunk> chunks, bool replaceChunks, CancellationToken cancellationToken)
-    {
-        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
-        // Locking the row makes a concurrent delete wait for this save, or this save see the delete.
-        var locked = await db.Database
-            .SqlQuery<Guid>($"SELECT \"Id\" AS \"Value\" FROM \"Documents\" WHERE \"Id\" = {document.Id} FOR UPDATE")
-            .ToListAsync(cancellationToken);
-        if (locked.Count == 0)
-        {
-            db.ChangeTracker.Clear();
-            return false;
-        }
-
-        if (replaceChunks)
-        {
-            await db.Chunks.Where(c => c.DocumentId == document.Id).ExecuteDeleteAsync(cancellationToken);
-        }
-
-        db.Chunks.AddRange(chunks);
-        await db.SaveChangesAsync(cancellationToken);
-        await transaction.CommitAsync(cancellationToken);
-        return true;
-    }
-
     public async Task<IReadOnlyList<Document>> ListAsync(Guid? topicId, CancellationToken cancellationToken) =>
         await WithTopics(db.Documents.AsNoTracking())
             .Where(d => topicId == null || d.Topics.Any(t => t.Id == topicId))

@@ -156,6 +156,61 @@ public sealed class AsyncProcessingTests(PostgresFixture postgres) : IDisposable
     }
 
     [Fact]
+    public async Task A_worker_that_lost_its_lease_and_finishes_later_changes_nothing()
+    {
+        var connectionString = postgres.CreateIsolatedConnectionString();
+        await using var stale = App(connectionString);
+        // The provider hangs past the lease, so another worker takes the job over.
+        stale.Embeddings.Gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var admin = await LogInAsync(stale);
+        var upload = await UploadAsync(admin, "Grafy.pdf", TestPdfs.WithText([(12, "A graph has vertices and edges.")]));
+        var id = (await upload.Content.ReadFromJsonAsync<AdminDocumentBody>(Ct))!.Id;
+        await stale.Embeddings.Called.Task.WaitAsync(ProcessingTimeout, Ct);
+        await using var other = App(connectionString);
+        other.Clock.Advance(TimeSpan.FromMinutes(16));
+        using var client = await LogInAsync(other);
+        Assert.Equal("ready", (await WaitUntilProcessedAsync(client, id)).Status);
+
+        stale.Embeddings.Gate.SetResult();
+
+        await LoggedAsync(stale, $"document {id} lost its lease");
+        Assert.Single((await client.GetFromJsonAsync<List<ChunkBody>>(ChunksUri(id), Ct))!);
+        Assert.DoesNotContain(stale.Logs.Messages, m => m.StartsWith("Error Statnice.", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task A_worker_that_lost_its_lease_and_fails_later_does_not_send_the_new_owners_job_back_to_the_queue()
+    {
+        var connectionString = postgres.CreateIsolatedConnectionString();
+        await using var stale = App(connectionString);
+        stale.Embeddings.Gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var admin = await LogInAsync(stale);
+        var upload = await UploadAsync(admin, "Grafy.pdf", TestPdfs.WithText([(12, "A graph has vertices and edges.")]));
+        var id = (await upload.Content.ReadFromJsonAsync<AdminDocumentBody>(Ct))!.Id;
+        await stale.Embeddings.Called.Task.WaitAsync(ProcessingTimeout, Ct);
+        // The new owner is still embedding when the stale worker's attempt fails.
+        await using var other = App(connectionString);
+        other.Settings["Processing:Concurrency"] = "2";
+        other.Settings["Processing:PollIntervalSeconds"] = "1";
+        other.Clock.Advance(TimeSpan.FromMinutes(16));
+        other.Embeddings.Gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var client = await LogInAsync(other);
+        await LoggedAsync(other, $"document {id} started: Process, attempt 2");
+        await other.Embeddings.Called.Task.WaitAsync(ProcessingTimeout, Ct);
+
+        stale.Embeddings.Failure = new HttpRequestException("OpenRouter is unavailable.");
+        stale.Embeddings.Gate.SetResult();
+
+        await LoggedAsync(stale, $"document {id} lost its lease");
+        // Past the back-off the stale worker's retry would have set, with the new owner's other worker polling.
+        other.Clock.Advance(TimeSpan.FromMinutes(1));
+        await Task.Delay(TimeSpan.FromSeconds(3), Ct);
+        other.Embeddings.Gate.SetResult();
+        Assert.Equal("ready", (await WaitUntilProcessedAsync(client, id)).Status);
+        Assert.DoesNotContain(other.Logs.Messages, m => m.Contains($"document {id} started: Process, attempt 3", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public async Task A_running_job_renews_its_lease_so_no_other_worker_takes_it()
     {
         await using var factory = new ApiFactory(postgres)

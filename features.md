@@ -306,7 +306,8 @@ once (202). The admin never has to wait for processing to finish.
 **Delivered (issue #44)**
 - A worker holds a claimed job for `Processing:LeaseMinutes` (default 15) and renews the lease
   while the job runs; if the worker dies (crash, killed container), the job is picked up again
-  once its lease expires, so no document stays *processing* for ever.
+  once its lease expires, so no document stays *processing* for ever. A worker that lost its
+  lease this way and resumes later changes nothing: neither the document nor the job.
 - Temporary failures (Gotenberg unreachable or failing, AI provider errors and timeouts, anything
   unexpected) are retried up to `Processing:MaxAttempts` times in all (default 3), waiting 30 s
   after the first attempt and twice as long after each further one; then the document ends

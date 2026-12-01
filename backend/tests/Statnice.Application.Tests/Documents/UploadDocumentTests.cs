@@ -37,7 +37,7 @@ public sealed class UploadDocumentTests
         var algebra = ExamTopic.Create("Algebra");
         _topics.Topics.AddRange([logika, algebra]);
 
-        var result = await Handler(new InMemoryQueue()).HandleAsync(Pdf("Grafy.pdf"), [logika.Id, algebra.Id], Ct);
+        var result = await Handler(new InMemoryQueue(_documents)).HandleAsync(Pdf("Grafy.pdf"), [logika.Id, algebra.Id], Ct);
 
         var uploaded = Assert.IsType<UploadResult.Uploaded>(result);
         Assert.Equal(["Algebra", "Logika"], uploaded.Document.Document.Topics.Select(t => t.Name));
@@ -76,14 +76,18 @@ public sealed class UploadDocumentTests
         public Task<ProcessingJob?> ClaimNextAsync(DateTimeOffset now, DateTimeOffset leaseUntil, CancellationToken cancellationToken) =>
             Task.FromResult<ProcessingJob?>(null);
 
-        public Task CompleteAsync(Guid jobId, CancellationToken cancellationToken) => Task.CompletedTask;
+        public Task<JobCompletion> CompleteAsync(
+            ProcessingJob claim, Document? document, IReadOnlyCollection<Chunk> chunks, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
 
-        public Task ReleaseAsync(Guid jobId, CancellationToken cancellationToken) => Task.CompletedTask;
+        public Task ReleaseAsync(ProcessingJob claim, CancellationToken cancellationToken) => throw new NotSupportedException();
 
-        public Task RenewLeaseAsync(Guid jobId, DateTimeOffset leaseUntil, CancellationToken cancellationToken) => Task.CompletedTask;
+        public Task<bool> RenewLeaseAsync(ProcessingJob claim, DateTimeOffset leaseUntil, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
 
-        public Task RetryLaterAsync(Guid jobId, DateTimeOffset availableAt, DocumentFailure? failure, CancellationToken cancellationToken) =>
-            Task.CompletedTask;
+        public Task<bool> RetryLaterAsync(
+            ProcessingJob claim, DateTimeOffset availableAt, DocumentFailure? failure, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
 
         /// <summary>A copy of <paramref name="document"/> under the id of the uploaded one.</summary>
         private static Document Clone(Guid id, Document document)

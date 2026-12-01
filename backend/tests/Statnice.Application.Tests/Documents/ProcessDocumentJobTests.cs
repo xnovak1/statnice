@@ -18,10 +18,12 @@ public sealed class ProcessDocumentJobTests
     private static readonly DateTimeOffset Now = new(2026, 11, 30, 10, 0, 0, TimeSpan.Zero);
 
     private readonly InMemoryDocuments _documents = new();
-    private readonly InMemoryQueue _queue = new();
+    private readonly InMemoryQueue _queue;
     private readonly InMemoryFiles _files = new();
     private readonly FakeConverter _converter = new();
     private readonly FixedClock _clock = new(Now);
+
+    public ProcessDocumentJobTests() => _queue = new InMemoryQueue(_documents);
 
     [Fact]
     public async Task Without_a_job_there_is_nothing_to_run()

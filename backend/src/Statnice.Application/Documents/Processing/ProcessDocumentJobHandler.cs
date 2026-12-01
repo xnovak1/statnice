@@ -40,6 +40,8 @@ public sealed partial class ProcessDocumentJobHandler(
     /// <summary>How long a job waits before its first retry; each later retry waits twice as long as the one before.</summary>
     public static readonly TimeSpan FirstRetryDelay = TimeSpan.FromSeconds(30);
 
+    private const string LeaseLost = "leaseLost";
+
     private ProcessingOptions Options => options.Value;
 
     /// <summary>How long a job waits after its attempt number <paramref name="attempts"/> failed.</summary>
@@ -59,8 +61,12 @@ public sealed partial class ProcessDocumentJobHandler(
         if (job.Attempts > Options.MaxAttempts)
         {
             var failure = job.LastFailure ?? DocumentFailure.ProcessingFailed;
-            await GiveUpAsync(job, failure, cancellationToken);
-            await queue.CompleteAsync(job.Id, CancellationToken.None);
+            if (await GiveUpAsync(job, failure, cancellationToken) == JobCompletion.LeaseLost)
+            {
+                LogLeaseLost(job.Id, job.DocumentId, job.Kind, job.Attempts);
+                return true;
+            }
+
             LogGaveUp(job.Id, job.DocumentId, job.Kind, job.Attempts - 1, failure);
             return true;
         }
@@ -73,7 +79,7 @@ public sealed partial class ProcessDocumentJobHandler(
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
-            await queue.ReleaseAsync(job.Id, CancellationToken.None);
+            await queue.ReleaseAsync(job, CancellationToken.None);
             LogReleased(job.Id, job.DocumentId, job.Kind);
             throw;
         }
@@ -85,7 +91,12 @@ public sealed partial class ProcessDocumentJobHandler(
             return true;
         }
 
-        await queue.CompleteAsync(job.Id, CancellationToken.None);
+        if (outcome == LeaseLost)
+        {
+            LogLeaseLost(job.Id, job.DocumentId, job.Kind, job.Attempts);
+            return true;
+        }
+
         LogFinished(job.Id, job.DocumentId, job.Kind, outcome);
         return true;
     }
@@ -135,29 +146,35 @@ public sealed partial class ProcessDocumentJobHandler(
 
         var now = clock.GetUtcNow();
         var availableAt = job.Attempts < Options.MaxAttempts ? now + BackOff(job.Attempts) : now;
-        await queue.RetryLaterAsync(job.Id, availableAt, failure, CancellationToken.None);
+        if (!await queue.RetryLaterAsync(job, availableAt, failure, CancellationToken.None))
+        {
+            LogLeaseLost(job.Id, job.DocumentId, job.Kind, job.Attempts);
+            return;
+        }
+
         LogRetrying(job.Id, job.DocumentId, job.Kind, job.Attempts, failure?.ToString() ?? "unexpected", availableAt);
     }
 
-    /// <summary>No attempts are left: the document ends failed, and its staged original, never served, is deleted.</summary>
-    private async Task GiveUpAsync(ProcessingJob job, DocumentFailure failure, CancellationToken cancellationToken)
+    /// <summary>
+    /// No attempts are left: the document ends failed, without chunks (like a re-index that failed outright, so a
+    /// failed document is not searched), and its staged original, never served, is deleted.
+    /// </summary>
+    private async Task<JobCompletion> GiveUpAsync(ProcessingJob job, DocumentFailure failure, CancellationToken cancellationToken)
     {
         var document = await documents.FindForUpdateAsync(job.DocumentId, cancellationToken);
         if (document is not { Status: DocumentStatus.Processing })
         {
-            return;
+            return await queue.CompleteAsync(job, null, [], CancellationToken.None);
         }
 
         document.MarkFailed(failure);
-        if (job.Kind == ProcessingJobKind.Reindex)
+        var completion = await queue.CompleteAsync(job, document, [], CancellationToken.None);
+        if (completion == JobCompletion.Completed && job.Kind == ProcessingJobKind.Process)
         {
-            // Like a re-index that failed outright: the old chunks go, so a failed document is not searched.
-            await documents.SaveReindexedAsync(document, [], cancellationToken);
-            return;
+            await files.DeleteAsync(DocumentFiles.StagingKey(document), CancellationToken.None);
         }
 
-        await documents.SaveProcessedAsync(document, [], cancellationToken);
-        await files.DeleteAsync(DocumentFiles.StagingKey(document), cancellationToken);
+        return completion;
     }
 
     /// <summary>
@@ -175,7 +192,12 @@ public sealed partial class ProcessDocumentJobHandler(
                 if (now >= leaseUntil - (Options.Lease / 2))
                 {
                     leaseUntil = now + Options.Lease;
-                    await queue.RenewLeaseAsync(job.Id, leaseUntil, cancellationToken);
+                    if (!await queue.RenewLeaseAsync(job, leaseUntil, cancellationToken))
+                    {
+                        // Another worker has taken the job over; finishing it will change nothing.
+                        return;
+                    }
+
                     LogLeaseRenewed(job.Id, job.DocumentId, leaseUntil);
                 }
             }
@@ -195,51 +217,62 @@ public sealed partial class ProcessDocumentJobHandler(
     private async Task<string> ProcessAsync(ProcessingJob job, CancellationToken cancellationToken)
     {
         var document = await documents.FindForUpdateAsync(job.DocumentId, cancellationToken);
-        if (document is null)
+        if (await NothingToDoAsync(job, document) is { } nothing)
         {
-            return "documentDeleted";
+            return nothing;
         }
 
-        if (document.Status != DocumentStatus.Processing)
+        var chunks = await StoreAndIndexAsync(document!, cancellationToken);
+        var completion = await queue.CompleteAsync(job, document, chunks, CancellationToken.None);
+        if (completion == JobCompletion.LeaseLost)
         {
-            return $"alreadyProcessed ({document.Status})";
+            return LeaseLost;
         }
 
-        var chunks = await StoreAndIndexAsync(document, cancellationToken);
-        if (!await documents.SaveProcessedAsync(document, chunks, cancellationToken))
+        if (completion == JobCompletion.DocumentDeleted)
         {
             // The admin deleted the document while it was processed. The delete removed the files it found, but this
             // job may have stored the canonical file after that; the rows go before the files, so removing them now
             // leaves nothing behind whatever the order.
-            await files.DeleteAsync(DocumentFiles.StorageKey(document), CancellationToken.None);
-            await files.DeleteAsync(DocumentFiles.StagingKey(document), CancellationToken.None);
+            await files.DeleteAsync(DocumentFiles.StorageKey(document!), CancellationToken.None);
+            await files.DeleteAsync(DocumentFiles.StagingKey(document!), CancellationToken.None);
             return "documentDeleted";
         }
 
-        return document.Failure is { } failure ? $"{document.Status} ({failure})" : document.Status.ToString();
+        return document!.Failure is { } failure ? $"{document.Status} ({failure})" : document.Status.ToString();
     }
 
     private async Task<string> ReindexAsync(ProcessingJob job, CancellationToken cancellationToken)
     {
         var document = await documents.FindForUpdateAsync(job.DocumentId, cancellationToken);
-        if (document is null)
+        if (await NothingToDoAsync(job, document) is { } nothing)
         {
-            return "documentDeleted";
+            return nothing;
         }
 
-        if (document.Status != DocumentStatus.Processing)
+        var chunks = await RebuildAsync(document!, cancellationToken);
+        switch (await queue.CompleteAsync(job, document, chunks, CancellationToken.None))
         {
-            return $"alreadyProcessed ({document.Status})";
+            case JobCompletion.LeaseLost:
+                return LeaseLost;
+            case JobCompletion.DocumentDeleted:
+                // The admin deleted the document while it was re-indexed; the delete removed its file.
+                return "documentDeleted";
         }
 
-        var chunks = await RebuildAsync(document, cancellationToken);
-        if (!await documents.SaveReindexedAsync(document, chunks, cancellationToken))
+        return document!.Failure is { } failure ? $"{document.Status} ({failure})" : document.Status.ToString();
+    }
+
+    /// <returns>Why the job has nothing to do, once it is removed from the queue; <c>null</c> when it has.</returns>
+    private async Task<string?> NothingToDoAsync(ProcessingJob job, Document? document)
+    {
+        if (document is { Status: DocumentStatus.Processing })
         {
-            // The admin deleted the document while it was re-indexed; the delete removed its file.
-            return "documentDeleted";
+            return null;
         }
 
-        return document.Failure is { } failure ? $"{document.Status} ({failure})" : document.Status.ToString();
+        await queue.CompleteAsync(job, null, [], CancellationToken.None);
+        return document is null ? "documentDeleted" : $"alreadyProcessed ({document.Status})";
     }
 
     private async Task<IReadOnlyCollection<Chunk>> RebuildAsync(Document document, CancellationToken cancellationToken)
@@ -360,6 +393,9 @@ public sealed partial class ProcessDocumentJobHandler(
 
     [LoggerMessage(LogLevel.Information, "Processing job {JobId} for document {DocumentId} finished: {Kind}, {Outcome}")]
     private partial void LogFinished(Guid jobId, Guid documentId, ProcessingJobKind kind, string outcome);
+
+    [LoggerMessage(LogLevel.Warning, "Processing job {JobId} for document {DocumentId} lost its lease to another worker, which runs it now; its results are discarded: {Kind}, attempt {Attempt}")]
+    private partial void LogLeaseLost(Guid jobId, Guid documentId, ProcessingJobKind kind, int attempt);
 
     [LoggerMessage(LogLevel.Information, "Processing job {JobId} for document {DocumentId} was interrupted and goes back to the queue: {Kind}")]
     private partial void LogReleased(Guid jobId, Guid documentId, ProcessingJobKind kind);

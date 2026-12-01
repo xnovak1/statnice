@@ -9,6 +9,12 @@ Uploaded documents are converted, extracted, chunked and embedded in the backgro
 - Deleting a document cascades to its jobs in the database.
 - A running job renews its lease (past half of `Processing:LeaseMinutes`), so the lease only has to outlast a
   worker's death, not the longest job. A worker that hangs without dying keeps renewing, and its job is not taken over.
+- A worker whose lease ran out anyway (its renewal failed, or it stalled longer than the lease) may resume after another
+  worker claimed the job again. A claim is identified by the job id and its attempt count, which every claim raises, so
+  the stale worker's renewal, retry, release and completion match no row and change nothing. Completing a job saves the
+  document's result and its chunks and deletes the job in one transaction that first locks the document's row and the
+  job's row at the claim's attempt (`FOR UPDATE`), so a stale worker can never overwrite the new owner's document state,
+  and a claim by another worker skips the job while it is being completed.
 - Every claim counts an attempt, also one whose worker died, so a file that crashes the process each time ends
   failed (`processingFailed`) after `Processing:MaxAttempts` instead of crashing it for ever. Failed attempts wait
   with exponential back-off in `AvailableAt`; a job's last failure is kept in `LastFailure` and becomes the

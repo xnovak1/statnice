@@ -194,8 +194,12 @@ Notes for working in the skeleton:
   `ProcessingJobs` table (cascade-deleted with its document). `EnqueueAsync` saves the job together with the document
   changes pending in the scope (`IDocumentRepository.Add` only tracks), then wakes the worker through `ProcessingSignal`.
   `ClaimNextAsync` is one `UPDATE … (SELECT … FOR UPDATE SKIP LOCKED) RETURNING *` that counts an attempt and sets
-  `LeaseUntil` (`Processing:LeaseMinutes`, default 15); `CompleteAsync` deletes the row, `ReleaseAsync` clears the
-  lease when the app stops mid-job. `ProcessingWorker` (hosted, after the migrator) runs `Processing:Concurrency` loops,
+  `LeaseUntil` (`Processing:LeaseMinutes`, default 15). The other calls take the claimed `ProcessingJob` as the claim and
+  match its id **and** `Attempts`, so once another worker has claimed the job again a stale worker's call changes nothing:
+  `CompleteAsync(claim, document, chunks)` saves the document's result, replaces its chunks and deletes the row in one
+  transaction that locks the document's and the job's rows (`JobCompletion.Completed`, `DocumentDeleted` or `LeaseLost`,
+  logged as "lost its lease"), `ReleaseAsync` clears the lease when the app stops mid-job, and `RetryLaterAsync` and
+  `RenewLeaseAsync` return `false` for a lost claim. `ProcessingWorker` (hosted, after the migrator) runs `Processing:Concurrency` loops,
   each job in its own DI scope, and waits `Processing:PollIntervalSeconds` when idle. A job must be safe to run again: with
   the staged original gone it indexes the stored canonical file, and a document no longer `Processing` is left alone.
   Leases and retries (#44): while a job runs, `ProcessDocumentJobHandler` checks the clock every poll interval and, past
@@ -219,7 +223,7 @@ Notes for working in the skeleton:
   or overlap; the admin list returns it as `outdated`. `POST /api/admin/documents/reindex` (`ReindexDocumentsHandler`)
   marks each outdated document `processing` (`StartReindexing`) and enqueues a `ProcessingJob.Reindex` with it, then
   returns **202** `{ queued }` (0 when another request already queued them). The worker's `ProcessDocumentJobHandler`
-  rebuilds it from its stored file and `SaveReindexedAsync` replaces its chunks in one transaction, so chat retrieval
+  rebuilds it from its stored file and `IProcessingJobs.CompleteAsync` replaces its chunks in one transaction, so chat retrieval
   (`PassageSearch`, which does not filter by status) keeps answering from the old chunks until then; a missing or
   unreadable file ends it `failed` with `fileUnavailable`, without chunks, and so does a re-index that fails in every
   attempt (e.g. `embeddingFailed`, #44). The quiz (`QuizPassages`) only uses ready
@@ -232,8 +236,9 @@ Notes for working in the skeleton:
 - Deleting (F2, L3): `DELETE /api/admin/documents/{id}` (`DeleteDocumentHandler`) deletes the row, which
   the database cascades to its chunks, topic links and processing job, then the stored and staged files
   (`IFileStorage.DeleteAsync`, a no-op for a missing file or folder). A document may be deleted while processing:
-  `IDocumentRepository.SaveProcessedAsync` locks the document's row (`FOR UPDATE`) and returns `false` when it is
-  gone, and the job then deletes the files it may have stored after the delete and finishes as `documentDeleted`
+  `IProcessingJobs.CompleteAsync` locks the document's row (`FOR UPDATE`) and returns `DocumentDeleted` when it is
+  gone, and the job then deletes the files it may have stored after the delete and finishes as `documentDeleted` (a
+  re-index job only finishes so; the delete removed the file)
   (rows go before files on both sides, so nothing is left whatever the order). A missing document is a 404 problem
   with `code` `documentNotFound`, also from `GET /api/documents/{id}` and `/file`. Only the canonical file is ever
   served, once stored (`DocumentFiles.OpenServableAsync`): `/file` of a failed document, or of one whose upload

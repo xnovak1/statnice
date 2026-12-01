@@ -161,7 +161,11 @@ internal sealed class InMemoryFiles : IFileStorage
     }
 }
 
-internal sealed class InMemoryQueue : IProcessingJobs
+/// <summary>
+/// The queue for one worker, completing jobs into <paramref name="documents"/>. It keeps the instances it was given,
+/// so a claim is the job itself: a claim is lost once the job is gone.
+/// </summary>
+internal sealed class InMemoryQueue(InMemoryDocuments documents) : IProcessingJobs
 {
     public List<ProcessingJob> Jobs { get; } = [];
 
@@ -180,28 +184,44 @@ internal sealed class InMemoryQueue : IProcessingJobs
         return Task.FromResult(job);
     }
 
-    public Task CompleteAsync(Guid jobId, CancellationToken cancellationToken)
+    public Task<JobCompletion> CompleteAsync(
+        ProcessingJob claim, Document? document, IReadOnlyCollection<Chunk> chunks, CancellationToken cancellationToken)
     {
-        Jobs.RemoveAll(j => j.Id == jobId);
+        if (document is not null && !documents.Stored.ContainsKey(document.Id))
+        {
+            return Task.FromResult(JobCompletion.DocumentDeleted);
+        }
+
+        if (!Jobs.Remove(claim))
+        {
+            return Task.FromResult(document is null ? JobCompletion.DocumentDeleted : JobCompletion.LeaseLost);
+        }
+
+        if (document is not null)
+        {
+            documents.Chunks[document.Id] = chunks;
+        }
+
+        return Task.FromResult(JobCompletion.Completed);
+    }
+
+    public Task ReleaseAsync(ProcessingJob claim, CancellationToken cancellationToken)
+    {
+        claim.Release();
         return Task.CompletedTask;
     }
 
-    public Task ReleaseAsync(Guid jobId, CancellationToken cancellationToken)
+    public Task<bool> RetryLaterAsync(
+        ProcessingJob claim, DateTimeOffset availableAt, DocumentFailure? failure, CancellationToken cancellationToken)
     {
-        Jobs.Single(j => j.Id == jobId).Release();
-        return Task.CompletedTask;
+        claim.RetryLater(availableAt, failure);
+        return Task.FromResult(Jobs.Contains(claim));
     }
 
-    public Task RetryLaterAsync(Guid jobId, DateTimeOffset availableAt, DocumentFailure? failure, CancellationToken cancellationToken)
+    public Task<bool> RenewLeaseAsync(ProcessingJob claim, DateTimeOffset leaseUntil, CancellationToken cancellationToken)
     {
-        Jobs.Single(j => j.Id == jobId).RetryLater(availableAt, failure);
-        return Task.CompletedTask;
-    }
-
-    public Task RenewLeaseAsync(Guid jobId, DateTimeOffset leaseUntil, CancellationToken cancellationToken)
-    {
-        Jobs.SingleOrDefault(j => j.Id == jobId)?.RenewLease(leaseUntil);
-        return Task.CompletedTask;
+        claim.RenewLease(leaseUntil);
+        return Task.FromResult(Jobs.Contains(claim));
     }
 }
 
@@ -216,20 +236,6 @@ internal sealed class InMemoryDocuments : IDocumentRepository
     public List<Document> Pending { get; } = [];
 
     public void Add(Document document) => Pending.Add(document);
-
-    public Task<bool> SaveProcessedAsync(Document document, IReadOnlyCollection<Chunk> chunks, CancellationToken cancellationToken)
-    {
-        if (!Stored.ContainsKey(document.Id))
-        {
-            return Task.FromResult(false);
-        }
-
-        Chunks[document.Id] = chunks;
-        return Task.FromResult(true);
-    }
-
-    public Task<bool> SaveReindexedAsync(Document document, IReadOnlyCollection<Chunk> chunks, CancellationToken cancellationToken) =>
-        SaveProcessedAsync(document, chunks, cancellationToken);
 
     public Task<IReadOnlyList<Document>> ListAsync(Guid? topicId, CancellationToken cancellationToken) =>
         Task.FromResult<IReadOnlyList<Document>>([.. Stored.Values]);
