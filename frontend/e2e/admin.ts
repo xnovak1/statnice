@@ -23,7 +23,7 @@ export const uploadPdf = (page: Page, name: string, buffer: Buffer) =>
 
 /** Uploads a file from the admin area and waits until it is processed. */
 export async function uploadFile(page: Page, name: string, mimeType: string, buffer: Buffer) {
-  await page.getByLabel('Soubor PDF, HTML nebo Word').setInputFiles({ name, mimeType, buffer })
+  await page.getByLabel('Soubory PDF, HTML nebo Word').setInputFiles({ name, mimeType, buffer })
   await page.getByRole('button', { name: 'Nahrát' }).click()
   await waitUntilProcessed(page, name)
 }

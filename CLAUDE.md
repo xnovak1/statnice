@@ -340,6 +340,13 @@ Notes for working in the skeleton:
   `<iframe sandbox="allow-same-origin" srcdoc>` (no `allow-scripts`; same-origin only so the app can reach in),
   and `highlightAnchors` marks the cited elements (`data-cited`, own style sheet) and scrolls to the first.
   jsdom does not render `srcdoc`, so `e2e/html.spec.ts` checks the highlight and that the file's scripts do not run.
+- Upload form (F2, F6): the file input is `multiple`; `useUploadDocuments` (`useAdminDocuments.ts`) sends one
+  `POST /api/admin/documents` per file, sequentially, with the same topics, and resolves with an `UploadOutcome` per file
+  (a rejected file does not stop the rest; `UploadResult` lists the failures by file name). Topics are chosen with
+  `TopicMultiSelect` (Radix `DropdownMenu` with `CheckboxItem`s, kept open while toggling; the trigger shows the count),
+  also used by the document's topic editor. The upload form's selection is page state only: it survives uploads, and ids
+  of topics deleted meanwhile are filtered out before sending. The frontend tests need Node 22 (`frontend/.nvmrc`): with
+  Node 26 the multipart upload tests fail with "Premature close" in MSW.
 - Exam topics (F6): `ExamTopic` (Domain) has a unique name, trimmed with white space collapsed and
   compared ignoring case by the use cases (`TopicNames`; a unique index on `Name` is the backstop).
   `GET /api/topics` is public; create/rename/delete are under `/api/admin/topics` (problem `code`s

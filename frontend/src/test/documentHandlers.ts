@@ -157,8 +157,8 @@ export const uploadedDocument: AdminDocument = {
 
 /**
  * Stubs the admin document list, upload, topic changes, deletes and re-indexing. A successful upload (202) adds the
- * returned document to the list as processing, like the backend; `respondToUpload` decides what the upload returns, by
- * default the uploaded document with the topics it was sent. Topic ids are looked up in `topics`. `finishProcessing`
+ * returned document to the list as processing, like the backend; `respondToUpload` decides what each upload returns (it is told the file's content and its
+ * position among the uploads), by default the uploaded document with the topics it was sent. Topic ids are looked up in `topics`. `finishProcessing`
  * stands in for the background worker: it changes a listed document, e.g. to ready. `listRequests` counts how often
  * the list was fetched.
  *
@@ -167,7 +167,7 @@ export const uploadedDocument: AdminDocument = {
  */
 export function stubAdminDocuments(
   documents: AdminDocument[],
-  respondToUpload?: () => UploadResponse,
+  respondToUpload?: (upload: { content: string; index: number }) => UploadResponse,
   topics: Topic[] = [algebra, graphs, logic],
 ) {
   let current = [...documents]
@@ -215,8 +215,9 @@ export function stubAdminDocuments(
       const form = await request.formData()
       const file = form.get('file') as File
       const topicIds = form.getAll('topicIds') as string[]
-      uploads.push({ type: file.type, content: await file.text(), topicIds })
-      const { status, body } = respondToUpload?.() ?? {
+      const content = await file.text()
+      uploads.push({ type: file.type, content, topicIds })
+      const { status, body } = respondToUpload?.({ content, index: uploads.length - 1 }) ?? {
         status: 202,
         body: { ...uploadedDocument, topics: topicsOf(topicIds) },
       }

@@ -18,8 +18,27 @@ const pdf = () => new File(['%PDF-1.7'], 'Grafy.pdf', { type: 'application/pdf' 
 
 async function upload(file: File) {
   const user = userEvent.setup({ applyAccept: false })
-  await user.upload(await screen.findByLabelText('Soubor PDF, HTML nebo Word'), file)
+  await user.upload(await screen.findByLabelText('Soubory PDF, HTML nebo Word'), file)
   await user.click(screen.getByRole('button', { name: 'Nahrát' }))
+}
+
+const pdfNamed = (name: string, content = name) =>
+  new File([content], name, { type: 'application/pdf' })
+
+async function uploadAll(files: File[]) {
+  const user = userEvent.setup({ applyAccept: false })
+  await user.upload(await screen.findByLabelText('Soubory PDF, HTML nebo Word'), files)
+  await user.click(screen.getByRole('button', { name: 'Nahrát' }))
+}
+
+/** Opens a topics dropdown and toggles the named topics; the menu is closed again afterwards. */
+async function chooseTopics(dropdown: string | RegExp, ...names: string[]) {
+  const user = userEvent.setup()
+  await user.click(await screen.findByRole('button', { name: dropdown }))
+  for (const name of names) {
+    await user.click(await screen.findByRole('menuitemcheckbox', { name }))
+  }
+  await user.keyboard('{Escape}')
 }
 
 function rowOf(name: string) {
@@ -85,7 +104,7 @@ describe('AdminDocumentsPage', () => {
       'Dokument Grafy.pdf byl nahrán a zpracovává se. Můžete nahrát další.',
     )
     expect(
-      screen.getByLabelText<HTMLInputElement>('Soubor PDF, HTML nebo Word').files,
+      screen.getByLabelText<HTMLInputElement>('Soubory PDF, HTML nebo Word').files,
     ).toHaveLength(0)
     expect(screen.getByRole('button', { name: 'Nahrát' })).toBeDisabled()
 
@@ -185,7 +204,7 @@ describe('AdminDocumentsPage', () => {
     stubAdminDocuments([])
     renderApp('/admin')
 
-    const input = await screen.findByLabelText('Soubor PDF, HTML nebo Word')
+    const input = await screen.findByLabelText('Soubory PDF, HTML nebo Word')
 
     expect(input.getAttribute('accept')?.split(',')).toEqual(
       expect.arrayContaining(['.pdf', '.html', '.htm', 'text/html', '.doc', '.docx']),
@@ -237,15 +256,12 @@ describe('AdminDocumentsPage', () => {
     )
   })
 
-  it('uploads a document with the topics the admin chose', async () => {
+  it('uploads a document with the topics the admin chose and keeps them selected for the next upload', async () => {
     stubAuth({ loggedInAs: 'admin' })
     const { uploads } = stubAdminDocuments([])
-    const user = userEvent.setup({ applyAccept: false })
     renderApp('/admin')
 
-    const topics = await screen.findByRole('group', { name: 'Témata dokumentu' })
-    await user.click(await within(topics).findByRole('checkbox', { name: 'Logika' }))
-    await user.click(within(topics).getByRole('checkbox', { name: 'Algebra' }))
+    await chooseTopics(/^Témata dokumentu: Bez témat/, 'Logika', 'Algebra')
     await upload(pdf())
 
     await screen.findByRole('cell', { name: 'Grafy.pdf' })
@@ -255,7 +271,84 @@ describe('AdminDocumentsPage', () => {
         .getAllByRole('listitem')
         .map((item) => item.textContent),
     ).toEqual(['Algebra', 'Logika'])
-    expect(within(topics).getByRole('checkbox', { name: 'Logika' })).not.toBeChecked()
+    expect(screen.getByRole('button', { name: /^Témata dokumentu: 2 témata/ })).toBeInTheDocument()
+
+    await upload(pdfNamed('Matice.pdf'))
+
+    await waitFor(() => expect(uploads).toHaveLength(2))
+    expect(uploads[1]!.topicIds).toEqual([logic.id, algebra.id])
+  })
+
+  it('uploads several files one after another with the same topics and clears the file input', async () => {
+    stubAuth({ loggedInAs: 'admin' })
+    const documents = ['první', 'druhý', 'třetí'].map((content, index) => ({
+      ...uploadedDocument,
+      id: `0198c3a4-0000-7000-8000-00000000010${index}`,
+      name: `${content}.pdf`,
+    }))
+    const { uploads } = stubAdminDocuments([], ({ index }) => ({
+      status: 202,
+      body: documents[index]!,
+    }))
+    renderApp('/admin')
+
+    await chooseTopics(/^Témata dokumentu: Bez témat/, 'Grafy')
+    await uploadAll(documents.map((d) => pdfNamed(d.name, d.name.replace('.pdf', ''))))
+
+    expect(await screen.findByRole('status')).toHaveTextContent(
+      'Nahrané dokumenty (3) se zpracovávají. Můžete nahrát další.',
+    )
+    expect(uploads.map((u) => u.content)).toEqual(['první', 'druhý', 'třetí'])
+    expect(uploads.map((u) => u.topicIds)).toEqual([[graphs.id], [graphs.id], [graphs.id]])
+    for (const { name } of documents) {
+      expect(screen.getByRole('cell', { name })).toBeInTheDocument()
+    }
+    expect(
+      screen.getByLabelText<HTMLInputElement>('Soubory PDF, HTML nebo Word').files,
+    ).toHaveLength(0)
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
+  it('keeps uploading after a file is rejected and says which files failed and why', async () => {
+    stubAuth({ loggedInAs: 'admin' })
+    const { uploads } = stubAdminDocuments([], ({ content }) =>
+      content === 'špatný'
+        ? { status: 400, body: { status: 400, code: 'unsupportedFileType' } }
+        : { status: 202, body: { ...uploadedDocument, name: `${content}.pdf` } },
+    )
+    renderApp('/admin')
+
+    await uploadAll([
+      pdfNamed('a.pdf', 'dobrý'),
+      pdfNamed('Špatný.txt', 'špatný'),
+      pdfNamed('c.pdf', 'další'),
+    ])
+
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent('Špatný.txt: Tento typ souboru není podporován.')
+    expect(alert).not.toHaveTextContent('a.pdf')
+    expect(uploads.map((u) => u.content)).toEqual(['dobrý', 'špatný', 'další'])
+    expect(screen.getByRole('status')).toHaveTextContent(
+      'Nahrané dokumenty (2) se zpracovávají. Můžete nahrát další.',
+    )
+    expect(
+      screen.getByLabelText<HTMLInputElement>('Soubory PDF, HTML nebo Word').files,
+    ).toHaveLength(0)
+  })
+
+  it('does not send a selected topic that was deleted meanwhile', async () => {
+    stubAuth({ loggedInAs: 'admin' })
+    const { uploads } = stubAdminDocuments([])
+    renderApp('/admin')
+    await chooseTopics(/^Témata dokumentu: Bez témat/, 'Logika', 'Algebra')
+
+    stubTopics([algebra, graphs])
+    window.dispatchEvent(new Event('visibilitychange'))
+    await screen.findByRole('button', { name: /^Témata dokumentu: 1 téma/ })
+    await upload(pdf())
+
+    await screen.findByRole('cell', { name: 'Grafy.pdf' })
+    expect(uploads.map((u) => u.topicIds)).toEqual([[algebra.id]])
   })
 
   it('points the admin to the topics page when there are no topics yet', async () => {
@@ -301,10 +394,12 @@ describe('AdminDocumentsPage', () => {
     await user.click(
       await screen.findByRole('button', { name: 'Upravit témata dokumentu Lineární algebra.pdf' }),
     )
-    const editor = screen.getByRole('group', { name: 'Témata dokumentu Lineární algebra.pdf' })
-    expect(within(editor).getByRole('checkbox', { name: 'Algebra' })).toBeChecked()
-    await user.click(within(editor).getByRole('checkbox', { name: 'Algebra' }))
-    await user.click(within(editor).getByRole('checkbox', { name: 'Grafy' }))
+    const dropdown = /^Témata dokumentu Lineární algebra.pdf: 1 téma/
+    await user.click(screen.getByRole('button', { name: dropdown }))
+    expect(screen.getByRole('menuitemcheckbox', { name: 'Algebra' })).toBeChecked()
+    await user.click(screen.getByRole('menuitemcheckbox', { name: 'Algebra' }))
+    await user.click(screen.getByRole('menuitemcheckbox', { name: 'Grafy' }))
+    await user.keyboard('{Escape}')
     await user.click(screen.getByRole('button', { name: 'Uložit témata' }))
 
     await waitFor(() =>
@@ -323,8 +418,7 @@ describe('AdminDocumentsPage', () => {
     await user.click(
       await screen.findByRole('button', { name: 'Upravit témata dokumentu Lineární algebra.pdf' }),
     )
-    const editor = screen.getByRole('group', { name: 'Témata dokumentu Lineární algebra.pdf' })
-    await user.click(within(editor).getByRole('checkbox', { name: 'Grafy' }))
+    await chooseTopics(/^Témata dokumentu Lineární algebra.pdf: 1 téma/, 'Grafy')
     await user.click(screen.getByRole('button', { name: 'Zrušit' }))
 
     expect(rowOf('Lineární algebra.pdf').getByRole('listitem')).toHaveTextContent('Algebra')
