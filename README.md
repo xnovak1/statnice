@@ -167,7 +167,8 @@ Coolify's `SOURCE_COMMIT` as the `BUILD_COMMIT` build argument. That is best eff
 resource's settings, off by default because it defeats Docker's build cache); otherwise it reports `unknown`.
 
 Without Coolify, the same file runs with Docker Compose: `cp .env.example deploy/.env`, fill it in, then
-`docker compose -f deploy/docker-compose.yml up -d --build`; the app is on
+`docker compose -f deploy/docker-compose.yml -f deploy/docker-compose.local.yml up -d --build` (the second file
+publishes the frontend on the host); the app is on
 `http://localhost:${FRONTEND_PORT:-8080}`.
 
 ### CI/CD (GitHub Actions + Coolify)
@@ -192,7 +193,8 @@ the other projects do. Coolify's source (4.7.10) suggests newer versions accept 
    - blocks force pushes and deleting `main`.
 
    Rulesets on private repositories need GitHub Pro, Team or Enterprise.
-2. **Coolify resource.** Create a *Docker Compose* resource from this repository, branch `main`, base directory `/`, with the compose file `/deploy/docker-compose.yml`.
+2. **Coolify resource.** Create a *Docker Compose* resource from this repository, branch `main`, base directory `/deploy`, with the compose file `/docker-compose.yml`. The base directory must be
+   `deploy`: Coolify resolves the Compose file's relative paths (`../backend`, `../frontend`) against it.
    - Fill in the environment variables Coolify lists. Every key is explained in [`.env.example`](./.env.example);
      `POSTGRES_PASSWORD`, `Admin__Password` (at least 12 characters), `OpenRouter__ApiKey` and
      `Captcha__HmacKey` (a random secret of at least 32 characters, e.g. `openssl rand -base64 48`) are
@@ -200,7 +202,7 @@ the other projects do. Coolify's source (4.7.10) suggests newer versions accept 
      database keeps the password it was created with.
    - Assign your domain to the `frontend` service (port 80 in the container); Coolify's proxy provides
      HTTPS. The admin cookie is `Secure`, so the app must be opened over HTTPS. Do not give a domain or
-     a port to the other services.
+     a port to the other services, and do not add `docker-compose.local.yml` (it publishes a host port).
    - **Turn off the resource's automatic deployment on push.** GitHub Actions deploys after the tests pass.
    - No container registry is involved: Coolify builds the images itself, so the VPS needs no `docker login`.
 3. **Coolify API token.** In *Keys & Tokens → API tokens*, create a token with the *deploy* permission

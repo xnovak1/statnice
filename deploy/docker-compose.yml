@@ -5,10 +5,12 @@
 # .github/workflows/deploy.yml triggers it after CI passes on main. Without Coolify:
 #
 #   cp .env.example deploy/.env   # then fill it in
-#   docker compose -f deploy/docker-compose.yml up -d --build
+#   docker compose -f deploy/docker-compose.yml -f deploy/docker-compose.local.yml up -d --build
 #
-# Only the frontend (nginx, ADR-0005) publishes a port; the backend, Postgres and Gotenberg are reachable
-# only from inside the stack. Every setting comes from the environment: each variable used below is
+# Only the frontend (nginx, ADR-0005) is reachable from outside (through Coolify's proxy, or the local
+# overlay's port); the backend, Postgres and Gotenberg are reachable only from inside the stack.
+# Coolify runs this file with its folder (deploy/) as the project directory, so the `../` paths below
+# work: set the resource's base directory to /deploy. Every setting comes from the environment: each variable used below is
 # listed and explained in .env.example, and the ones marked :? are required.
 name: statnice
 
@@ -19,8 +21,10 @@ services:
     restart: unless-stopped
     depends_on:
       - backend
-    ports:
-      - '${FRONTEND_PORT:-8080}:80'
+    # No published host port: Coolify's proxy reaches port 80 over the Docker network once the domain is
+    # assigned to this service. docker-compose.local.yml publishes it for use without Coolify.
+    expose:
+      - '80'
     environment:
       CLIENT_MAX_BODY_SIZE: ${NGINX_CLIENT_MAX_BODY_SIZE:-55m}
     networks:

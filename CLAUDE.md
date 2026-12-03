@@ -23,7 +23,7 @@ the basis of uploaded school coursework**, using Retrieval-Augmented Generation 
 > refuses every question once the day's spending reaches it, until midnight Europe/Prague. The quiz (issues #39, #40) on `/quiz` asks questions generated from the documents,
 > optionally of one exam topic and avoiding passages already used, and evaluates free-text answers with citations, under the same limits. A visitor's chat question and quiz requests carry a solved
 > proof-of-work CAPTCHA challenge (issues #41, #42, L2). The production stack (issue #20) is
-> `deploy/docker-compose.yml` for Coolify, deployed automatically when CI passes on a push to `main` (issue #47).
+> `deploy/docker-compose.yml` for Coolify (base directory `/deploy`), deployed automatically when CI passes on a push to `main` (issue #47).
 
 ### Core features
 The full list of use cases and features, with acceptance criteria, is in
@@ -349,7 +349,7 @@ Notes for working in the skeleton:
   `PUT /api/admin/documents/{id}/topics`; an unknown topic is `unknownTopic` (400). `GET /api/documents?topicId=`
   filters the list; the frontend keeps the chosen topic in `/documents?topic=<id>`. Topics are ordered by
   the database, so handlers that change a document re-read it for the response. API tests use `TopicApi`.
-- Production (issue #20, ADR-0004/0005): `deploy/docker-compose.yml` runs `frontend` (the only published port;
+- Production (issue #20, ADR-0004/0005): `deploy/docker-compose.yml` runs `frontend` (exposes port 80 to Coolify's proxy, no host port: `docker-compose.local.yml` publishes `FRONTEND_PORT` for runs without Coolify and for the smoke check; Coolify's base directory is `/deploy`, because it resolves the `../` build paths against it;
   `frontend/Dockerfile`, nginx from `frontend/nginx/default.conf.template`), `backend` (`backend/Dockerfile`),
   `postgres` and `gotenberg`; the last two are on a network without internet access. nginx serves the SPA with a
   history fallback, proxies `/api` (resolving `backend` per request through Docker's DNS) and has buffering off on

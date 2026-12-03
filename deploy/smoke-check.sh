@@ -24,7 +24,7 @@ export FRONTEND_PORT="$port"
 commit="$(git -C "$here/.." rev-parse HEAD 2>/dev/null || echo smoke-check)"
 export SOURCE_COMMIT="${SMOKE_COMMIT:-$commit}"
 
-compose=(docker compose -p statnice-smoke -f "$here/docker-compose.yml" -f "$here/docker-compose.smoke.yml")
+compose=(docker compose -p statnice-smoke -f "$here/docker-compose.yml" -f "$here/docker-compose.local.yml" -f "$here/docker-compose.smoke.yml")
 trap '"${compose[@]}" down --volumes --remove-orphans >/dev/null 2>&1 || true' EXIT
 
 if [[ "${SMOKE_SKIP_BUILD:-}" != 1 ]]; then
