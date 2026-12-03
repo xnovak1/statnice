@@ -11,16 +11,19 @@ the basis of uploaded school coursework**, using Retrieval-Augmented Generation 
 > Status: walking skeleton (issue #7), admin login (issue #9), PDF upload (issue #10), asking a
 > question (issue #11), Word upload (issue #12), exam topics (issue #13) and the chat's topic filter
 > (issue #16), the citation viewer (issue #15), deleting a document (issue #22), re-indexing outdated documents (issue #14),
-> follow-ups with browser chat history (issue #17), HTML documents (issue #21) and the per-IP question limit (issue #18): the admin
+> follow-ups with browser chat history (issue #17), HTML documents (issue #21), the per-IP question limit (issue #18) and
+> asynchronous processing through a persistent queue (issue #43): the admin
 > manages exam topics, uploads PDFs, HTML pages (sanitized) and Word files (converted to PDF by
-> Gotenberg) with their topics, deletes documents after confirming and re-indexes those processed with old settings, which are extracted,
-> chunked and embedded synchronously; visitors list them, filter the list by one topic, open them in the viewer (PDF, or HTML in a
-> sandboxed frame) and download them, and
+> Gotenberg) with their topics, deletes documents after confirming (also while processing, issue #46) and re-indexes those processed with old settings; uploads are
+> queued and converted, extracted, chunked and embedded by a background worker, which also re-indexes (issue #45); visitors list them, filter the list by one topic, open them in the viewer (PDF, or HTML in a
+> sandboxed frame) and download them once their file is stored (a re-indexed one stays available), and
 > chat on `/chat`, optionally limited to one exam topic, with follow-up questions answered over SSE with citations that open the cited
 > passage highlighted; conversations are kept only in the browser, listed in a history sidebar; each visitor's
 > address may ask 20 questions per hour (the admin is not limited), and a daily cap on AI cost (issue #19)
-> refuses every question once the day's spending reaches it, until midnight Europe/Prague. The production stack (issue #20) is
-> `deploy/docker-compose.yml` for Coolify.
+> refuses every question once the day's spending reaches it, until midnight Europe/Prague. The quiz (issues #39, #40) on `/quiz` asks questions generated from the documents,
+> optionally of one exam topic and avoiding passages already used, and evaluates free-text answers with citations, under the same limits. A visitor's chat question and quiz requests carry a solved
+> proof-of-work CAPTCHA challenge (issues #41, #42, L2). The production stack (issue #20) is
+> `deploy/docker-compose.yml` for Coolify, deployed automatically when CI passes on a push to `main` (issue #47).
 
 ### Core features
 The full list of use cases and features, with acceptance criteria, is in
@@ -61,7 +64,9 @@ first added, then pin it.
 | Auth (F7)              | ASP.NET Identity, single admin seeded from configuration, cookie auth  |
 | Rate limiting (F9)     | `System.Threading.RateLimiting` partitioned limiter (fixed window per IP, own `ClockedFixedWindowRateLimiter` so tests can move a `TimeProvider`), taken in the chat endpoint after validation |
 | Cost cap (F9)          | Own table summing OpenRouter's per-request `cost`; credit limit on the OpenRouter key as a backstop |
+| CAPTCHA (L2)           | Self-hosted ALTCHA proof-of-work: challenges signed with BCL SHA-256/HMAC, solved by `altcha-lib` (v1) in Web Workers ([ADR-0008](./docs/adr/0008-captcha-by-self-hosted-proof-of-work-altcha.md)) |
 | File storage           | Files on a Docker volume behind a storage interface; metadata in Postgres |
+| Background processing (L3) | `ProcessingJobs` table in Postgres behind `IProcessingJobs`, claimed with `FOR UPDATE SKIP LOCKED` under a lease, run by a hosted `BackgroundService` ([ADR-0009](./docs/adr/0009-persistent-processing-queue-in-postgresql.md)) |
 | Configuration          | Options pattern with `ValidateOnStart`; secrets via env vars / Aspire parameters / user-secrets; `.env.example` lists every key |
 | Logging                | OpenTelemetry via ServiceDefaults (Aspire dashboard locally), structured console logs in production; never log question text |
 | Tests                  | xUnit, `WebApplicationFactory`, Testcontainers (`pgvector/pgvector` image); AI provider faked at its port; NetArchTest for the dependency rule |
@@ -87,10 +92,10 @@ first added, then pin it.
 | Concern       | Choice                                                                       |
 |---------------|------------------------------------------------------------------------------|
 | Hosting       | VPS with **Coolify** (handles HTTPS certificates)                            |
-| Deployment    | Hand-written `deploy/docker-compose.yml` deployed by Coolify, manually for now ([ADR-0004](./docs/adr/0004-aspire-locally-handwritten-compose-for-coolify.md)) |
+| Deployment    | Hand-written `deploy/docker-compose.yml` built and run by Coolify on the server; `.github/workflows/deploy.yml` (same pipeline as the maintainer's guess-who project) reruns CI on each push to `main`, then triggers Coolify, waits for the deployment and smoke-tests the app ([ADR-0004](./docs/adr/0004-aspire-locally-handwritten-compose-for-coolify.md)) |
 | Network       | Only the frontend container is public; backend, Postgres and Gotenberg are internal |
 | Database      | PostgreSQL with pgvector (`pgvector/pgvector` image), not reachable from the internet |
-| CI            | GitHub Actions on every PR: build, lint, tests                               |
+| CI            | GitHub Actions on every PR to `main` and reused by the deploy workflow: build, lint, tests, `actionlint` on the workflows; the `CI result` job is the required check (`.github/rulesets/protect-main.json`) |
 | Dependencies  | Dependabot, weekly                                                            |
 | Backups       | None for now                                                                  |
 
@@ -102,8 +107,8 @@ it in dependency injection (composition root).
 | Project                   | Contains                                                         | May depend on |
 |---------------------------|------------------------------------------------------------------|---------------|
 | `Statnice.Domain`         | Entities and value objects (Document, Chunk, ExamTopic, Citation, …) and their invariants; no framework code | nothing |
-| `Statnice.Application`    | Use cases (ask a question, upload/delete a document, manage topics, re-index), ports (interfaces such as `IDocumentRepository`, `IFileStorage`, `IPdfConverter`, `IPdfTextExtractor`, `IHtmlTextExtractor`, `IUsageLedger`), the chunker and citation mapping | Domain, `Microsoft.Extensions.AI.Abstractions`, `Microsoft.Extensions.Logging.Abstractions`, `Microsoft.Extensions.Options` |
-| `Statnice.Infrastructure` | Adapters for the ports: EF Core `DbContext`, migrations and pgvector, ASP.NET Identity stores, OpenRouter clients, PdfPig, AngleSharp/HtmlSanitizer, Gotenberg client, file storage on the volume | Application, Domain |
+| `Statnice.Application`    | Use cases (ask a question, generate/evaluate a quiz question, upload/delete a document, manage topics, re-index, issue/verify CAPTCHA challenges), ports (interfaces such as `IDocumentRepository`, `IFileStorage`, `IPdfConverter`, `IPdfTextExtractor`, `IHtmlTextExtractor`, `IUsageLedger`, `IQuizPassages`, `IUsedChallenges`, `IProcessingJobs`), the chunker and citation mapping | Domain, `Microsoft.Extensions.AI.Abstractions`, `Microsoft.Extensions.Logging.Abstractions`, `Microsoft.Extensions.Options` |
+| `Statnice.Infrastructure` | Adapters for the ports: EF Core `DbContext`, migrations and pgvector, ASP.NET Identity stores, OpenRouter clients, PdfPig, AngleSharp/HtmlSanitizer, Gotenberg client, file storage on the volume, the processing queue and its worker | Application, Domain |
 | `Statnice.Api`            | Minimal API endpoints, request/response contracts, SSE, auth, rate limiting, OpenAPI, DI composition | Application (+ Infrastructure for DI only) |
 
 ### Repository layout (target)
@@ -123,9 +128,12 @@ backend/
   Statnice.slnx
 frontend/                    # Vite + React + TS, Dockerfile with nginx (nginx/default.conf.template)
 backend/Dockerfile           # Statnice.Api image
-deploy/docker-compose.yml    # for Coolify
-deploy/smoke-check.sh        # builds the stack with docker-compose.smoke.yml, checks SSE streams through nginx
+deploy/docker-compose.yml    # for Coolify, which builds the app images on the server (`build:`)
+deploy/smoke-check.sh        # builds the stack (with the smoke overlay), checks the commit and SSE streams through nginx
+deploy/wait-for-commit.sh    # polls /api/status until it reports a commit (smoke check)
 .github/workflows/ci.yml
+.github/workflows/deploy.yml # push to main: reuse ci.yml, trigger Coolify, wait for the deployment, smoke-test
+.github/rulesets/protect-main.json  # importable ruleset: PRs only, "CI result" required
 ```
 
 ### Commands
@@ -141,6 +149,7 @@ Run from the repository root unless a directory is given.
 | Frontend tests / types / lint / format | `cd frontend && npm test` / `npm run typecheck` / `npm run lint` / `npm run format:check` |
 | End-to-end tests | `cd frontend && npm run fake:openrouter`, start Aspire with `OpenRouter__BaseUrl=http://localhost:4010`, then `E2E_ADMIN_PASSWORD=<password> npm run test:e2e` (set `PLAYWRIGHT_CHROMIUM_PATH` to reuse an installed Chromium) |
 | Smoke check of the production Compose stack | `deploy/smoke-check.sh` (Docker + Node; frontend on port `SMOKE_PORT`, default 8088) |
+| Lint the GitHub Actions workflows | `docker run --rm -v "$PWD:/repo" --workdir /repo rhysd/actionlint:1.7.12 -color` |
 | Regenerate the API client | `cd frontend && npm run generate:api` (builds the API, which writes `backend/src/Statnice.Api/openapi/statnice-api.json`, then runs `openapi-typescript`); commit both files |
 
 Notes for working in the skeleton:
@@ -162,15 +171,17 @@ Notes for working in the skeleton:
   `X-Forwarded-For` (`UseForwardedHeaders`, only the internal network trusted), so the nginx
   container must forward it with `$proxy_add_x_forwarded_for`. API tests send requests as if from
   nginx; pass `clientAddress` to `ApiFactory.CreateBrowserClient` to act as a given browser IP.
-- Documents (F2, F3): `UploadDocumentHandler` validates (extension, size, `IPdfTextExtractor`),
-  stores the file (`IFileStorage`, key from `DocumentFiles`), then chunks (`Chunker`, lengths via
-  `ITokenCounter`) and embeds through `IEmbeddingGenerator`; the document ends `Ready` with its
-  `ProcessingSettings` or `Failed` with a `DocumentFailure`. Word files (`.doc`, `.docx`) are first
-  converted through `IPdfConverter` (`GotenbergPdfConverter`, `Gotenberg:BaseUrl`, `Gotenberg:TimeoutSeconds`); only the PDF is
-  stored, `Document.OriginalFormat` is `Word` and `Format` (stored) is `Pdf`, and the download is named
-  `<name>.pdf`. A file Gotenberg cannot read is rejected as `invalidWord`, an unreachable or failing
-  Gotenberg as `conversionFailed` (503). Rejected uploads return a problem
-  response with a machine-readable `code`; the frontend maps codes to Czech in `strings.ts`.
+- Documents (F2, F3, L3): `UploadDocumentHandler` checks only size, extension and topics (rejections return a problem
+  response with a machine-readable `code`; the frontend maps codes to Czech in `strings.ts`), stores the original under
+  `DocumentFiles.StagingKey`, adds the `Document` as `Processing` and enqueues a `ProcessingJob` (saved in one
+  `SaveChanges`), then answers **202**. The worker's use case `ProcessDocumentJobHandler.RunNextAsync` claims the job,
+  makes the canonical file (Word converted through `IPdfConverter`, HTML through `IHtmlTextExtractor.Sanitize`),
+  extracts it (which also validates it), stores it under `DocumentFiles.StorageKey`, deletes the staged original, then
+  chunks (`Chunker`, lengths via `ITokenCounter`) and embeds through `IEmbeddingGenerator`; the document ends `Ready` with
+  its `ProcessingSettings` or `Failed` with a `DocumentFailure` (`InvalidPdf`, `InvalidWord`, `InvalidHtml`,
+  `ConversionFailed`, `NoExtractableText`, `EmbeddingFailed`; the frontend maps them in `strings.admin.failures`). Word
+  files (`.doc`, `.docx`) go to `GotenbergPdfConverter` (`Gotenberg:BaseUrl`, `Gotenberg:TimeoutSeconds`); only the PDF
+  is stored, `Document.OriginalFormat` is `Word` and `Format` (stored) is `Pdf`, and the download is named `<name>.pdf`.
   The embedding dimension is `Chunk.EmbeddingDimension` (1536, ADR-0002); the model's id comes
   from the generator's metadata. API tests replace the generator with `FakeEmbeddingGenerator`
   (`ApiFactory.Embeddings`), build PDFs with `TestPdfs`, and override settings through
@@ -179,23 +190,67 @@ Notes for working in the skeleton:
   `Statnice.AppHost`) and build `.docx` files with `TestWordDocuments`; the `.doc` fixture in
   `TestData/` was made with that image's LibreOffice. Other tests point Gotenberg at an unreachable
   address (`ApiFactory.UnreachableGotenberg`).
+- Processing queue (L3, ADR-0009): `IProcessingJobs` (Application) with `ProcessingJobs` (Infrastructure) over the
+  `ProcessingJobs` table (cascade-deleted with its document). `EnqueueAsync` saves the job together with the document
+  changes pending in the scope (`IDocumentRepository.Add` only tracks), then wakes the worker through `ProcessingSignal`.
+  `ClaimNextAsync` is one `UPDATE … (SELECT … FOR UPDATE SKIP LOCKED) RETURNING *` that counts an attempt and sets
+  `LeaseUntil` (`Processing:LeaseMinutes`, default 15). The other calls take the claimed `ProcessingJob` as the claim and
+  match its id **and** `Attempts`, so once another worker has claimed the job again a stale worker's call changes nothing:
+  `CompleteAsync(claim, document, chunks)` saves the document's result, replaces its chunks and deletes the row in one
+  transaction that locks the document's and the job's rows (`JobCompletion.Completed`, `DocumentDeleted` or `LeaseLost`,
+  logged as "lost its lease"), `ReleaseAsync` clears the lease when the app stops mid-job, and `RetryLaterAsync` and
+  `RenewLeaseAsync` return `false` for a lost claim. `ProcessingWorker` (hosted, after the migrator) runs `Processing:Concurrency` loops,
+  each job in its own DI scope, and waits `Processing:PollIntervalSeconds` when idle. A job must be safe to run again: with
+  the staged original gone it indexes the stored canonical file, and a document no longer `Processing` is left alone.
+  Leases and retries (#44): while a job runs, `ProcessDocumentJobHandler` checks the clock every poll interval and, past
+  half the lease, extends it (`RenewLeaseAsync`, in a DI scope of its own because the job's `DbContext` is busy); a job
+  whose worker died is claimed again once its lease expires. Any failure of an attempt sends the job back
+  (`RetryLaterAsync`: `AvailableAt` after `ProcessDocumentJobHandler.BackOff`, 30 s doubling per attempt, `LastFailure`
+  `conversionFailed` for `PdfConversionException`, `embeddingFailed` for `EmbeddingFailedException` (thrown by
+  `DocumentIndexer` for any provider error or timeout), none for anything unexpected); after the last of
+  `Processing:MaxAttempts` (default 3) it is made available at once, and the next claim, seeing more attempts than allowed,
+  fails the document in a fresh scope with `LastFailure` or `processingFailed` (also what a job whose worker kept dying
+  ends with) and deletes the staged original. Unreadable files and `noExtractableText` fail at once, without retrying.
+  Logs carry job id, document id, kind, attempt and outcome, never text. API tests wait with `DocumentApi.ProcessedAsync`,
+  `UploadProcessedAsync` or `WaitUntilProcessedAsync` (polls the admin list); `FakeEmbeddingGenerator.Gate` holds
+  embedding up (e.g. to restart the app mid-job in `AsyncProcessingTests`) and `Failures` fails the next calls; tests move
+  past a back-off or a lease with `ApiFactory.Clock`, and tests that expect a failure at once set `Processing:MaxAttempts` 1. The admin list refetches every 2 s while a
+  document is processing (`useAdminDocuments`, `refetchInterval`); e2e uploads wait with `waitUntilProcessed` in `e2e/admin.ts`.
 - Re-indexing (ADR-0002): extraction, chunking and embedding of a stored file live in `DocumentIndexer`
-  (`Extract` by stored format, `IndexAsync`, `CurrentSettings`), shared by upload and
-  `ReindexDocumentsHandler`, so a new format only needs a branch in `Extract`. `Document.IsOutdated(current)`
+  (`Extract` by stored format, `IndexAsync`, `CurrentSettings`), shared by the `Process` and `Reindex` jobs of
+  `ProcessDocumentJobHandler`, so a new format only needs a branch in `Extract`. `Document.IsOutdated(current)`
   is true for a ready document whose `ProcessedWith` differs from the current embedding model, chunk length
-  or overlap; the admin list returns it as `outdated`. `POST /api/admin/documents/reindex` rebuilds each
-  outdated document from its stored file (`StartReindexing`, then `SaveReindexedAsync` replaces its chunks in
-  one transaction) and returns `{ reindexed, failed }`; a missing or unreadable file ends it `failed` with
-  `fileUnavailable`, without chunks. `OutdatedDocumentsWarning` (hosted service after the migrator) logs a
+  or overlap; the admin list returns it as `outdated`. `POST /api/admin/documents/reindex` (`ReindexDocumentsHandler`)
+  marks each outdated document `processing` (`StartReindexing`) and enqueues a `ProcessingJob.Reindex` with it, then
+  returns **202** `{ queued }` (0 when another request already queued them). The worker's `ProcessDocumentJobHandler`
+  rebuilds it from its stored file and `IProcessingJobs.CompleteAsync` replaces its chunks in one transaction, so chat retrieval
+  (`PassageSearch`, which does not filter by status) keeps answering from the old chunks until then; a missing or
+  unreadable file ends it `failed` with `fileUnavailable`, without chunks, and so does a re-index that fails in every
+  attempt (e.g. `embeddingFailed`, #44). The quiz (`QuizPassages`) only uses ready
+  documents, so it skips a document while it is re-indexed. `OutdatedDocumentsWarning` (hosted service after the migrator) logs a
   warning with the count at startup. A change of embedding dimension still needs a migration. API tests
   in `ReindexTests` run the app twice over one database and storage folder; `ApiFactory.Embeddings` can be
-  replaced to change the model, and `ApiFactory.Logs` messages start with the log level.
-- Deleting (F2): `DELETE /api/admin/documents/{id}` (`DeleteDocumentHandler`) deletes the row, which
-  the database cascades to its chunks and topic links, then the stored file (`IFileStorage.DeleteAsync`).
-  A missing document is a 404 problem with `code` `documentNotFound`, also from `GET /api/documents/{id}`
-  and `/file`; the frontend shows `strings.viewer.deleted` on `DocumentPage` and in `CitationViewer`
-  (which checks the document's details before loading the PDF). The admin page confirms in a Radix
-  Dialog with `role="alertdialog"`. API tests check the stored files with `ApiFactory.StoredFiles()`.
+  replaced to change the model, and `ApiFactory.Logs` messages start with the log level. To hold a re-index job while
+  the chat still embeds questions, set `FakeEmbeddingGenerator.Gate` with `Gated` matching only the document's texts.
+  The admin page says how many were queued and the list refreshes while they are processing.
+- Deleting (F2, L3): `DELETE /api/admin/documents/{id}` (`DeleteDocumentHandler`) deletes the row, which
+  the database cascades to its chunks, topic links and processing job, then the stored and staged files
+  (`IFileStorage.DeleteAsync`, a no-op for a missing file or folder). A document may be deleted while processing:
+  `IProcessingJobs.CompleteAsync` locks the document's row (`FOR UPDATE`) and returns `DocumentDeleted` when it is
+  gone, and the job then deletes the files it may have stored after the delete and finishes as `documentDeleted` (a
+  re-index job only finishes so; the delete removed the file)
+  (rows go before files on both sides, so nothing is left whatever the order). A missing document is a 404 problem
+  with `code` `documentNotFound`, also from `GET /api/documents/{id}` and `/file`. Only the canonical file is ever
+  served, once stored (`DocumentFiles.OpenServableAsync`): `/file` of a failed document, or of one whose upload
+  processing has not stored it yet, is 409 `documentNotReady` (`GetDocumentFileHandler` → `DocumentFileResult`), so the
+  staged original is never served; a document being re-indexed is `processing` but keeps its file, which its old chunks'
+  citations open. The details (`DocumentDetailsResponse`) say so in `fileAvailable`; the frontend's `unavailableMessage`
+  (`useDocument.ts`) gives `strings.viewer.deleted`, `processing` or `failed` on `DocumentPage` and in `CitationViewer`
+  (which checks the document's details before loading the file). The admin page confirms in a Radix Dialog with
+  `role="alertdialog"`. API tests check the stored files with `ApiFactory.StoredFiles()`; `DeleteDocumentTests` hold a
+  job up with `FakeEmbeddingGenerator.Gate` or `GatedPdfConverter` (`converter.In(factory)`, before the file is stored)
+  and wait for its `finished` log line. MSW's `stubDocument` makes a processing document's file available unless it is
+  `uploadedDocument` (a re-index otherwise).
 - Chat (F1, F4, F5): `POST /api/chat` validates the question (`AskQuestionHandler.Check`, 400 problem
   with a `code`), then streams SSE `delta`* → `citations` → `done`, or `error` (`providerError`) and
   nothing after. `AskQuestionHandler` embeds the question, takes `Retrieval:TopK` chunks from
@@ -237,6 +292,27 @@ Notes for working in the skeleton:
   turn) and shows it with `askAgainAt`, so another limit can reuse it. API tests move `ApiFactory.Clock`
   (`FakeClock`, runs with real time plus an offset) and send `X-Forwarded-For` through `CreateBrowserClient`.
   Playwright runs ask from a random forwarded address (`playwright.config.ts`), so reruns stay under the limit.
+- CAPTCHA (L2, ADR-0008): `GET /api/captcha/challenge` (public, `IssueChallengeHandler`, `no-store`) issues an ALTCHA
+  challenge (`ProofOfWork`: salt `<hex>?expires=<unix>&`, SHA-256 challenge, HMAC-SHA256 signature with `Captcha:HmacKey`).
+  `HumanVerification.PassesAsync(Requester)` passes `Requester.Admin` and checks a `Requester.Visitor`'s base64 solution
+  (well-formed, signed, not expired by `TimeProvider`, solved, then marked used through `IUsedChallenges`, in memory in
+  Infrastructure until it expires); endpoints build the requester with `HttpContext.Requester(captcha)` and answer a
+  failure with `CaptchaProblems.Failed()` (403, code `captchaFailed`). `AiRequestGuard` (Application `Usage`) runs the
+  CAPTCHA and then the daily cap in one place: the chat in `AskQuestionHandler.CheckAsync` after validation and the topic,
+  the quiz in both handlers' `PrepareAsync(requester, …)` after validation and the passages
+  (`QuizPreparation.Guarded`), and the rate-limit permit comes after it. The rejections the chat and the quiz share
+  (`unknownTopic`, `dailyCapReached`) are built by `AiRequestProblems` in the API. Settings: `Captcha:HmacKey` (required, ≥ 32 characters; the build-time OpenAPI
+  generator skips its start-up validation), `Captcha:MaxNumber` (default 100 000), `Captcha:ChallengeLifetimeMinutes`
+  (default 10); Aspire generates the key and sets `MaxNumber` 10 000. API tests run with `ApiFactory.CaptchaHmacKey`
+  and `MaxNumber` 1000 (`EasyCaptcha = false` for the defaults); every visitor's chat and quiz request in them sends
+  `CaptchaApi.SolveAsync(client)`, which brute-forces a fetched challenge (`CaptchaTests`, `QuizCaptchaTests`). The frontend's `features/captcha` module
+  (`createCaptcha`, `useCaptcha`) prepares a solution when the page opens and after each request, attaches it, and on
+  `captchaFailed` retries once with a new one; a second refusal shows `strings.chat.errors.captchaFailed` (the quiz:
+  `strings.quiz.errors.captchaFailed`). The chat (`useConversation`) and `QuizPage` send through `useCaptcha`; the admin
+  sends none. `solveInWorkers` (altcha-lib's v1 worker via Vite's `?worker`) is mocked in `src/test/setup.ts` (jsdom has
+  no workers); MSW stubs the challenge endpoint (`src/test/captchaHandlers.ts`, also through `stubAnswer` and
+  `stubQuizQuestions`, which record each request's `captcha` apart from its body and can refuse the first ones). E2E specs and
+  the stream smoke check that call the API directly solve challenges with `e2e/captcha.ts`.
 - Viewer (F3, F4): `GET /api/documents/{id}` (public, `GetDocumentHandler`) gives the details; `/file`
   serves the PDF with range requests. The frontend's `PdfViewer` (`features/viewer`, `react-pdf`,
   loaded lazily through `LazyPdfViewer` because pdf.js is large) lays every page out at its own
@@ -249,7 +325,7 @@ Notes for working in the skeleton:
   landscape pages, several zoom levels, kept in view while zooming), against the fake OpenRouter in
   `e2e/fake-openrouter.ts`. E2E specs share the admin log-in and PDF upload from `e2e/admin.ts`.
 - HTML documents (F2–F4): `.html`/`.htm` go through `IHtmlTextExtractor` (`AngleSharpHtmlTextExtractor`).
-  `Sanitize` (upload only) rejects a file with NUL bytes as `invalidHtml` (400, not text); otherwise it
+  `Sanitize` (processing an upload only) fails a file with NUL bytes as `invalidHtml` (not text); otherwise it
   decodes it (BOM or `<meta charset>`), cleans it with HtmlSanitizer (scripts, event handlers, `javascript:`
   URLs, iframes and objects removed; an uploaded `data-anchor` is dropped) and gives each block element
   (heading, paragraph, list item, cell, …) that holds text `data-anchor="a<n>"`. Only that UTF-8 file is
@@ -283,6 +359,19 @@ Notes for working in the skeleton:
   `FAKE_OPENROUTER_CHUNK_DELAY_MS`) and runs `frontend/e2e/stream-smoke-check.ts` (`npm run smoke:stream`), which
   fails when the answer's `delta` events arrive in one buffered piece. Images build inside Docker, so a build
   behind a TLS-intercepting proxy needs its CA in the base images.
+- Automatic deployment (L4, issue #47, ADR-0004): the same pipeline as the maintainer's guess-who repository
+  (the user's decision; no container registry). `deploy/docker-compose.yml` has `build:` with local `image:` names
+  (`statnice-backend`, `statnice-frontend`), so Coolify builds on the server; the backend's `BUILD_COMMIT` build
+  argument is `${SOURCE_COMMIT:-unknown}` (Coolify sets `SOURCE_COMMIT` only when the resource includes the commit
+  in the build; best effort). `ci.yml` runs on `pull_request` to `main` and `workflow_call` (group
+  `ci-<PR number or SHA>`, only PR runs cancelled); its `CI result` job is the one required check. `deploy.yml` runs
+  on push to `main` and `workflow_dispatch`, in `concurrency: deploy-production`: job `ci` reuses `ci.yml`, then
+  job `deploy` (environment `production`: vars `COOLIFY_URL`, `COOLIFY_RESOURCE_UUID`, `APP_URL`, secret
+  `COOLIFY_TOKEN`) checks the settings, calls `GET $COOLIFY_URL/api/v1/deploy?uuid=…&force=false`, polls
+  `/api/v1/deployments/<uuid>` until `finished` (20 minutes) and smoke-tests `APP_URL` `/` and `/api/status`. Keep it in
+  step with guess-who's. `GET /api/status` reports `commit` from `Build:Commit` (`BuildOptions`, `unknown` when unset),
+  set by `backend/Dockerfile`'s `BUILD_COMMIT`. CI's `workflows` job runs `actionlint` (Docker image
+  `rhysd/actionlint`, with shellcheck); run the same command locally after editing a workflow.
 - Cost cap (F9): `DailyCostCap` (Application, scoped) records every AI call in the usage ledger (`IUsageLedger`,
   table `UsageEntries`: only `Kind`, `Cost`, `RecordedAt`; `UsageLedger` inserts with plain SQL so it never saves
   other pending changes) and sums the current day, midnight to midnight `Europe/Prague` from `TimeProvider`
@@ -298,6 +387,26 @@ Notes for working in the skeleton:
   `FakeEmbeddingGenerator.CostPerCall`, move time with `ApiFactory.Clock` (`FakeClock.Set`/`Advance`), and test the real adapters
   against `FakeOpenRouterServer` (`ApiFactory.UseRealAiClients`). A question is checked against the cap before it takes a rate-limit permit. The frontend shows
   `dailyCapReached` beside `rateLimited` in `ChatPage`'s `describeError` (`strings.chat.errors`).
+- Quiz (L1, spec #38): `POST /api/quiz/questions` and `POST /api/quiz/evaluations` (`Endpoints/Quiz`), plain JSON,
+  no server state. Each handler has `PrepareAsync` (validation → passages → CAPTCHA (L2) → daily cap, no AI call; returns a `QuizPreparation`
+  with a `QuizRejection` or the passages), then the endpoint takes a `QuestionRateLimiter` permit, then `GenerateAsync` /
+  `EvaluateAsync` (`null` = `providerError`, 502). `GenerateQuizQuestionHandler` picks a random chunk of a ready document
+  (`IQuizPassages.PickRandomAsync`, `ORDER BY random()` in `QuizPassages`; with the request's `topicId` only the topic's
+  documents, an unknown one is `unknownTopic` 400; the request's `excludeChunkIds`, at most `MaxExcludedChunks` (50, more is
+  `invalidQuiz`), sort last, so they are picked only when nothing else is left; none at all is `noPassages` 409) and up to `Quiz:PassagesPerQuestion` (1–10, default 3)
+  consecutive chunks around it (`QuizPassageWindow.Around`, with the injected `Random`, `Random.Shared` in production; Application
+  tests pass a fixed one); the response carries the `chunkIds`. `EvaluateQuizAnswerHandler` re-loads the chunks by id in the
+  order given (`invalidQuiz` for missing/repeated/too many ids or an empty/too long question, `emptyAnswer`, `answerTooLong`
+  over 2000 characters, `quizSourcesGone` 409 when a chunk is gone), asks for structured output (`ChatResponseFormat.ForJsonSchema`
+  with `verdict` and `feedback`; anything else is `providerError`) and runs the feedback through `CitationFilter`, so citations
+  have the chat's `CitationResponse` shape. Prompts are `PromptBuilder.BuildQuizQuestion`/`BuildQuizEvaluation`
+  (`PromptBuilder.Quiz.cs`): same `<source>` fences, the browser's question and the answer in escaped `<question>`/`<answer>`.
+  Costs are recorded as `QuizQuestion`/`QuizEvaluation` (in a `finally`, as for the chat). The frontend's `features/quiz`
+  (`QuizPage`, `quizApi.ts` on the typed client; problems become `AnswerRequestError.fromProblem`) reuses `TopicSelect`, `Answer`
+  for the feedback and `CitationViewer`; the score and the chunk ids used in this quiz (the latest 50 go as `excludeChunkIds`)
+  are component state. `quizSourcesGone` returns the page to its start with a "new question" button. `FakeChatClient.GetResponseAsync` returns `Answer` in one piece
+  and records `Options`; `FakeOpenRouterServer` and `e2e/fake-openrouter.ts` answer non-streamed calls (the latter tells the quiz
+  prompts apart by their system message). MSW stubs are in `src/test/quizHandlers.ts`; the e2e spec is `e2e/quiz.spec.ts`.
 - Running the stack without an OpenRouter key: point `OpenRouter:BaseUrl` at any
   OpenAI-compatible endpoint with `/embeddings` (1536-dimensional vectors) and streaming
   `/chat/completions`.

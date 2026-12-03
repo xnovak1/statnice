@@ -52,7 +52,7 @@ public sealed class CostCapTests(PostgresFixture postgres)
         await using var factory = new ApiFactory(postgres) { Settings = { ["CostCap:DailyLimit"] = "0.01" } };
         using var admin = await LogInAsync(factory);
         factory.Embeddings.CostPerCall = 0.01m;
-        Assert.Equal(HttpStatusCode.Created, (await UploadAsync(admin, "Matice.pdf", TestPdfs.WithText([(12, "A matrix.")]))).StatusCode);
+        Assert.Equal("ready", (await UploadProcessedAsync(admin, "Matice.pdf", TestPdfs.WithText([(12, "A matrix.")]))).Status);
         using var visitor = factory.CreateBrowserClient();
 
         await AssertCapReachedAsync(await AskAsync(visitor, "What is a matrix?"));
@@ -66,10 +66,13 @@ public sealed class CostCapTests(PostgresFixture postgres)
         var storage = Path.Combine(Path.GetTempPath(), $"statnice-cap-{Guid.NewGuid():N}");
         try
         {
+            Guid id;
             await using (var before = new ApiFactory(connectionString) { Settings = { ["Storage:Path"] = storage } })
             {
                 using var admin = await LogInAsync(before);
-                Assert.Equal(HttpStatusCode.Created, (await UploadAsync(admin, "Matice.pdf", TestPdfs.WithText([(12, "A matrix.")]))).StatusCode);
+                var document = await UploadProcessedAsync(admin, "Matice.pdf", TestPdfs.WithText([(12, "A matrix.")]));
+                Assert.Equal("ready", document.Status);
+                id = document.Id;
             }
 
             // Another chunk length outdates the document; only re-indexing costs anything now.
@@ -80,7 +83,8 @@ public sealed class CostCapTests(PostgresFixture postgres)
             using var client = await LogInAsync(after);
             after.Embeddings.CostPerCall = 0.01m;
             var reindex = await client.PostAsync(new Uri("/api/admin/documents/reindex", UriKind.Relative), null, Ct);
-            Assert.Equal(HttpStatusCode.OK, reindex.StatusCode);
+            Assert.Equal(HttpStatusCode.Accepted, reindex.StatusCode);
+            Assert.Equal("ready", (await WaitUntilProcessedAsync(client, id)).Status);
 
             await AssertCapReachedAsync(await AskAsync(client, "What is a matrix?"));
         }
@@ -218,7 +222,7 @@ public sealed class CostCapTests(PostgresFixture postgres)
 
     private static async Task<HttpResponseMessage> AskAsync(HttpClient client, string question)
     {
-        using var request = new HttpRequestMessage(HttpMethod.Post, ChatUri) { Content = JsonContent.Create(new { question }) };
+        using var request = new HttpRequestMessage(HttpMethod.Post, ChatUri) { Content = JsonContent.Create(new { question, captcha = await CaptchaApi.SolveAsync(client) }) };
         request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("text/event-stream"));
         return await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, Ct);
     }

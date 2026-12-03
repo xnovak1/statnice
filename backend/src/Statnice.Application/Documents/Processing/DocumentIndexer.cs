@@ -8,14 +8,12 @@ using Statnice.Domain.Usage;
 namespace Statnice.Application.Documents.Processing;
 
 /// <summary>
-/// Turns a stored document's file into searchable chunks with the current settings: extracts its text,
-/// chunks and embeds it, and marks the document ready with the settings used, or failed with the reason.
+/// Turns a document's extracted text (<see cref="DocumentFormats.Extract"/>) into searchable chunks with the current
+/// settings: chunks and embeds it, and marks the document ready with the settings used, or failed with the reason.
 /// Upload and re-indexing (ADR-0002) both go through here, and each embedding request is recorded with its cost
 /// towards the daily cost cap (F9).
 /// </summary>
 public sealed partial class DocumentIndexer(
-    IPdfTextExtractor pdfTextExtractor,
-    IHtmlTextExtractor htmlTextExtractor,
     Chunker chunker,
     IEmbeddingGenerator<string, Embedding<float>> embeddingGenerator,
     DailyCostCap costCap,
@@ -29,17 +27,14 @@ public sealed partial class DocumentIndexer(
     public ProcessingSettings CurrentSettings =>
         new(EmbeddingModel(), chunkingOptions.Value.Length, chunkingOptions.Value.Overlap);
 
-    /// <summary>The text of a stored file, in the stored format.</summary>
-    /// <exception cref="UnreadableDocumentException">The file is not a valid file of its format.</exception>
-    public IReadOnlyList<TextBlock> Extract(DocumentFormat storedFormat, ReadOnlyMemory<byte> content) => storedFormat switch
-    {
-        DocumentFormat.Pdf => pdfTextExtractor.Extract(content),
-        DocumentFormat.Html => htmlTextExtractor.Extract(content),
-        _ => throw new ArgumentOutOfRangeException(nameof(storedFormat), storedFormat, "Files of this format are not stored."),
-    };
-
-    /// <summary>Chunks and embeds the text, and marks the processing document ready, or failed with the reason.</summary>
+    /// <summary>
+    /// Chunks and embeds the text, and marks the processing document ready, or failed when it has no text.
+    /// </summary>
     /// <returns>The chunks to store; none when the document failed.</returns>
+    /// <exception cref="EmbeddingFailedException">
+    /// The AI provider could not embed the chunks (unavailable, an error, a timeout); the document is left processing,
+    /// so the caller can try again later.
+    /// </exception>
     public async Task<IReadOnlyCollection<Chunk>> IndexAsync(
         Document document, IReadOnlyList<TextBlock> blocks, CancellationToken cancellationToken)
     {
@@ -57,11 +52,11 @@ public sealed partial class DocumentIndexer(
             document.MarkReady(settings);
             return chunks;
         }
-        catch (Exception exception) when (exception is not OperationCanceledException)
+        // A timeout of the provider's HTTP client is an OperationCanceledException too, but not a cancellation of ours.
+        catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
         {
             LogEmbeddingFailed(exception, document.Id);
-            document.MarkFailed(DocumentFailure.EmbeddingFailed);
-            return [];
+            throw new EmbeddingFailedException(document.Id, exception);
         }
     }
 

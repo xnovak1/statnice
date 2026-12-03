@@ -22,8 +22,9 @@ import {
 const dateFormat = new Intl.DateTimeFormat('cs-CZ', { dateStyle: 'medium', timeStyle: 'short' })
 
 /**
- * The admin's documents (F2): upload a PDF or Word file with its exam topics (F6), see each document's
- * status and why it failed, change its topics, and delete it after confirming. Documents processed with
+ * The admin's documents (F2): upload a PDF, HTML or Word file with its exam topics (F6), see each document's
+ * status and why it failed, change its topics, and delete it after confirming. Uploads are processed in the
+ * background (L3): the list refreshes itself while a document is processing. Documents processed with
  * other settings than the current ones are marked outdated and re-indexed with one button (ADR-0002).
  */
 export function AdminDocumentsPage() {
@@ -101,9 +102,7 @@ function UploadForm() {
       )}
       {upload.isSuccess && (
         <p role="status" className="mt-4 rounded-md bg-green-50 p-3 text-sm text-green-800">
-          {upload.data.status === 'failed'
-            ? strings.admin.upload.uploadedButFailed(upload.data.name)
-            : strings.admin.upload.uploaded(upload.data.name)}
+          {strings.admin.upload.uploaded(upload.data.name)}
         </p>
       )}
     </section>
@@ -163,14 +162,6 @@ function describeRejection(rejection: UploadRejection): string {
       return strings.admin.upload.missingFile
     case 'unsupportedFileType':
       return strings.admin.upload.unsupportedFileType
-    case 'invalidPdf':
-      return strings.admin.upload.invalidPdf
-    case 'invalidWord':
-      return strings.admin.upload.invalidWord
-    case 'invalidHtml':
-      return strings.admin.upload.invalidHtml
-    case 'conversionFailed':
-      return strings.admin.upload.conversionFailed
     case 'unknownTopic':
       return strings.admin.upload.unknownTopic
     case 'fileTooLarge':
@@ -182,7 +173,7 @@ function describeRejection(rejection: UploadRejection): string {
   }
 }
 
-/** When documents are outdated, says so and re-indexes them; then reports how it went. */
+/** When documents are outdated, says so and queues them for re-indexing; then says how many were queued. */
 function Reindex() {
   const documents = useAdminDocuments()
   const reindex = useReindexDocuments()
@@ -221,13 +212,8 @@ function Reindex() {
         </p>
       )}
       {reindex.isSuccess && (
-        <p
-          role="status"
-          className={`rounded-md p-3 text-sm ${
-            reindex.data.failed > 0 ? 'bg-amber-50 text-amber-900' : 'bg-green-50 text-green-800'
-          }`}
-        >
-          {s.done(reindex.data.reindexed, reindex.data.failed)}
+        <p role="status" className="rounded-md bg-green-50 p-3 text-sm text-green-800">
+          {s.queued(reindex.data.queued)}
         </p>
       )}
     </div>

@@ -20,7 +20,7 @@ internal static class DocumentEndpoints
         documents.MapGet("/{id:guid}", GetAsync)
             .WithName("GetDocument")
             .ProducesProblem(StatusCodes.Status404NotFound)
-            .WithSummary("A document's details with its exam topics, for the viewer.");
+            .WithSummary("A document's details with its exam topics, for the viewer, and whether its file can be opened.");
 
         documents.MapGet("/{id:guid}/file", DownloadAsync)
             .WithName("DownloadDocument")
@@ -28,8 +28,12 @@ internal static class DocumentEndpoints
             .Produces(StatusCodes.Status206PartialContent, contentType: "application/pdf")
             .Produces(StatusCodes.Status200OK, contentType: "text/html")
             .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict)
             .WithSummary("Downloads the document's stored file (a PDF for Word uploads, sanitized HTML for HTML ones) under its uploaded name.")
-            .WithDescription("Supports range requests, so the viewer loads a large PDF a part at a time.");
+            .WithDescription(
+                "Supports range requests, so the viewer loads a large PDF a part at a time. A ready document has a file to "
+                + "download, and one being re-indexed keeps its file; one whose file processing has not stored yet, or that failed, is "
+                + "409 documentNotReady (the details' fileAvailable says which).");
 
         return routes;
     }
@@ -57,16 +61,20 @@ internal static class DocumentEndpoints
             .Accepts<UploadDocumentForm>("multipart/form-data")
             .ProducesProblem(StatusCodes.Status400BadRequest)
             .ProducesProblem(StatusCodes.Status413PayloadTooLarge)
-            .ProducesProblem(StatusCodes.Status503ServiceUnavailable)
-            .WithSummary("Uploads a PDF, HTML or Word document with its exam topics and processes it; Word is converted to PDF, HTML is sanitized. It ends ready or failed.");
+            .WithSummary("Uploads a PDF, HTML or Word document with its exam topics and queues it for processing; it is accepted as processing.")
+            .WithDescription(
+                "Only the size, the file type and the topics are checked here. A background worker then converts Word to PDF, "
+                + "sanitizes HTML, extracts, chunks and embeds it: the document ends ready, or failed with the reason "
+                + "(invalidPdf, invalidWord, invalidHtml, conversionFailed, noExtractableText, embeddingFailed).");
 
         documents.MapPost("/reindex", ReindexAsync)
             .WithName("ReindexDocuments")
-            .WithSummary("Re-indexes the outdated documents: rebuilds their chunks and embeddings with the current settings.")
+            .WithSummary("Queues the outdated documents for re-indexing: rebuilding their chunks and embeddings with the current settings.")
             .WithDescription(
                 "A document is outdated when the embedding model, chunk length or chunk overlap it was processed with no longer "
-                + "match the configuration (ADR-0002). One that fails ends failed with the reason; the others are still re-indexed. "
-                + "A change of embedding dimension needs a migration instead.");
+                + "match the configuration (ADR-0002). Each one becomes processing and a background worker rebuilds it from its "
+                + "stored file; answers use its old chunks until then. It ends ready, or failed with fileUnavailable when its "
+                + "file is missing or unreadable. A change of embedding dimension needs a migration instead.");
 
         documents.MapPut("/{id:guid}/topics", SetTopicsAsync)
             .WithName("SetDocumentTopics")
@@ -90,18 +98,21 @@ internal static class DocumentEndpoints
         Guid? topicId, ListDocumentsHandler handler, CancellationToken cancellationToken) =>
         (await handler.HandleAsync(topicId, cancellationToken)).Select(d => d.ToResponse());
 
-    private static async Task<Results<Ok<DocumentResponse>, ProblemHttpResult>> GetAsync(
+    private static async Task<Results<Ok<DocumentDetailsResponse>, ProblemHttpResult>> GetAsync(
         Guid id, GetDocumentHandler handler, CancellationToken cancellationToken) =>
-        await handler.HandleAsync(id, cancellationToken) is { } document
-            ? TypedResults.Ok(document.ToResponse())
+        await handler.HandleAsync(id, cancellationToken) is { } details
+            ? TypedResults.Ok(details.ToResponse())
             : DocumentNotFound();
 
     private static async Task<Results<FileStreamHttpResult, ProblemHttpResult>> DownloadAsync(
         Guid id, GetDocumentFileHandler handler, HttpResponse response, CancellationToken cancellationToken)
     {
-        if (await handler.HandleAsync(id, cancellationToken) is not { } file)
+        var result = await handler.HandleAsync(id, cancellationToken);
+        if (result is not DocumentFileResult.Found(var file))
         {
-            return DocumentNotFound();
+            return result is DocumentFileResult.NotReady
+                ? Rejected(StatusCodes.Status409Conflict, DocumentErrorCodes.DocumentNotReady, "The document has no file yet: it is still being processed, or processing failed.")
+                : DocumentNotFound();
         }
 
         if (file.IsHtml)
@@ -120,11 +131,8 @@ internal static class DocumentEndpoints
         ListAdminDocumentsHandler handler, CancellationToken cancellationToken) =>
         (await handler.HandleAsync(cancellationToken)).Select(d => d.ToAdminResponse());
 
-    private static async Task<ReindexResponse> ReindexAsync(ReindexDocumentsHandler handler, CancellationToken cancellationToken)
-    {
-        var result = await handler.HandleAsync(cancellationToken);
-        return new ReindexResponse(result.Reindexed, result.Failed);
-    }
+    private static async Task<Accepted<ReindexResponse>> ReindexAsync(ReindexDocumentsHandler handler, CancellationToken cancellationToken) =>
+        TypedResults.Accepted((string?)null, new ReindexResponse(await handler.HandleAsync(cancellationToken)));
 
     private static async Task<Results<Ok<IEnumerable<ChunkResponse>>, NotFound>> ListChunksAsync(
         Guid id, ListChunksHandler handler, CancellationToken cancellationToken) =>
@@ -145,7 +153,7 @@ internal static class DocumentEndpoints
             var result => throw new InvalidOperationException($"Unexpected result {result}."),
         };
 
-    private static async Task<Results<Created<AdminDocumentResponse>, ProblemHttpResult>> UploadAsync(
+    private static async Task<Results<Accepted<AdminDocumentResponse>, ProblemHttpResult>> UploadAsync(
         HttpRequest request,
         UploadDocumentHandler handler,
         IOptions<UploadOptions> uploadOptions,
@@ -190,18 +198,10 @@ internal static class DocumentEndpoints
         var result = await handler.HandleAsync(new UploadedFile(file.FileName, file.Length, content), topicIds, cancellationToken);
         return result switch
         {
-            UploadResult.Uploaded(var document) => TypedResults.Created(
+            UploadResult.Uploaded(var document) => TypedResults.Accepted(
                 $"/api/documents/{document.Document.Id}", document.ToAdminResponse()),
             UploadResult.Rejected(UploadRejection.UnsupportedFileType) => Rejected(
                 StatusCodes.Status400BadRequest, UploadRejectionCodes.UnsupportedFileType, "Only PDF, HTML and Word files can be uploaded."),
-            UploadResult.Rejected(UploadRejection.InvalidPdf) => Rejected(
-                StatusCodes.Status400BadRequest, UploadRejectionCodes.InvalidPdf, "The file is not a valid PDF."),
-            UploadResult.Rejected(UploadRejection.InvalidWord) => Rejected(
-                StatusCodes.Status400BadRequest, UploadRejectionCodes.InvalidWord, "The file is not a valid Word document."),
-            UploadResult.Rejected(UploadRejection.InvalidHtml) => Rejected(
-                StatusCodes.Status400BadRequest, UploadRejectionCodes.InvalidHtml, "The file is not a valid HTML document."),
-            UploadResult.Rejected(UploadRejection.ConversionFailed) => Rejected(
-                StatusCodes.Status503ServiceUnavailable, UploadRejectionCodes.ConversionFailed, "The Word file could not be converted to PDF; try again later."),
             UploadResult.Rejected(UploadRejection.FileTooLarge) => FileTooLarge(uploadOptions.Value),
             UploadResult.Rejected(UploadRejection.UnknownTopic) => UnknownTopic(),
             _ => throw new InvalidOperationException($"Unexpected upload result {result}."),

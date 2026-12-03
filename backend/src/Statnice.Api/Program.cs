@@ -1,8 +1,10 @@
 using Statnice.Api.Composition;
 using Statnice.Api.Endpoints.Admin;
 using Statnice.Api.Endpoints.Auth;
+using Statnice.Api.Endpoints.Captcha;
 using Statnice.Api.Endpoints.Chat;
 using Statnice.Api.Endpoints.Documents;
+using Statnice.Api.Endpoints.Quiz;
 using Statnice.Api.Endpoints.SystemStatus;
 using Statnice.Api.Endpoints.Topics;
 
@@ -30,7 +32,9 @@ api.MapSystemStatus();
 api.MapAuth();
 api.MapDocuments();
 api.MapTopics();
+api.MapCaptcha();
 api.MapChat();
+api.MapQuiz();
 api.MapAdmin();
 
 app.Run();

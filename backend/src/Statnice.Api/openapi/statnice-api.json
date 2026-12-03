@@ -10,7 +10,7 @@
         "tags": [
           "System"
         ],
-        "summary": "Application name and database readiness.",
+        "summary": "Application name, the commit it was built from and database readiness.",
         "operationId": "GetSystemStatus",
         "responses": {
           "200": {
@@ -50,13 +50,35 @@
         }
       }
     },
+    "/api/captcha/challenge": {
+      "get": {
+        "tags": [
+          "Captcha"
+        ],
+        "summary": "Issues a proof-of-work challenge to solve before asking a question.",
+        "description": "The solution is sent base64-encoded as the `captcha` field of a request that requires one: the JSON `{ algorithm, challenge, number, salt, signature }`. A challenge can be used once, until it expires.",
+        "operationId": "GetCaptchaChallenge",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChallengeResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/chat": {
       "post": {
         "tags": [
           "Chat"
         ],
         "summary": "Answers a question from the documents as Server-Sent Events.",
-        "description": "Streams `delta` events with the answer's Markdown, then `citations` for the [n] markers left in it, then `done`. On failure it sends `error` instead, e.g. code `providerError`, and nothing follows. With `topicId`, only the documents of that exam topic are searched; an unknown topic is rejected with code `unknownTopic`. `history` carries the earlier turns of the conversation (at most 10), so a follow-up is answered and searched in their context; an invalid history is rejected with code `invalidHistory`. Each client address may ask a limited number of questions per window (the logged-in admin is not limited); over it the question is rejected with 429, code `rateLimited`, `retryAt` (when to ask again) and `Retry-After`. Once the day's AI cost (from midnight Europe/Prague) reaches the daily cap, every question, the admin's too, is rejected with 429 and code `dailyCapReached` until midnight. The response schema lists the data of each event type by its name.",
+        "description": "Streams `delta` events with the answer's Markdown, then `citations` for the [n] markers left in it, then `done`. On failure it sends `error` instead, e.g. code `providerError`, and nothing follows. With `topicId`, only the documents of that exam topic are searched; an unknown topic is rejected with code `unknownTopic`. `history` carries the earlier turns of the conversation (at most 10), so a follow-up is answered and searched in their context; an invalid history is rejected with code `invalidHistory`. Everyone but the logged-in admin sends `captcha`, the solution of a challenge from `GET /api/captcha/challenge`; a missing, invalid, expired or already used one is rejected with 403 and code `captchaFailed` (after the checks above, before the limits below, so it uses up neither). Each client address may ask a limited number of questions per window (the logged-in admin is not limited); over it the question is rejected with 429, code `rateLimited`, `retryAt` (when to ask again) and `Retry-After`. Once the day's AI cost (from midnight Europe/Prague) reaches the daily cap, every question, the admin's too, is rejected with 429 and code `dailyCapReached` until midnight. The response schema lists the data of each event type by its name.",
         "operationId": "AskQuestion",
         "requestBody": {
           "content": {
@@ -81,6 +103,16 @@
           },
           "400": {
             "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -210,7 +242,7 @@
         "tags": [
           "Documents"
         ],
-        "summary": "A document's details with its exam topics, for the viewer.",
+        "summary": "A document's details with its exam topics, for the viewer, and whether its file can be opened.",
         "operationId": "GetDocument",
         "parameters": [
           {
@@ -229,7 +261,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/DocumentResponse"
+                  "$ref": "#/components/schemas/DocumentDetailsResponse"
                 }
               }
             }
@@ -253,7 +285,7 @@
           "Documents"
         ],
         "summary": "Downloads the document's stored file (a PDF for Word uploads, sanitized HTML for HTML ones) under its uploaded name.",
-        "description": "Supports range requests, so the viewer loads a large PDF a part at a time.",
+        "description": "Supports range requests, so the viewer loads a large PDF a part at a time. A ready document has a file to download, and one being re-indexed keeps its file; one whose file processing has not stored yet, or that failed, is 409 documentNotReady (the details' fileAvailable says which).",
         "operationId": "DownloadDocument",
         "parameters": [
           {
@@ -275,6 +307,180 @@
           },
           "404": {
             "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/quiz/questions": {
+      "post": {
+        "tags": [
+          "Quiz"
+        ],
+        "summary": "Generates a quiz question from a few consecutive passages of a random ready document.",
+        "description": "Returns the question (in Czech) and the ids of the chunks it was generated from; send both back with the answer. With `topicId`, only the documents of that exam topic are used; an unknown topic is rejected with code `unknownTopic`. `excludeChunkIds` (the chunks already used in this quiz, at most 50; more is rejected with code `invalidQuiz`) are avoided while other chunks exist. Without any ready document (in the topic) it is rejected with 409 and code `noPassages`. Everyone but the logged-in admin sends `captcha`, the solution of a challenge from `GET /api/captcha/challenge`; a missing, invalid, expired or already used one is rejected with 403 and code `captchaFailed` (after the checks above, before the limits below, so it uses up neither). Each client address shares the chat's limit on questions per window (the logged-in admin is not limited); over it the request is rejected with 429, code `rateLimited`, `retryAt` and `Retry-After`. Only requests that passed every other check count. Once the day's AI cost reaches the daily cap, it is rejected with 429 and code `dailyCapReached` until midnight (Europe/Prague). When the AI provider fails, the response is 502 with code `providerError`.",
+        "operationId": "GenerateQuizQuestion",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GenerateQuizQuestionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QuizQuestionResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Bad Gateway",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/quiz/evaluations": {
+      "post": {
+        "tags": [
+          "Quiz"
+        ],
+        "summary": "Evaluates the answer to a quiz question against the passages it was generated from.",
+        "description": "Returns the verdict, Markdown feedback in the language of the answer with [n] markers, and the citations they point to. An empty answer is rejected with code `emptyAnswer`, one longer than 2000 characters with `answerTooLong`, and a question or chunk ids that the question endpoint cannot have returned with `invalidQuiz` (all 400). When a passage no longer exists (its document was deleted), it is rejected with 409 and code `quizSourcesGone`. Everyone but the logged-in admin sends `captcha`, the solution of a challenge from `GET /api/captcha/challenge`; a missing, invalid, expired or already used one is rejected with 403 and code `captchaFailed` (after the checks above, before the limits below, so it uses up neither). Each client address shares the chat's limit on questions per window (the logged-in admin is not limited); over it the request is rejected with 429, code `rateLimited`, `retryAt` and `Retry-After`. Only requests that passed every other check count. Once the day's AI cost reaches the daily cap, it is rejected with 429 and code `dailyCapReached` until midnight (Europe/Prague). When the AI provider fails, the response is 502 with code `providerError`.",
+        "operationId": "EvaluateQuizAnswer",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EvaluateQuizAnswerRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QuizEvaluationResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Bad Gateway",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -323,7 +529,8 @@
         "tags": [
           "Admin"
         ],
-        "summary": "Uploads a PDF, HTML or Word document with its exam topics and processes it; Word is converted to PDF, HTML is sanitized. It ends ready or failed.",
+        "summary": "Uploads a PDF, HTML or Word document with its exam topics and queues it for processing; it is accepted as processing.",
+        "description": "Only the size, the file type and the topics are checked here. A background worker then converts Word to PDF, sanitizes HTML, extracts, chunks and embeds it: the document ends ready, or failed with the reason (invalidPdf, invalidWord, invalidHtml, conversionFailed, noExtractableText, embeddingFailed).",
         "operationId": "UploadDocument",
         "requestBody": {
           "content": {
@@ -346,8 +553,8 @@
               }
             }
           },
-          "201": {
-            "description": "Created",
+          "202": {
+            "description": "Accepted",
             "content": {
               "application/json": {
                 "schema": {
@@ -375,16 +582,6 @@
                 }
               }
             }
-          },
-          "503": {
-            "description": "Service Unavailable",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
           }
         }
       }
@@ -394,8 +591,8 @@
         "tags": [
           "Admin"
         ],
-        "summary": "Re-indexes the outdated documents: rebuilds their chunks and embeddings with the current settings.",
-        "description": "A document is outdated when the embedding model, chunk length or chunk overlap it was processed with no longer match the configuration (ADR-0002). One that fails ends failed with the reason; the others are still re-indexed. A change of embedding dimension needs a migration instead.",
+        "summary": "Queues the outdated documents for re-indexing: rebuilding their chunks and embeddings with the current settings.",
+        "description": "A document is outdated when the embedding model, chunk length or chunk overlap it was processed with no longer match the configuration (ADR-0002). Each one becomes processing and a background worker rebuilds it from its stored file; answers use its old chunks until then. It ends ready, or failed with fileUnavailable when its file is missing or unreadable. A change of embedding dimension needs a migration instead.",
         "operationId": "ReindexDocuments",
         "responses": {
           "401": {
@@ -408,8 +605,8 @@
               }
             }
           },
-          "200": {
-            "description": "OK",
+          "202": {
+            "description": "Accepted",
             "content": {
               "application/json": {
                 "schema": {
@@ -924,9 +1121,48 @@
             "items": {
               "$ref": "#/components/schemas/ConversationTurnRequest"
             }
+          },
+          "captcha": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         },
-        "description": "A question to answer from the documents, in Czech or English: only from those of the exam topic\n`topicId`, or from every document when it is left out. `history` holds the earlier turns of the\nconversation, oldest first (at most 10), so a follow-up question is answered in their context; the server\nstores no conversation."
+        "description": "A question to answer from the documents, in Czech or English: only from those of the exam topic\n`topicId`, or from every document when it is left out. `history` holds the earlier turns of the\nconversation, oldest first (at most 10), so a follow-up question is answered in their context; the server\nstores no conversation. `captcha` is the solution of a challenge from `GET /api/captcha/challenge`,\nrequired from everyone but the logged-in admin."
+      },
+      "ChallengeResponse": {
+        "required": [
+          "algorithm",
+          "challenge",
+          "maxnumber",
+          "salt",
+          "signature"
+        ],
+        "type": "object",
+        "properties": {
+          "algorithm": {
+            "type": "string"
+          },
+          "challenge": {
+            "type": "string"
+          },
+          "maxnumber": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "salt": {
+            "type": "string"
+          },
+          "signature": {
+            "type": "string"
+          }
+        },
+        "description": "A proof-of-work challenge (ALTCHA, L2): find `number` between 0 and `maxnumber` such that the hex\nSHA-256 of `salt` followed by the number in decimal is `challenge`. `signature` is the server's\nHMAC of the challenge; the salt carries the expiry."
       },
       "ChunkResponse": {
         "required": [
@@ -1120,11 +1356,61 @@
           }
         }
       },
+      "DocumentDetailsResponse": {
+        "required": [
+          "id",
+          "name",
+          "originalFormat",
+          "format",
+          "status",
+          "uploadedAt",
+          "topics",
+          "fileAvailable"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "originalFormat": {
+            "$ref": "#/components/schemas/DocumentFormatResponse"
+          },
+          "format": {
+            "$ref": "#/components/schemas/DocumentFormatResponse"
+          },
+          "status": {
+            "$ref": "#/components/schemas/DocumentStatusResponse"
+          },
+          "uploadedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "topics": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TopicResponse"
+            }
+          },
+          "fileAvailable": {
+            "type": "boolean"
+          }
+        },
+        "description": "A document's details for the viewer (F3, F4): as in the list, and bool DocumentDetailsResponse.FileAvailable, whether its file\ncan be opened and downloaded. That is so for a ready document and for one being re-indexed (its stored file stays),\nbut not before processing has stored the file after an upload, nor after processing failed (the download is then\n409 `documentNotReady`)."
+      },
       "DocumentFailureResponse": {
         "enum": [
           "noExtractableText",
           "embeddingFailed",
           "fileUnavailable",
+          "invalidPdf",
+          "invalidWord",
+          "invalidHtml",
+          "conversionFailed",
+          "processingFailed",
           null
         ]
       },
@@ -1182,6 +1468,74 @@
           "ready",
           "failed"
         ]
+      },
+      "EvaluateQuizAnswerRequest": {
+        "required": [
+          "question",
+          "chunkIds",
+          "answer"
+        ],
+        "type": "object",
+        "properties": {
+          "question": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "chunkIds": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "answer": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "captcha": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "description": "The visitor's answer to a quiz question: the `question` and `chunkIds` exactly as\n`POST /api/quiz/questions` returned them, and the `answer`, in Czech or English. `captcha` is the\nsolution of a new challenge, as for a question."
+      },
+      "GenerateQuizQuestionRequest": {
+        "type": "object",
+        "properties": {
+          "topicId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "excludeChunkIds": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "captcha": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "description": "A request for a new quiz question: `topicId` limits it to that exam topic's documents (omit it for all\ndocuments, those with no topic included); `excludeChunkIds` lists the chunk ids already used in this quiz (at\nmost 50), avoided while other chunks exist. `captcha` is the solution of a challenge from\n`GET /api/captcha/challenge`, required from everyone but the logged-in admin."
       },
       "IFormFile": {
         "type": "string",
@@ -1276,6 +1630,56 @@
           }
         }
       },
+      "QuizEvaluationResponse": {
+        "required": [
+          "verdict",
+          "feedback",
+          "citations"
+        ],
+        "type": "object",
+        "properties": {
+          "verdict": {
+            "$ref": "#/components/schemas/QuizVerdictResponse"
+          },
+          "feedback": {
+            "type": "string"
+          },
+          "citations": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CitationResponse"
+            }
+          }
+        },
+        "description": "How the answer did: the QuizVerdictResponse QuizEvaluationResponse.Verdict, the string QuizEvaluationResponse.Feedback in Markdown (in the language of the\nanswer) with `[n]` markers, and what each marker points to, like the chat's `citations` event."
+      },
+      "QuizQuestionResponse": {
+        "required": [
+          "question",
+          "chunkIds"
+        ],
+        "type": "object",
+        "properties": {
+          "question": {
+            "type": "string"
+          },
+          "chunkIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        },
+        "description": "A quiz question in Czech, with the ids of the chunks it was generated from. Send both back with the answer:\nthe server stores no quiz."
+      },
+      "QuizVerdictResponse": {
+        "enum": [
+          "correct",
+          "partial",
+          "incorrect"
+        ]
+      },
       "RegionResponse": {
         "required": [
           "page",
@@ -1330,20 +1734,11 @@
       },
       "ReindexResponse": {
         "required": [
-          "reindexed",
-          "failed"
+          "queued"
         ],
         "type": "object",
         "properties": {
-          "reindexed": {
-            "pattern": "^-?(?:0|[1-9]\\d*)$",
-            "type": [
-              "integer",
-              "string"
-            ],
-            "format": "int32"
-          },
-          "failed": {
+          "queued": {
             "pattern": "^-?(?:0|[1-9]\\d*)$",
             "type": [
               "integer",
@@ -1352,7 +1747,7 @@
             "format": "int32"
           }
         },
-        "description": "How many outdated documents were re-indexed, and how many failed and are now `failed`."
+        "description": "How many outdated documents were queued for re-indexing; each is `processing` until it is rebuilt."
       },
       "SetDocumentTopicsRequest": {
         "required": [
@@ -1376,15 +1771,22 @@
       "SystemStatusResponse": {
         "required": [
           "applicationName",
-          "database"
+          "database",
+          "commit"
         ],
         "type": "object",
         "properties": {
           "applicationName": {
-            "type": "string"
+            "type": "string",
+            "description": "Name of the application."
           },
           "database": {
+            "description": "Whether the database is ready.",
             "$ref": "#/components/schemas/DatabaseStatusResponse"
+          },
+          "commit": {
+            "type": "string",
+            "description": "The Git commit the running build was made from (`Build:Commit`), or `unknown`; the deploy workflow\nwaits until production reports the commit it deployed."
           }
         },
         "description": "Status shown on the home page."
@@ -1454,6 +1856,9 @@
       "name": "Topics"
     },
     {
+      "name": "Captcha"
+    },
+    {
       "name": "Chat"
     },
     {
@@ -1461,6 +1866,9 @@
     },
     {
       "name": "Documents"
+    },
+    {
+      "name": "Quiz"
     },
     {
       "name": "Admin"

@@ -5,6 +5,7 @@ export const strings = {
   nav: {
     label: 'Hlavní navigace',
     chat: 'Chat',
+    quiz: 'Kvíz',
     documents: 'Dokumenty',
     admin: 'Správa',
     adminTopics: 'Témata',
@@ -56,6 +57,8 @@ export const strings = {
         `Otázka je příliš dlouhá. Zkraťte ji prosím na nejvýše ${maxLength} znaků.`,
       unknownTopic: 'Zvolené téma už neexistuje. Vyberte prosím jiné.',
       invalidHistory: 'Konverzace je příliš dlouhá. Začněte prosím novou konverzaci.',
+      /** The CAPTCHA solution was refused twice (L2); a reload starts over with a new challenge. */
+      captchaFailed: 'Nepodařilo se ověřit, že otázku posílá člověk. Načtěte prosím stránku znovu.',
       /** `askAgain` is when the visitor may ask again (from `askAgainAt`), or `null` when it is not known. */
       rateLimited: (askAgain: string | null) =>
         askAgain === null
@@ -70,11 +73,51 @@ export const strings = {
     askAgainAt: (time: string, date: string | null) =>
       date === null ? `v ${time}` : `${date} v ${time}`,
   },
+  /** Quiz mode (L1): a question from the documents, the visitor's answer and its evaluation. */
+  quiz: {
+    heading: 'Kvíz',
+    intro:
+      'Asistent vám položí otázku z nahraných studijních materiálů a ohodnotí vaši odpověď. U hodnocení uvede, kde si chybějící látku přečíst. Odpovídat můžete česky nebo anglicky.',
+    start: 'Začít kvíz',
+    generating: 'Připravuji otázku…',
+    question: 'Otázka',
+    answer: 'Vaše odpověď',
+    placeholder: 'Odpovězte vlastními slovy, jako u zkoušky.',
+    submit: 'Odeslat odpověď',
+    evaluating: 'Hodnotím odpověď…',
+    evaluation: 'Hodnocení',
+    yourAnswer: 'Vaše odpověď',
+    skip: 'Přeskočit',
+    next: 'Další otázka',
+    retry: 'Zkusit znovu',
+    newQuestion: 'Nová otázka',
+    /** How many of the evaluated answers were correct in this quiz. */
+    score: (correct: number, answered: number) => `Správně: ${correct} / ${answered}`,
+    verdicts: { correct: 'Správně', partial: 'Částečně správně', incorrect: 'Špatně' },
+    errors: {
+      emptyAnswer: 'Napište prosím odpověď.',
+      answerTooLong: (maxLength: number) =>
+        `Odpověď je příliš dlouhá. Zkraťte ji prosím na nejvýše ${maxLength} znaků.`,
+      invalidQuiz: 'Otázku se nepodařilo ohodnotit. Vyžádejte si prosím novou otázku.',
+      /** The CAPTCHA solution was refused twice (L2); a reload starts over with a new challenge. */
+      captchaFailed: 'Nepodařilo se ověřit, že kvíz používá člověk. Načtěte prosím stránku znovu.',
+      noPassages: 'Zatím nejsou připravené žádné dokumenty, ze kterých by šlo položit otázku.',
+      noPassagesInTopic:
+        'K tomuto tématu zatím nejsou připravené žádné dokumenty, ze kterých by šlo položit otázku. Vyberte prosím jiné téma.',
+      sourcesGone:
+        'Dokument, ze kterého otázka vznikla, mezitím někdo smazal. Vyžádejte si prosím novou otázku.',
+      failed: 'Kvíz se nepodařilo načíst. Zkuste to prosím znovu.',
+    },
+  },
   /** The in-app PDF viewer: a document from the list, or a cited passage (F3, F4). */
   viewer: {
     loading: 'Načítám dokument…',
     /** The document is gone (the admin deleted it), e.g. an old citation or link from the history. */
     deleted: 'Tento dokument byl smazán, a proto ho už nelze zobrazit.',
+    /** The document was uploaded but is still being processed in the background (L3), so it has no file to show yet. */
+    processing: 'Tento dokument se ještě zpracovává, a proto ho zatím nelze zobrazit.',
+    /** Processing the document failed, so it has no file to show. */
+    failed: 'Tento dokument se nepodařilo zpracovat, a proto ho nelze zobrazit.',
     loadFailed: 'Dokument se nepodařilo načíst. Zkuste to prosím znovu.',
     fileFailed: 'Dokument se nepodařilo zobrazit. Můžete si ho stáhnout.',
     page: (pageNumber: number) => `Strana ${pageNumber}`,
@@ -162,20 +205,12 @@ export const strings = {
       heading: 'Nahrát dokument',
       file: 'Soubor PDF, HTML nebo Word',
       submit: 'Nahrát',
-      submitting: 'Nahrávám a zpracovávám…',
-      uploaded: (name: string) => `Dokument ${name} byl nahrán.`,
-      uploadedButFailed: (name: string) =>
-        `Dokument ${name} byl nahrán, ale jeho zpracování selhalo.`,
+      submitting: 'Nahrávám…',
+      uploaded: (name: string) =>
+        `Dokument ${name} byl nahrán a zpracovává se. Můžete nahrát další.`,
       missingFile: 'Vyberte soubor k nahrání.',
       unsupportedFileType:
         'Tento typ souboru není podporován. Nahrajte soubor PDF, HTML (.html, .htm) nebo Word (.doc, .docx).',
-      invalidPdf: 'Soubor není platné PDF.',
-      invalidHtml:
-        'Soubor není platná webová stránka HTML. Uložte ji z prohlížeče jako HTML a nahrajte ji znovu.',
-      invalidWord:
-        'Soubor není platný dokument Word, nebo je poškozený. Uložte ho ve Wordu znovu a nahrajte ho.',
-      conversionFailed:
-        'Dokument Word se nepodařilo převést do PDF. Zkuste to prosím znovu později.',
       fileTooLarge: (maxMegabytes: number | null) =>
         maxMegabytes === null
           ? 'Soubor je příliš velký.'
@@ -220,9 +255,18 @@ export const strings = {
         'PDF neobsahuje text, který by šlo přečíst (např. sken). Nahrajte PDF s textovou vrstvou.',
       noExtractableTextHtml: 'Stránka HTML neobsahuje žádný text. Nahrajte stránku s textem.',
       embeddingFailed:
-        'Nepodařilo se připravit dokument pro vyhledávání (chyba poskytovatele AI). Nahrajte ho prosím znovu později.',
+        'Dokument se nepodařilo připravit pro vyhledávání ani po několika pokusech (chyba poskytovatele AI). Smažte ho a nahrajte ho prosím znovu později.',
       fileUnavailable:
         'Uložený soubor se nepodařilo přečíst, a tak ho nešlo přeindexovat. Smažte dokument a nahrajte ho znovu.',
+      invalidPdf: 'Soubor není platné PDF. Nahrajte ho znovu jako platné PDF.',
+      invalidHtml:
+        'Soubor není platná webová stránka HTML. Uložte ji z prohlížeče jako HTML a nahrajte ji znovu.',
+      invalidWord:
+        'Soubor není platný dokument Word, nebo je poškozený. Uložte ho ve Wordu znovu a nahrajte ho.',
+      conversionFailed:
+        'Dokument Word se nepodařilo převést do PDF ani po několika pokusech. Smažte ho a nahrajte ho prosím znovu později.',
+      processingFailed:
+        'Zpracování dokumentu se nepodařilo ani po několika pokusech. Smažte ho a nahrajte ho prosím znovu.',
     },
     outdated: 'Zastaralé',
     outdatedTitle: 'Zpracováno s jiným nastavením, než je nyní. Dokument je potřeba přeindexovat.',
@@ -238,9 +282,16 @@ export const strings = {
         } s jiným nastavením (model embeddingů, délka nebo překryv pasáží), než je nyní. Přeindexováním se jejich pasáže vytvoří znovu podle současného nastavení, bez nového nahrávání.`,
       button: 'Přeindexovat',
       running: 'Přeindexovávám…',
-      done: (reindexed: number, failed: number) =>
-        `Přeindexováno dokumentů: ${reindexed}.` +
-        (failed > 0 ? ` U ${failed} se přeindexování nezdařilo, důvod je v podrobnostech.` : ''),
+      queued: (count: number) =>
+        count === 0
+          ? 'Žádný dokument už není potřeba přeindexovat.'
+          : `K přeindexování ${
+              count === 1
+                ? 'zařazen 1 dokument. Zpracuje'
+                : count >= 2 && count <= 4
+                  ? `zařazeny ${count} dokumenty. Zpracují`
+                  : `zařazeno ${count} dokumentů. Zpracuje`
+            } se na pozadí, seznam se sám obnovuje.`,
       failed: 'Přeindexování se nezdařilo. Zkuste to prosím znovu.',
     },
   },

@@ -189,6 +189,8 @@ function describeError(code: string | null, retryAt: number | null): string {
       return strings.chat.errors.unknownTopic
     case 'invalidHistory':
       return strings.chat.errors.invalidHistory
+    case 'captchaFailed':
+      return strings.chat.errors.captchaFailed
     default:
       return strings.chat.errors.failed
   }

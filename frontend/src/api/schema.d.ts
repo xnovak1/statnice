@@ -11,7 +11,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Application name and database readiness. */
+        /** Application name, the commit it was built from and database readiness. */
         get: operations["GetSystemStatus"];
         put?: never;
         post?: never;
@@ -38,6 +38,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/captcha/challenge": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Issues a proof-of-work challenge to solve before asking a question.
+         * @description The solution is sent base64-encoded as the `captcha` field of a request that requires one: the JSON `{ algorithm, challenge, number, salt, signature }`. A challenge can be used once, until it expires.
+         */
+        get: operations["GetCaptchaChallenge"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/chat": {
         parameters: {
             query?: never;
@@ -49,7 +69,7 @@ export interface paths {
         put?: never;
         /**
          * Answers a question from the documents as Server-Sent Events.
-         * @description Streams `delta` events with the answer's Markdown, then `citations` for the [n] markers left in it, then `done`. On failure it sends `error` instead, e.g. code `providerError`, and nothing follows. With `topicId`, only the documents of that exam topic are searched; an unknown topic is rejected with code `unknownTopic`. `history` carries the earlier turns of the conversation (at most 10), so a follow-up is answered and searched in their context; an invalid history is rejected with code `invalidHistory`. Each client address may ask a limited number of questions per window (the logged-in admin is not limited); over it the question is rejected with 429, code `rateLimited`, `retryAt` (when to ask again) and `Retry-After`. Once the day's AI cost (from midnight Europe/Prague) reaches the daily cap, every question, the admin's too, is rejected with 429 and code `dailyCapReached` until midnight. The response schema lists the data of each event type by its name.
+         * @description Streams `delta` events with the answer's Markdown, then `citations` for the [n] markers left in it, then `done`. On failure it sends `error` instead, e.g. code `providerError`, and nothing follows. With `topicId`, only the documents of that exam topic are searched; an unknown topic is rejected with code `unknownTopic`. `history` carries the earlier turns of the conversation (at most 10), so a follow-up is answered and searched in their context; an invalid history is rejected with code `invalidHistory`. Everyone but the logged-in admin sends `captcha`, the solution of a challenge from `GET /api/captcha/challenge`; a missing, invalid, expired or already used one is rejected with 403 and code `captchaFailed` (after the checks above, before the limits below, so it uses up neither). Each client address may ask a limited number of questions per window (the logged-in admin is not limited); over it the question is rejected with 429, code `rateLimited`, `retryAt` (when to ask again) and `Retry-After`. Once the day's AI cost (from midnight Europe/Prague) reaches the daily cap, every question, the admin's too, is rejected with 429 and code `dailyCapReached` until midnight. The response schema lists the data of each event type by its name.
          */
         post: operations["AskQuestion"];
         delete?: never;
@@ -133,7 +153,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** A document's details with its exam topics, for the viewer. */
+        /** A document's details with its exam topics, for the viewer, and whether its file can be opened. */
         get: operations["GetDocument"];
         put?: never;
         post?: never;
@@ -152,11 +172,51 @@ export interface paths {
         };
         /**
          * Downloads the document's stored file (a PDF for Word uploads, sanitized HTML for HTML ones) under its uploaded name.
-         * @description Supports range requests, so the viewer loads a large PDF a part at a time.
+         * @description Supports range requests, so the viewer loads a large PDF a part at a time. A ready document has a file to download, and one being re-indexed keeps its file; one whose file processing has not stored yet, or that failed, is 409 documentNotReady (the details' fileAvailable says which).
          */
         get: operations["DownloadDocument"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/quiz/questions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Generates a quiz question from a few consecutive passages of a random ready document.
+         * @description Returns the question (in Czech) and the ids of the chunks it was generated from; send both back with the answer. With `topicId`, only the documents of that exam topic are used; an unknown topic is rejected with code `unknownTopic`. `excludeChunkIds` (the chunks already used in this quiz, at most 50; more is rejected with code `invalidQuiz`) are avoided while other chunks exist. Without any ready document (in the topic) it is rejected with 409 and code `noPassages`. Everyone but the logged-in admin sends `captcha`, the solution of a challenge from `GET /api/captcha/challenge`; a missing, invalid, expired or already used one is rejected with 403 and code `captchaFailed` (after the checks above, before the limits below, so it uses up neither). Each client address shares the chat's limit on questions per window (the logged-in admin is not limited); over it the request is rejected with 429, code `rateLimited`, `retryAt` and `Retry-After`. Only requests that passed every other check count. Once the day's AI cost reaches the daily cap, it is rejected with 429 and code `dailyCapReached` until midnight (Europe/Prague). When the AI provider fails, the response is 502 with code `providerError`.
+         */
+        post: operations["GenerateQuizQuestion"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/quiz/evaluations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Evaluates the answer to a quiz question against the passages it was generated from.
+         * @description Returns the verdict, Markdown feedback in the language of the answer with [n] markers, and the citations they point to. An empty answer is rejected with code `emptyAnswer`, one longer than 2000 characters with `answerTooLong`, and a question or chunk ids that the question endpoint cannot have returned with `invalidQuiz` (all 400). When a passage no longer exists (its document was deleted), it is rejected with 409 and code `quizSourcesGone`. Everyone but the logged-in admin sends `captcha`, the solution of a challenge from `GET /api/captcha/challenge`; a missing, invalid, expired or already used one is rejected with 403 and code `captchaFailed` (after the checks above, before the limits below, so it uses up neither). Each client address shares the chat's limit on questions per window (the logged-in admin is not limited); over it the request is rejected with 429, code `rateLimited`, `retryAt` and `Retry-After`. Only requests that passed every other check count. Once the day's AI cost reaches the daily cap, it is rejected with 429 and code `dailyCapReached` until midnight (Europe/Prague). When the AI provider fails, the response is 502 with code `providerError`.
+         */
+        post: operations["EvaluateQuizAnswer"];
         delete?: never;
         options?: never;
         head?: never;
@@ -173,7 +233,10 @@ export interface paths {
         /** All documents with their processing details, newest first. */
         get: operations["ListAdminDocuments"];
         put?: never;
-        /** Uploads a PDF, HTML or Word document with its exam topics and processes it; Word is converted to PDF, HTML is sanitized. It ends ready or failed. */
+        /**
+         * Uploads a PDF, HTML or Word document with its exam topics and queues it for processing; it is accepted as processing.
+         * @description Only the size, the file type and the topics are checked here. A background worker then converts Word to PDF, sanitizes HTML, extracts, chunks and embeds it: the document ends ready, or failed with the reason (invalidPdf, invalidWord, invalidHtml, conversionFailed, noExtractableText, embeddingFailed).
+         */
         post: operations["UploadDocument"];
         delete?: never;
         options?: never;
@@ -191,8 +254,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Re-indexes the outdated documents: rebuilds their chunks and embeddings with the current settings.
-         * @description A document is outdated when the embedding model, chunk length or chunk overlap it was processed with no longer match the configuration (ADR-0002). One that fails ends failed with the reason; the others are still re-indexed. A change of embedding dimension needs a migration instead.
+         * Queues the outdated documents for re-indexing: rebuilding their chunks and embeddings with the current settings.
+         * @description A document is outdated when the embedding model, chunk length or chunk overlap it was processed with no longer match the configuration (ADR-0002). Each one becomes processing and a background worker rebuilds it from its stored file; answers use its old chunks until then. It ends ready, or failed with fileUnavailable when its file is missing or unreadable. A change of embedding dimension needs a migration instead.
          */
         post: operations["ReindexDocuments"];
         delete?: never;
@@ -341,13 +404,28 @@ export interface components {
          * @description A question to answer from the documents, in Czech or English: only from those of the exam topic
          *     `topicId`, or from every document when it is left out. `history` holds the earlier turns of the
          *     conversation, oldest first (at most 10), so a follow-up question is answered in their context; the server
-         *     stores no conversation.
+         *     stores no conversation. `captcha` is the solution of a challenge from `GET /api/captcha/challenge`,
+         *     required from everyone but the logged-in admin.
          */
         AskQuestionRequest: {
             question: null | string;
             /** Format: uuid */
             topicId?: null | string;
             history?: null | components["schemas"]["ConversationTurnRequest"][];
+            captcha?: null | string;
+        };
+        /**
+         * @description A proof-of-work challenge (ALTCHA, L2): find `number` between 0 and `maxnumber` such that the hex
+         *     SHA-256 of `salt` followed by the number in decimal is `challenge`. `signature` is the server's
+         *     HMAC of the challenge; the salt carries the expiry.
+         */
+        ChallengeResponse: {
+            algorithm: string;
+            challenge: string;
+            /** Format: int32 */
+            maxnumber: number | string;
+            salt: string;
+            signature: string;
         };
         /**
          * @description A searchable passage of a document. int? ChunkResponse.Page is where it starts and IReadOnlyList&lt;RegionResponse&gt; ChunkResponse.Regions are
@@ -405,8 +483,26 @@ export interface components {
             /** @description Installed pgvector version, when the database is ready. */
             pgvectorVersion: null | string;
         };
+        /**
+         * @description A document's details for the viewer (F3, F4): as in the list, and bool DocumentDetailsResponse.FileAvailable, whether its file
+         *     can be opened and downloaded. That is so for a ready document and for one being re-indexed (its stored file stays),
+         *     but not before processing has stored the file after an upload, nor after processing failed (the download is then
+         *     409 `documentNotReady`).
+         */
+        DocumentDetailsResponse: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            originalFormat: components["schemas"]["DocumentFormatResponse"];
+            format: components["schemas"]["DocumentFormatResponse"];
+            status: components["schemas"]["DocumentStatusResponse"];
+            /** Format: date-time */
+            uploadedAt: string;
+            topics: components["schemas"]["TopicResponse"][];
+            fileAvailable: boolean;
+        };
         /** @enum {unknown} */
-        DocumentFailureResponse: "noExtractableText" | "embeddingFailed" | "fileUnavailable" | null;
+        DocumentFailureResponse: "noExtractableText" | "embeddingFailed" | "fileUnavailable" | "invalidPdf" | "invalidWord" | "invalidHtml" | "conversionFailed" | "processingFailed" | null;
         /** @enum {unknown} */
         DocumentFormatResponse: "pdf" | "word" | "html";
         /**
@@ -427,6 +523,29 @@ export interface components {
         };
         /** @enum {unknown} */
         DocumentStatusResponse: "processing" | "ready" | "failed";
+        /**
+         * @description The visitor's answer to a quiz question: the `question` and `chunkIds` exactly as
+         *     `POST /api/quiz/questions` returned them, and the `answer`, in Czech or English. `captcha` is the
+         *     solution of a new challenge, as for a question.
+         */
+        EvaluateQuizAnswerRequest: {
+            question: null | string;
+            chunkIds: null | string[];
+            answer: null | string;
+            captcha?: null | string;
+        };
+        /**
+         * @description A request for a new quiz question: `topicId` limits it to that exam topic's documents (omit it for all
+         *     documents, those with no topic included); `excludeChunkIds` lists the chunk ids already used in this quiz (at
+         *     most 50), avoided while other chunks exist. `captcha` is the solution of a challenge from
+         *     `GET /api/captcha/challenge`, required from everyone but the logged-in admin.
+         */
+        GenerateQuizQuestionRequest: {
+            /** Format: uuid */
+            topicId?: null | string;
+            excludeChunkIds?: null | string[];
+            captcha?: null | string;
+        };
         /** Format: binary */
         IFormFile: string;
         /** @description Admin log-in form. */
@@ -449,6 +568,25 @@ export interface components {
             /** Format: int32 */
             chunkOverlap: number | string;
         };
+        /**
+         * @description How the answer did: the QuizVerdictResponse QuizEvaluationResponse.Verdict, the string QuizEvaluationResponse.Feedback in Markdown (in the language of the
+         *     answer) with `[n]` markers, and what each marker points to, like the chat's `citations` event.
+         */
+        QuizEvaluationResponse: {
+            verdict: components["schemas"]["QuizVerdictResponse"];
+            feedback: string;
+            citations: components["schemas"]["CitationResponse"][];
+        };
+        /**
+         * @description A quiz question in Czech, with the ids of the chunks it was generated from. Send both back with the answer:
+         *     the server stores no quiz.
+         */
+        QuizQuestionResponse: {
+            question: string;
+            chunkIds: string[];
+        };
+        /** @enum {unknown} */
+        QuizVerdictResponse: "correct" | "partial" | "incorrect";
         RegionResponse: {
             /** Format: int32 */
             page: number | string;
@@ -461,12 +599,10 @@ export interface components {
             /** Format: double */
             height: number | string;
         };
-        /** @description How many outdated documents were re-indexed, and how many failed and are now `failed`. */
+        /** @description How many outdated documents were queued for re-indexing; each is `processing` until it is rebuilt. */
         ReindexResponse: {
             /** Format: int32 */
-            reindexed: number | string;
-            /** Format: int32 */
-            failed: number | string;
+            queued: number | string;
         };
         /** @description The exam topics a document belongs to from now on; an empty list removes them all. */
         SetDocumentTopicsRequest: {
@@ -474,8 +610,15 @@ export interface components {
         };
         /** @description Status shown on the home page. */
         SystemStatusResponse: {
+            /** @description Name of the application. */
             applicationName: string;
+            /** @description Whether the database is ready. */
             database: components["schemas"]["DatabaseStatusResponse"];
+            /**
+             * @description The Git commit the running build was made from (`Build:Commit`), or `unknown`; the deploy workflow
+             *     waits until production reports the commit it deployed.
+             */
+            commit: string;
         };
         /** @description The name of a topic to create, or a topic's new name. */
         TopicNameRequest: {
@@ -544,6 +687,26 @@ export interface operations {
             };
         };
     };
+    GetCaptchaChallenge: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChallengeResponse"];
+                };
+            };
+        };
+    };
     AskQuestion: {
         parameters: {
             query?: never;
@@ -568,6 +731,15 @@ export interface operations {
             };
             /** @description Bad Request */
             400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -694,7 +866,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["DocumentResponse"];
+                    "application/json": components["schemas"]["DocumentDetailsResponse"];
                 };
             };
             /** @description Not Found */
@@ -735,6 +907,153 @@ export interface operations {
             };
             /** @description Not Found */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    GenerateQuizQuestion: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GenerateQuizQuestionRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QuizQuestionResponse"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Bad Gateway */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    EvaluateQuizAnswer: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EvaluateQuizAnswerRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QuizEvaluationResponse"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Bad Gateway */
+            502: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -786,8 +1105,8 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Created */
-            201: {
+            /** @description Accepted */
+            202: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -822,15 +1141,6 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description Service Unavailable */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ProblemDetails"];
-                };
-            };
         };
     };
     ReindexDocuments: {
@@ -842,8 +1152,8 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description OK */
-            200: {
+            /** @description Accepted */
+            202: {
                 headers: {
                     [name: string]: unknown;
                 };

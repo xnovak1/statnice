@@ -16,9 +16,7 @@ public sealed class DocumentsTests(PostgresFixture postgres)
         using var admin = await LogInAsync(factory);
 
         var upload = await UploadAsync(admin, "Lineární algebra.pdf", TestPdfs.WithText([(12, "Vectors and matrices.")]));
-
-        Assert.Equal(HttpStatusCode.Created, upload.StatusCode);
-        var document = await upload.Content.ReadFromJsonAsync<AdminDocumentBody>(Ct);
+        var document = await ProcessedAsync(admin, upload);
         Assert.NotNull(document);
         Assert.Equal("Lineární algebra.pdf", document.Name);
         Assert.Equal(("pdf", "pdf"), (document.OriginalFormat, document.Format));
@@ -54,7 +52,7 @@ public sealed class DocumentsTests(PostgresFixture postgres)
             [(20, "Matrices"), (12, "A matrix is a rectangular array of numbers.")],
             [(20, "Determinants"), (12, "Determinants are defined for square matrices.")]);
 
-        var document = await (await UploadAsync(admin, "algebra.pdf", pdf)).Content.ReadFromJsonAsync<AdminDocumentBody>(Ct);
+        var document = await UploadProcessedAsync(admin, "algebra.pdf", pdf);
         var chunks = await admin.GetFromJsonAsync<List<ChunkBody>>(new Uri($"/api/admin/documents/{document!.Id}/chunks", UriKind.Relative), Ct);
 
         Assert.NotNull(chunks);
@@ -88,9 +86,7 @@ public sealed class DocumentsTests(PostgresFixture postgres)
         using var admin = await LogInAsync(factory);
 
         var upload = await UploadAsync(admin, "scan.pdf", TestPdfs.WithoutText());
-
-        Assert.Equal(HttpStatusCode.Created, upload.StatusCode);
-        var document = await upload.Content.ReadFromJsonAsync<AdminDocumentBody>(Ct);
+        var document = await ProcessedAsync(admin, upload);
         Assert.Equal(("failed", "noExtractableText", (ProcessingSettingsBody?)null), (document!.Status, document.Failure, document.ProcessedWith));
         var listed = Assert.Single((await admin.GetFromJsonAsync<List<AdminDocumentBody>>(AdminDocumentsUri, Ct))!);
         Assert.Equal((document.Id, "failed", "noExtractableText"), (listed.Id, listed.Status, listed.Failure));
@@ -100,13 +96,14 @@ public sealed class DocumentsTests(PostgresFixture postgres)
     [Fact]
     public async Task A_pdf_the_ai_provider_cannot_embed_ends_failed()
     {
-        await using var factory = new ApiFactory(postgres);
+        // Retrying is covered by AsyncProcessingTests.
+        await using var factory = new ApiFactory(postgres) { Settings = { ["Processing:MaxAttempts"] = "1" } };
         factory.Embeddings.Failure = new HttpRequestException("OpenRouter is unavailable.");
         using var admin = await LogInAsync(factory);
 
         var upload = await UploadAsync(admin, "notes.pdf", TestPdfs.WithText([(12, "Some text.")]));
 
-        var document = await upload.Content.ReadFromJsonAsync<AdminDocumentBody>(Ct);
+        var document = await ProcessedAsync(admin, upload);
         Assert.Equal(("failed", "embeddingFailed"), (document!.Status, document.Failure));
     }
 
@@ -116,7 +113,7 @@ public sealed class DocumentsTests(PostgresFixture postgres)
         await using var factory = new ApiFactory(postgres);
         using var admin = await LogInAsync(factory);
         var pdf = TestPdfs.WithText([(12, "Eigenvalues and eigenvectors.")]);
-        var document = await (await UploadAsync(admin, "Vlastní čísla.pdf", pdf)).Content.ReadFromJsonAsync<AdminDocumentBody>(Ct);
+        var document = await UploadProcessedAsync(admin, "Vlastní čísla.pdf", pdf);
         using var visitor = factory.CreateBrowserClient();
 
         var download = await visitor.GetAsync(new Uri($"/api/documents/{document!.Id}/file", UriKind.Relative), Ct);
@@ -140,12 +137,50 @@ public sealed class DocumentsTests(PostgresFixture postgres)
     }
 
     [Fact]
+    public async Task A_document_whose_file_is_not_stored_yet_cannot_be_downloaded_and_its_staged_original_is_never_served()
+    {
+        var converter = new GatedPdfConverter(TestPdfs.WithText([(12, "A graph has vertices and edges.")]));
+        await using var app = new ApiFactory(postgres);
+        await using var factory = converter.In(app);
+        using var admin = await GatedPdfConverter.LogInAsync(factory);
+        using var visitor = factory.CreateClient(new() { BaseAddress = new Uri("https://localhost") });
+        var upload = await UploadAsync(admin, "Grafy.docx", TestWordDocuments.Docx([(12, "A graph has vertices and edges.")]));
+        var id = (await upload.Content.ReadFromJsonAsync<AdminDocumentBody>(Ct))!.Id;
+        // The job is converting: only the staged original is stored.
+        await converter.Called.Task.WaitAsync(ProcessingTimeout, Ct);
+
+        await AssertRejectedAsync(await visitor.GetAsync(FileUri(id), Ct), HttpStatusCode.Conflict, "documentNotReady");
+        var details = await visitor.GetFromJsonAsync<DocumentDetailsBody>(DocumentUri(id), Ct);
+        Assert.Equal(("processing", false), (details!.Status, details.FileAvailable));
+
+        converter.Gate.SetResult();
+        Assert.Equal("ready", (await WaitUntilProcessedAsync(admin, id)).Status);
+        var download = await visitor.GetAsync(FileUri(id), Ct);
+        Assert.Equal(HttpStatusCode.OK, download.StatusCode);
+        Assert.Equal("application/pdf", download.Content.Headers.ContentType?.MediaType);
+        Assert.True((await visitor.GetFromJsonAsync<DocumentDetailsBody>(DocumentUri(id), Ct))!.FileAvailable);
+    }
+
+    [Fact]
+    public async Task A_failed_document_cannot_be_downloaded()
+    {
+        await using var factory = new ApiFactory(postgres);
+        using var admin = await LogInAsync(factory);
+        var document = await UploadProcessedAsync(admin, "scan.pdf", TestPdfs.WithoutText());
+        Assert.Equal("failed", document.Status);
+
+        using var visitor = factory.CreateBrowserClient();
+        await AssertRejectedAsync(await visitor.GetAsync(FileUri(document.Id), Ct), HttpStatusCode.Conflict, "documentNotReady");
+        var details = await visitor.GetFromJsonAsync<DocumentDetailsBody>(DocumentUri(document.Id), Ct);
+        Assert.Equal(("failed", false), (details!.Status, details.FileAvailable));
+    }
+
+    [Fact]
     public async Task Visitors_get_a_documents_details_for_the_viewer()
     {
         await using var factory = new ApiFactory(postgres);
         using var admin = await LogInAsync(factory);
-        var uploaded = await (await UploadAsync(admin, "Grafy.pdf", TestPdfs.WithText([(12, "Graphs and trees.")])))
-            .Content.ReadFromJsonAsync<AdminDocumentBody>(Ct);
+        var uploaded = await UploadProcessedAsync(admin, "Grafy.pdf", TestPdfs.WithText([(12, "Graphs and trees.")]));
         using var visitor = factory.CreateBrowserClient();
 
         var document = await visitor.GetFromJsonAsync<DocumentBody>(DocumentUri(uploaded!.Id), Ct);
@@ -170,7 +205,7 @@ public sealed class DocumentsTests(PostgresFixture postgres)
         await using var factory = new ApiFactory(postgres);
         using var admin = await LogInAsync(factory);
         var pdf = TestPdfs.WithText([(12, "Eigenvalues and eigenvectors.")]);
-        var document = await (await UploadAsync(admin, "algebra.pdf", pdf)).Content.ReadFromJsonAsync<AdminDocumentBody>(Ct);
+        var document = await UploadProcessedAsync(admin, "algebra.pdf", pdf);
         using var visitor = factory.CreateBrowserClient();
         using var request = new HttpRequestMessage(HttpMethod.Get, FileUri(document!.Id));
         request.Headers.Range = new System.Net.Http.Headers.RangeHeaderValue(10, 19);
@@ -194,20 +229,6 @@ public sealed class DocumentsTests(PostgresFixture postgres)
         var upload = await UploadAsync(admin, fileName, System.Text.Encoding.UTF8.GetBytes(content));
 
         await AssertRejectedAsync(upload, HttpStatusCode.BadRequest, "unsupportedFileType");
-        Assert.Empty((await admin.GetFromJsonAsync<List<AdminDocumentBody>>(AdminDocumentsUri, Ct))!);
-    }
-
-    [Theory]
-    [InlineData("This is a text file renamed to .pdf")]
-    [InlineData("%PDF-1.7\nthe header of a PDF and nothing else")]
-    public async Task A_pdf_file_that_is_not_a_valid_pdf_is_rejected(string content)
-    {
-        await using var factory = new ApiFactory(postgres);
-        using var admin = await LogInAsync(factory);
-
-        var upload = await UploadAsync(admin, "broken.PDF", System.Text.Encoding.UTF8.GetBytes(content));
-
-        await AssertRejectedAsync(upload, HttpStatusCode.BadRequest, "invalidPdf");
         Assert.Empty((await admin.GetFromJsonAsync<List<AdminDocumentBody>>(AdminDocumentsUri, Ct))!);
     }
 

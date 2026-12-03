@@ -4,12 +4,14 @@ import { http, HttpResponse } from 'msw'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { stubAuth } from '../../test/authHandlers'
 import {
+  failedDocument,
   graphsHtml,
   htmlDocument,
   readyDocument,
   stubDocument,
   stubDocuments,
   stubHtmlFile,
+  uploadedDocument,
 } from '../../test/documentHandlers'
 import { stubPdf } from '../../test/reactPdfStub'
 import { renderApp } from '../../test/renderApp'
@@ -93,6 +95,37 @@ describe('DocumentPage', () => {
       'Tento dokument byl smazán, a proto ho už nelze zobrazit.',
     )
     expect(stubPdf.opened).toEqual([])
+  })
+
+  it('says a document still processing cannot be shown yet, without opening its file', async () => {
+    stubDocument([uploadedDocument])
+    renderApp(`/documents/${uploadedDocument.id}`)
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Tento dokument se ještě zpracovává, a proto ho zatím nelze zobrazit.',
+    )
+    expect(stubPdf.opened).toEqual([])
+    expect(screen.queryByRole('link', { name: /Stáhnout/ })).not.toBeInTheDocument()
+  })
+
+  it('opens a document being re-indexed, whose stored file is still there', async () => {
+    stubDocument([{ ...readyDocument, status: 'processing', processedWith: null }])
+    renderApp(`/documents/${readyDocument.id}`)
+
+    expect(await screen.findByRole('region', { name: 'Strana 1' })).toBeInTheDocument()
+    expect(stubPdf.opened).toEqual([`/api/documents/${readyDocument.id}/file`])
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
+  it('says a document whose processing failed cannot be shown', async () => {
+    stubDocument([failedDocument])
+    renderApp(`/documents/${failedDocument.id}`)
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Tento dokument se nepodařilo zpracovat, a proto ho nelze zobrazit.',
+    )
+    expect(stubPdf.opened).toEqual([])
+    expect(screen.queryByRole('link', { name: /Stáhnout/ })).not.toBeInTheDocument()
   })
 
   it('says when the file cannot be shown', async () => {

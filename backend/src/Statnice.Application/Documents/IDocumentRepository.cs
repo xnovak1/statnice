@@ -4,17 +4,11 @@ namespace Statnice.Application.Documents;
 
 public interface IDocumentRepository
 {
-    /// <summary>Saves a newly uploaded document.</summary>
-    Task AddAsync(Document document, CancellationToken cancellationToken);
-
-    /// <summary>Saves a document's changed status together with the chunks it was split into.</summary>
-    Task SaveProcessedAsync(Document document, IReadOnlyCollection<Chunk> chunks, CancellationToken cancellationToken);
-
     /// <summary>
-    /// Saves a re-indexed document's changed status and replaces its chunks with the given ones (none
-    /// when it failed), at once, so a search never sees a mix of old and new chunks.
+    /// Adds a newly uploaded document, saved together with its processing job by
+    /// <see cref="Processing.IProcessingJobs.EnqueueAsync"/>.
     /// </summary>
-    Task SaveReindexedAsync(Document document, IReadOnlyCollection<Chunk> chunks, CancellationToken cancellationToken);
+    void Add(Document document);
 
     /// <summary>All documents with their topics, newest first; only those of one topic when it is given.</summary>
     Task<IReadOnlyList<Document>> ListAsync(Guid? topicId, CancellationToken cancellationToken);

@@ -1,4 +1,3 @@
-using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Statnice.Application.Documents.Processing;
 using Statnice.Application.Topics;
@@ -7,21 +6,19 @@ using Statnice.Domain.Documents;
 namespace Statnice.Application.Documents;
 
 /// <summary>
-/// Use case: the admin uploads a document. Processing is synchronous in v1: a Word file is converted
-/// to PDF, an HTML file is sanitized, the file is stored, its text extracted, chunked and embedded, and the
-/// document ends ready or failed before this returns. The admin assigns it zero or more exam topics (F6).
+/// Use case: the admin uploads a document (F2). Only the cheap checks happen here: size, extension and exam topics
+/// (F6). The original file is stored under a staging key, the document is created as processing and a processing job
+/// is queued for the background worker (L3, <see cref="ProcessDocumentJobHandler"/>), which converts, extracts, chunks
+/// and embeds it; the document ends ready or failed there.
 /// </summary>
-public sealed partial class UploadDocumentHandler(
+public sealed class UploadDocumentHandler(
     IDocumentRepository documents,
     IExamTopicRepository topics,
     IFileStorage files,
-    IHtmlTextExtractor htmlTextExtractor,
-    IPdfConverter pdfConverter,
-    DocumentIndexer indexer,
+    IProcessingJobs queue,
     OutdatedDocuments outdated,
     IOptions<UploadOptions> uploadOptions,
-    TimeProvider clock,
-    ILogger<UploadDocumentHandler> logger)
+    TimeProvider clock)
 {
     public async Task<UploadResult> HandleAsync(
         UploadedFile file, IReadOnlyCollection<Guid> topicIds, CancellationToken cancellationToken)
@@ -50,57 +47,19 @@ public sealed partial class UploadDocumentHandler(
             return new UploadResult.Rejected(UploadRejection.FileTooLarge);
         }
 
-        var invalid = originalFormat switch
-        {
-            DocumentFormat.Word => UploadRejection.InvalidWord,
-            DocumentFormat.Html => UploadRejection.InvalidHtml,
-            _ => UploadRejection.InvalidPdf,
-        };
-        IReadOnlyList<TextBlock> blocks;
-        try
-        {
-            if (originalFormat == DocumentFormat.Word)
-            {
-                content = await pdfConverter.ConvertAsync(content, Path.GetFileName(file.FileName), cancellationToken);
-            }
-            else if (originalFormat == DocumentFormat.Html)
-            {
-                // Only the sanitized file is stored, so what visitors open or download has no active content.
-                content = htmlTextExtractor.Sanitize(content);
-            }
-
-            blocks = indexer.Extract(Document.StoredFormatOf(originalFormat.Value), content);
-        }
-        catch (UnreadableDocumentException)
-        {
-            return new UploadResult.Rejected(invalid);
-        }
-        catch (PdfConversionException exception)
-        {
-            LogConversionFailed(exception);
-            return new UploadResult.Rejected(UploadRejection.ConversionFailed);
-        }
-
-        var document = Document.Upload(Path.GetFileName(file.FileName), originalFormat.Value, content.Length, clock.GetUtcNow());
+        var now = clock.GetUtcNow();
+        var document = Document.Upload(Path.GetFileName(file.FileName), originalFormat.Value, content.Length, now);
         document.AssignTopics(assignedTopics);
         using (var stream = new MemoryStream(content, writable: false))
         {
-            await files.SaveAsync(DocumentFiles.StorageKey(document), stream, cancellationToken);
+            await files.SaveAsync(DocumentFiles.StagingKey(document), stream, cancellationToken);
         }
 
-        await documents.AddAsync(document, cancellationToken);
-
-        var chunks = await indexer.IndexAsync(document, blocks, cancellationToken);
-        await documents.SaveProcessedAsync(document, chunks, cancellationToken);
-        LogProcessed(document.Id, document.Status, chunks.Count);
-        return new UploadResult.Uploaded(outdated.ForAdmin((await documents.FindAsync(document.Id, cancellationToken))!));
+        documents.Add(document);
+        await queue.EnqueueAsync(ProcessingJob.Process(document, now), cancellationToken);
+        // The document as accepted, not re-read: the woken worker may already have finished it by now.
+        return new UploadResult.Uploaded(outdated.ForAdmin(document));
     }
-
-    [LoggerMessage(LogLevel.Information, "Processed document {DocumentId}: {Status} with {ChunkCount} chunks")]
-    private partial void LogProcessed(Guid documentId, DocumentStatus status, int chunkCount);
-
-    [LoggerMessage(LogLevel.Error, "Converting an uploaded file to PDF failed")]
-    private partial void LogConversionFailed(Exception exception);
 
     /// <summary>Reads the file into memory, or returns <c>null</c> once it turns out longer than allowed.</summary>
     private static async Task<byte[]?> ReadAsync(Stream content, long maxBytes, CancellationToken cancellationToken)
@@ -131,7 +90,7 @@ public abstract record UploadResult
     {
     }
 
-    /// <summary>The document was created, as stored; it is ready or failed with the reason.</summary>
+    /// <summary>The document was created, as stored; it is processing until its job has run.</summary>
     public sealed record Uploaded(AdminDocument Document) : UploadResult;
 
     /// <summary>The file was not accepted and nothing was stored.</summary>
@@ -142,18 +101,6 @@ public enum UploadRejection
 {
     /// <summary>Not a format the app accepts (by its extension).</summary>
     UnsupportedFileType,
-
-    /// <summary>Named as a PDF, but not a PDF that can be read.</summary>
-    InvalidPdf,
-
-    /// <summary>Named as a Word file, but not one the converter can read.</summary>
-    InvalidWord,
-
-    /// <summary>Named as an HTML file, but not text at all (e.g. a binary file).</summary>
-    InvalidHtml,
-
-    /// <summary>The Word file could not be converted to PDF for another reason, e.g. the converter is down.</summary>
-    ConversionFailed,
 
     /// <summary>One of the topics to assign does not exist.</summary>
     UnknownTopic,

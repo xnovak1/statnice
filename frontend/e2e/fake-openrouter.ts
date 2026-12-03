@@ -9,6 +9,8 @@
  *   the question, quoting its last line, or says that the documents do not contain the answer. With
  *   `FAKE_OPENROUTER_CHUNK_DELAY_MS` it pauses that long between pieces, like a real model, so a proxy
  *   that buffers the stream is caught (`deploy/smoke-check.sh`).
+ * - The quiz's calls (told apart by their system message) are not streamed: a question prompt gets a fixed
+ *   Czech question, an evaluation prompt a JSON evaluation, `partial` with feedback quoting source `[1]`.
  * - Like OpenRouter, both report what the call cost as `usage.cost` (the chat in a last chunk without
  *   choices): `FAKE_OPENROUTER_EMBEDDING_COST` and `FAKE_OPENROUTER_CHAT_COST` credits (US dollars), by
  *   default 0.00001 and 0.0001, so the daily cost cap (`CostCap__DailyLimit`) can be reached on purpose.
@@ -107,13 +109,46 @@ function embeddings(body: Record<string, unknown>, response: ServerResponse) {
   )
 }
 
+/** The fixed question for the quiz's question prompt. */
+const quizQuestion = 'Co říkají studijní materiály o tomto tématu?'
+
+/**
+ * The quiz's evaluation: always partly correct, quoting the last line of the first source with `[1]`, as the
+ * JSON object the structured output asks for.
+ */
+function quizEvaluation(prompt: string): string {
+  const first = /<source number="\[1\]"[^>]*>\n([\s\S]*?)\n<\/source>/.exec(prompt)
+  const quote = unescape(first?.[1] ?? '')
+    .split('\n')
+    .filter((line) => line.trim() !== '')
+    .slice(-1)[0]
+  return JSON.stringify({
+    verdict: 'partial',
+    feedback: `Odpověď je jen částečně správná. Podle studijních materiálů: *${quote?.trim() ?? ''}* [1]`,
+  })
+}
+
+/** The text of the last message with the role, whether its content is a string or a list of parts. */
+function lastText(
+  messages: { role: string; content: string | { text?: string }[] }[],
+  role: string,
+) {
+  const last = messages.findLast((m) => m.role === role)
+  return typeof last?.content === 'string'
+    ? last.content
+    : (last?.content ?? []).map((part) => part.text ?? '').join('')
+}
+
 async function chat(body: Record<string, unknown>, response: ServerResponse) {
   const messages = body.messages as { role: string; content: string | { text?: string }[] }[]
-  const last = messages.findLast((m) => m.role === 'user')
-  const prompt =
-    typeof last?.content === 'string'
-      ? last.content
-      : (last?.content ?? []).map((part) => part.text ?? '').join('')
+  const prompt = lastText(messages, 'user')
+  const system = lastText(messages, 'system')
+  if (system.includes('You are an examiner preparing')) {
+    return complete(body, response, quizQuestion)
+  }
+  if (system.includes('You are an examiner evaluating')) {
+    return complete(body, response, quizEvaluation(prompt))
+  }
   const text = answer(prompt)
   const event = (fields: Record<string, unknown>) =>
     `data: ${JSON.stringify({
@@ -140,6 +175,27 @@ async function chat(body: Record<string, unknown>, response: ServerResponse) {
     }),
   )
   response.end('data: [DONE]\n\n')
+}
+
+/** A response that is not streamed (the quiz's calls), reporting its cost in `usage` like OpenRouter. */
+function complete(body: Record<string, unknown>, response: ServerResponse, text: string) {
+  response.writeHead(200, { 'Content-Type': 'application/json' })
+  response.end(
+    JSON.stringify({
+      id: 'fake',
+      object: 'chat.completion',
+      created: Math.floor(Date.now() / 1000),
+      model: body.model,
+      choices: [
+        {
+          index: 0,
+          message: { role: 'assistant', content: text },
+          finish_reason: 'stop',
+        },
+      ],
+      usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2, cost: chatCost },
+    }),
+  )
 }
 
 createServer(async (request, response) => {

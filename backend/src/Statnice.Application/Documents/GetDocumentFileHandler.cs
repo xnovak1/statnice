@@ -2,21 +2,39 @@ using Statnice.Domain.Documents;
 
 namespace Statnice.Application.Documents;
 
-/// <summary>Use case: anyone downloads a document's file (F3).</summary>
+/// <summary>
+/// Use case: anyone downloads a document's file (F3). Only its canonical file is served, once processing has stored
+/// it (<see cref="DocumentFiles.OpenServableAsync"/>): never the staged original upload (L3).
+/// </summary>
 public sealed class GetDocumentFileHandler(IDocumentRepository documents, IFileStorage files)
 {
-    /// <returns>The file, or <c>null</c> when there is no such document.</returns>
-    public async Task<DocumentFile?> HandleAsync(Guid documentId, CancellationToken cancellationToken)
+    public async Task<DocumentFileResult> HandleAsync(Guid documentId, CancellationToken cancellationToken)
     {
         var document = await documents.FindAsync(documentId, cancellationToken);
         if (document is null)
         {
-            return null;
+            return new DocumentFileResult.NotFound();
         }
 
-        var content = await files.OpenReadAsync(DocumentFiles.StorageKey(document), cancellationToken);
-        return content is null ? null : new DocumentFile(DocumentFiles.DownloadName(document), document.Format, content);
+        return await DocumentFiles.OpenServableAsync(document, files, cancellationToken) is { } content
+            ? new DocumentFileResult.Found(new DocumentFile(DocumentFiles.DownloadName(document), document.Format, content))
+            : document.Status == DocumentStatus.Ready ? new DocumentFileResult.NotFound() : new DocumentFileResult.NotReady();
     }
+}
+
+public abstract record DocumentFileResult
+{
+    private DocumentFileResult()
+    {
+    }
+
+    public sealed record Found(DocumentFile File) : DocumentFileResult;
+
+    /// <summary>There is no such document (or its file is gone).</summary>
+    public sealed record NotFound : DocumentFileResult;
+
+    /// <summary>Processing has not stored the document's file yet, or processing failed: it has no file to serve.</summary>
+    public sealed record NotReady : DocumentFileResult;
 }
 
 /// <summary>A stored file to send, in its stored <paramref name="Format"/>; the caller disposes <see cref="Content"/>.</summary>

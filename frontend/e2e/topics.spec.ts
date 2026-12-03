@@ -1,5 +1,5 @@
 import { expect, type Page, test } from '@playwright/test'
-import { adminPassword, logIn, needsAdminPassword } from './admin'
+import { adminPassword, logIn, needsAdminPassword, waitUntilProcessed } from './admin'
 import { pdfWithText } from './pdfs'
 
 // Topic names are unique, so each run uses its own names and can run again against the same database.
@@ -53,7 +53,7 @@ test('the admin manages topics and assigns them to documents, and visitors filte
       .getByLabel('Soubor PDF, HTML nebo Word')
       .setInputFiles({ name, mimeType: 'application/pdf', buffer: pdfWithText([name, text]) })
     await page.getByRole('button', { name: 'Nahrát' }).click()
-    await expect(page.getByRole('status')).toContainText(`Dokument ${name} byl nahrán`)
+    await waitUntilProcessed(page, name)
   }
   await expect(row(page, matrices)).toContainText(algebra)
   await expect(row(page, matrices)).toContainText(logic)

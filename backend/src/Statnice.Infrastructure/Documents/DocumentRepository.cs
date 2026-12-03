@@ -7,26 +7,8 @@ namespace Statnice.Infrastructure.Documents;
 
 internal sealed class DocumentRepository(StatniceDbContext db) : IDocumentRepository
 {
-    public async Task AddAsync(Document document, CancellationToken cancellationToken)
-    {
-        db.Documents.Add(document);
-        await db.SaveChangesAsync(cancellationToken);
-    }
-
-    public async Task SaveProcessedAsync(Document document, IReadOnlyCollection<Chunk> chunks, CancellationToken cancellationToken)
-    {
-        db.Chunks.AddRange(chunks);
-        await db.SaveChangesAsync(cancellationToken);
-    }
-
-    public async Task SaveReindexedAsync(Document document, IReadOnlyCollection<Chunk> chunks, CancellationToken cancellationToken)
-    {
-        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
-        await db.Chunks.Where(c => c.DocumentId == document.Id).ExecuteDeleteAsync(cancellationToken);
-        db.Chunks.AddRange(chunks);
-        await db.SaveChangesAsync(cancellationToken);
-        await transaction.CommitAsync(cancellationToken);
-    }
+    // Saved by ProcessingJobs.EnqueueAsync, in the same SaveChanges as the document's processing job.
+    public void Add(Document document) => db.Documents.Add(document);
 
     public async Task<IReadOnlyList<Document>> ListAsync(Guid? topicId, CancellationToken cancellationToken) =>
         await WithTopics(db.Documents.AsNoTracking())

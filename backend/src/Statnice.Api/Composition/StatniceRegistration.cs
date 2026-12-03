@@ -7,9 +7,11 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
 using Statnice.Api.RateLimiting;
 using Statnice.Application.Admin;
+using Statnice.Application.Captcha;
 using Statnice.Application.Chat;
 using Statnice.Application.Documents;
 using Statnice.Application.Documents.Processing;
+using Statnice.Application.Quiz;
 using Statnice.Application.SystemStatus;
 using Statnice.Application.Topics;
 using Statnice.Application.Usage;
@@ -39,15 +41,18 @@ internal static class StatniceRegistration
 
         // Use cases are plain handler classes (ADR-0006); register each one here.
         builder.Services.AddScoped<GetSystemStatusHandler>();
+        builder.Services.AddOptions<BuildOptions>().Bind(builder.Configuration.GetSection(BuildOptions.SectionName));
         builder.Services.AddScoped<EnsureAdminAccountHandler>();
         builder.Services.AddScoped<LogInHandler>();
         builder.Services.TryAddSingleton(TimeProvider.System);
         builder.Services.AddSingleton<LogInThrottle>();
         builder.Services.AddScoped<LogOutHandler>();
         builder.AddCostCap();
+        builder.AddCaptcha();
         builder.AddDocumentUseCases();
         builder.AddTopicUseCases();
         builder.AddChatUseCases();
+        builder.AddQuizUseCases();
 
         // The build-time OpenAPI generator starts the app without a database; adapters are not needed for it.
         if (!IsGeneratingOpenApiDocument())
@@ -68,12 +73,18 @@ internal static class StatniceRegistration
             .Bind(builder.Configuration.GetSection(UploadOptions.SectionName))
             .ValidateOnStart();
         builder.Services.AddSingleton<IValidateOptions<UploadOptions>, UploadOptionsValidator>();
+        builder.Services.AddOptions<ProcessingOptions>()
+            .Bind(builder.Configuration.GetSection(ProcessingOptions.SectionName))
+            .ValidateOnStart();
+        builder.Services.AddSingleton<IValidateOptions<ProcessingOptions>, ProcessingOptionsValidator>();
 
         builder.Services.AddSingleton<Chunker>();
+        builder.Services.AddScoped<DocumentFormats>();
         builder.Services.AddScoped<DocumentIndexer>();
         builder.Services.AddScoped<OutdatedDocuments>();
         builder.Services.AddScoped<ListAdminDocumentsHandler>();
         builder.Services.AddScoped<UploadDocumentHandler>();
+        builder.Services.AddScoped<ProcessDocumentJobHandler>();
         builder.Services.AddScoped<ListDocumentsHandler>();
         builder.Services.AddScoped<GetDocumentHandler>();
         builder.Services.AddScoped<SetDocumentTopicsHandler>();
@@ -94,6 +105,23 @@ internal static class StatniceRegistration
         builder.Services.AddScoped<DailyCostCap>();
     }
 
+    /// <summary>The CAPTCHA (L2): proof-of-work challenges a visitor solves before a question.</summary>
+    private static void AddCaptcha(this WebApplicationBuilder builder)
+    {
+        var options = builder.Services.AddOptions<CaptchaOptions>()
+            .Bind(builder.Configuration.GetSection(CaptchaOptions.SectionName));
+        builder.Services.AddSingleton<IValidateOptions<CaptchaOptions>, CaptchaOptionsValidator>();
+
+        // The build-time OpenAPI generator starts the app without secrets; it never issues a challenge.
+        if (!IsGeneratingOpenApiDocument())
+        {
+            options.ValidateOnStart();
+        }
+        builder.Services.AddScoped<IssueChallengeHandler>();
+        builder.Services.AddScoped<HumanVerification>();
+        builder.Services.AddScoped<AiRequestGuard>();
+    }
+
     private static void AddTopicUseCases(this WebApplicationBuilder builder)
     {
         builder.Services.AddScoped<ListTopicsHandler>();
@@ -110,6 +138,19 @@ internal static class StatniceRegistration
         builder.Services.AddSingleton<IValidateOptions<RetrievalOptions>, RetrievalOptionsValidator>();
 
         builder.Services.AddScoped<AskQuestionHandler>();
+    }
+
+    private static void AddQuizUseCases(this WebApplicationBuilder builder)
+    {
+        builder.Services.AddOptions<QuizOptions>()
+            .Bind(builder.Configuration.GetSection(QuizOptions.SectionName))
+            .ValidateOnStart();
+        builder.Services.AddSingleton<IValidateOptions<QuizOptions>, QuizOptionsValidator>();
+
+        // The quiz's random source; Random.Shared is safe to use from every request at once.
+        builder.Services.TryAddSingleton(Random.Shared);
+        builder.Services.AddScoped<GenerateQuizQuestionHandler>();
+        builder.Services.AddScoped<EvaluateQuizAnswerHandler>();
     }
 
     /// <summary>Cookie authentication for the single admin (F7); Identity itself is registered by Infrastructure.</summary>

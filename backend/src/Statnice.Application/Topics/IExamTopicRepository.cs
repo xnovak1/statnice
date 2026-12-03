@@ -18,7 +18,7 @@ public interface IExamTopicRepository
     /// <summary>A topic to change: saving it with <see cref="SaveAsync"/> stores the changes.</summary>
     Task<ExamTopic?> FindAsync(Guid id, CancellationToken cancellationToken);
 
-    /// <summary>The topics with the given ids that exist, to assign to a document.</summary>
+    /// <summary>The topics with the given ids that exist, to assign to a document, ordered by name like the list.</summary>
     Task<IReadOnlyList<ExamTopic>> FindManyAsync(IReadOnlyCollection<Guid> ids, CancellationToken cancellationToken);
 
     /// <summary>Stores the changes to topics found with <see cref="FindAsync"/>.</summary>

@@ -1,13 +1,14 @@
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
-import { beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { stubAuth } from '../../test/authHandlers'
 import {
   failedDocument,
   outdatedDocument,
   readyDocument,
   stubAdminDocuments,
+  uploadedDocument,
 } from '../../test/documentHandlers'
 import { renderApp } from '../../test/renderApp'
 import { server } from '../../test/server'
@@ -70,7 +71,7 @@ describe('AdminDocumentsPage', () => {
     ).toBeInTheDocument()
   })
 
-  it('uploads a PDF and shows it in the list', async () => {
+  it('uploads a PDF, shows it in the list as processing and resets the form for the next upload', async () => {
     stubAuth({ loggedInAs: 'admin' })
     const { uploads } = stubAdminDocuments([readyDocument])
     renderApp('/admin')
@@ -78,10 +79,106 @@ describe('AdminDocumentsPage', () => {
     await upload(pdf())
 
     await screen.findByRole('cell', { name: 'Grafy.pdf' })
-    expect(rowOf('Grafy.pdf').getByText('Připraveno')).toBeInTheDocument()
+    expect(rowOf('Grafy.pdf').getByText('Zpracovává se')).toBeInTheDocument()
     expect(uploads).toEqual([{ type: 'application/pdf', content: '%PDF-1.7', topicIds: [] }])
-    expect(screen.getByRole('status')).toHaveTextContent('Dokument Grafy.pdf byl nahrán.')
+    expect(screen.getByRole('status')).toHaveTextContent(
+      'Dokument Grafy.pdf byl nahrán a zpracovává se. Můžete nahrát další.',
+    )
+    expect(
+      screen.getByLabelText<HTMLInputElement>('Soubor PDF, HTML nebo Word').files,
+    ).toHaveLength(0)
+    expect(screen.getByRole('button', { name: 'Nahrát' })).toBeDisabled()
+
+    await upload(new File(['%PDF-1.7 second'], 'Matice.pdf', { type: 'application/pdf' }))
+
+    await waitFor(() => expect(uploads).toHaveLength(2))
   })
+
+  describe('while a document is processing', () => {
+    beforeEach(() => {
+      vi.useFakeTimers({ shouldAdvanceTime: true })
+    })
+
+    afterEach(() => {
+      vi.useRealTimers()
+    })
+
+    it('refreshes the list every 2 seconds until no document is processing, then stops', async () => {
+      stubAuth({ loggedInAs: 'admin' })
+      const processing = { ...uploadedDocument, status: 'processing' as const }
+      const { listRequests, finishProcessing } = stubAdminDocuments([processing, readyDocument])
+      renderApp('/admin')
+      await screen.findByRole('cell', { name: 'Grafy.pdf' })
+      expect(rowOf('Grafy.pdf').getByText('Zpracovává se')).toBeInTheDocument()
+
+      const before = listRequests()
+      await vi.advanceTimersByTimeAsync(2000)
+      await waitFor(() => expect(listRequests()).toBe(before + 1))
+
+      finishProcessing(processing.id, {
+        status: 'ready',
+        processedWith: readyDocument.processedWith,
+      })
+      await vi.advanceTimersByTimeAsync(2000)
+      expect(await rowOf('Grafy.pdf').findByText('Připraveno')).toBeInTheDocument()
+
+      const afterReady = listRequests()
+      await vi.advanceTimersByTimeAsync(10_000)
+      expect(listRequests()).toBe(afterReady)
+    })
+
+    it('does not refresh the list when no document is processing', async () => {
+      stubAuth({ loggedInAs: 'admin' })
+      const { listRequests } = stubAdminDocuments([readyDocument, failedDocument])
+      renderApp('/admin')
+      await screen.findByRole('cell', { name: 'Lineární algebra.pdf' })
+
+      const loaded = listRequests()
+      await vi.advanceTimersByTimeAsync(10_000)
+
+      expect(listRequests()).toBe(loaded)
+    })
+  })
+
+  it.each([
+    ['invalidPdf', 'pdf', 'Soubor není platné PDF. Nahrajte ho znovu jako platné PDF.'],
+    [
+      'invalidHtml',
+      'html',
+      'Soubor není platná webová stránka HTML. Uložte ji z prohlížeče jako HTML a nahrajte ji znovu.',
+    ],
+    [
+      'invalidWord',
+      'word',
+      'Soubor není platný dokument Word, nebo je poškozený. Uložte ho ve Wordu znovu a nahrajte ho.',
+    ],
+    [
+      'conversionFailed',
+      'word',
+      'Dokument Word se nepodařilo převést do PDF ani po několika pokusech. Smažte ho a nahrajte ho prosím znovu později.',
+    ],
+    [
+      'embeddingFailed',
+      'pdf',
+      'Dokument se nepodařilo připravit pro vyhledávání ani po několika pokusech (chyba poskytovatele AI). Smažte ho a nahrajte ho prosím znovu později.',
+    ],
+    [
+      'processingFailed',
+      'pdf',
+      'Zpracování dokumentu se nepodařilo ani po několika pokusech. Smažte ho a nahrajte ho prosím znovu.',
+    ],
+  ] as const)(
+    'explains a document that failed processing with %s in Czech',
+    async (failure, originalFormat, message) => {
+      stubAuth({ loggedInAs: 'admin' })
+      stubAdminDocuments([{ ...failedDocument, originalFormat, failure }])
+
+      renderApp('/admin')
+
+      await screen.findByRole('cell', { name: failedDocument.name })
+      expect(rowOf(failedDocument.name).getByText(message)).toBeInTheDocument()
+    },
+  )
 
   it('lets the admin choose PDF, HTML and Word files', async () => {
     stubAuth({ loggedInAs: 'admin' })
@@ -100,22 +197,6 @@ describe('AdminDocumentsPage', () => {
       400,
       { code: 'unsupportedFileType' },
       'Tento typ souboru není podporován. Nahrajte soubor PDF, HTML (.html, .htm) nebo Word (.doc, .docx).',
-    ],
-    [400, { code: 'invalidPdf' }, 'Soubor není platné PDF.'],
-    [
-      400,
-      { code: 'invalidHtml' },
-      'Soubor není platná webová stránka HTML. Uložte ji z prohlížeče jako HTML a nahrajte ji znovu.',
-    ],
-    [
-      400,
-      { code: 'invalidWord' },
-      'Soubor není platný dokument Word, nebo je poškozený. Uložte ho ve Wordu znovu a nahrajte ho.',
-    ],
-    [
-      503,
-      { code: 'conversionFailed' },
-      'Dokument Word se nepodařilo převést do PDF. Zkuste to prosím znovu později.',
     ],
     [
       413,
@@ -342,32 +423,60 @@ describe('AdminDocumentsPage', () => {
     expect(screen.queryByRole('button', { name: 'Přeindexovat' })).not.toBeInTheDocument()
   })
 
-  it('re-indexes the outdated documents and shows the result', async () => {
-    stubAuth({ loggedInAs: 'admin' })
-    const { reindexRequests } = stubAdminDocuments([
-      readyDocument,
-      outdatedDocument,
-      { ...outdatedDocument, id: '0198c3a4-0000-7000-8000-000000000005', name: 'Logika.pdf' },
-    ])
-    const user = userEvent.setup()
-    renderApp('/admin')
+  describe('when re-indexing', () => {
+    beforeEach(() => {
+      vi.useFakeTimers({ shouldAdvanceTime: true })
+    })
 
-    const notice = await screen.findByRole('region', { name: 'Zastaralé dokumenty' })
-    expect(notice).toHaveTextContent(/^Zastaralé dokumenty2 dokumenty byly zpracovány/)
-    await user.click(within(notice).getByRole('button', { name: 'Přeindexovat' }))
+    afterEach(() => {
+      vi.useRealTimers()
+    })
 
-    expect(await screen.findByRole('status')).toHaveTextContent('Přeindexováno dokumentů: 2.')
-    expect(reindexRequests()).toBe(1)
-    await waitFor(() => expect(screen.queryByText('Zastaralé')).not.toBeInTheDocument())
-    expect(rowOf('Statistika.pdf').getByText(/512 tokenů/)).toBeInTheDocument()
+    it('queues the outdated documents, shows how many and refreshes them until they are rebuilt', async () => {
+      stubAuth({ loggedInAs: 'admin' })
+      const logic = {
+        ...outdatedDocument,
+        id: '0198c3a4-0000-7000-8000-000000000005',
+        name: 'Logika.pdf',
+      }
+      const { reindexRequests, finishProcessing } = stubAdminDocuments([
+        readyDocument,
+        outdatedDocument,
+        logic,
+      ])
+      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
+      renderApp('/admin')
+
+      const notice = await screen.findByRole('region', { name: 'Zastaralé dokumenty' })
+      expect(notice).toHaveTextContent(/^Zastaralé dokumenty2 dokumenty byly zpracovány/)
+      await user.click(within(notice).getByRole('button', { name: 'Přeindexovat' }))
+
+      expect(await screen.findByRole('status')).toHaveTextContent(
+        'K přeindexování zařazeny 2 dokumenty. Zpracují se na pozadí, seznam se sám obnovuje.',
+      )
+      expect(reindexRequests()).toBe(1)
+      expect(await rowOf('Statistika.pdf').findByText('Zpracovává se')).toBeInTheDocument()
+      expect(rowOf('Logika.pdf').getByText('Zpracovává se')).toBeInTheDocument()
+      expect(screen.queryByText('Zastaralé')).not.toBeInTheDocument()
+
+      for (const document of [outdatedDocument, logic]) {
+        finishProcessing(document.id, {
+          status: 'ready',
+          processedWith: readyDocument.processedWith,
+        })
+      }
+      await vi.advanceTimersByTimeAsync(2000)
+      expect(await rowOf('Statistika.pdf').findByText('Připraveno')).toBeInTheDocument()
+      expect(rowOf('Statistika.pdf').getByText(/512 tokenů/)).toBeInTheDocument()
+    })
   })
 
-  it('says how many documents failed re-indexing', async () => {
+  it('says when no document needed re-indexing any more', async () => {
     stubAuth({ loggedInAs: 'admin' })
     stubAdminDocuments([outdatedDocument])
     server.use(
       http.post('/api/admin/documents/reindex', () =>
-        HttpResponse.json({ reindexed: 2, failed: 1 }),
+        HttpResponse.json({ queued: 0 }, { status: 202 }),
       ),
     )
     const user = userEvent.setup()
@@ -376,7 +485,7 @@ describe('AdminDocumentsPage', () => {
     await user.click(await screen.findByRole('button', { name: 'Přeindexovat' }))
 
     expect(await screen.findByRole('status')).toHaveTextContent(
-      'Přeindexováno dokumentů: 2. U 1 se přeindexování nezdařilo, důvod je v podrobnostech.',
+      'Žádný dokument už není potřeba přeindexovat.',
     )
   })
 

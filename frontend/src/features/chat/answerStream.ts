@@ -25,6 +25,16 @@ export class AnswerRequestError extends Error {
     this.code = code
     this.retryAt = retryAt
   }
+
+  /** From a problem response's body: its `code` (`failed` without one) and `retryAt`. */
+  static fromProblem(problem: unknown): AnswerRequestError {
+    const { code, retryAt } = (problem ?? {}) as { code?: unknown; retryAt?: unknown }
+    const at = typeof retryAt === 'string' ? Date.parse(retryAt) : NaN
+    return new AnswerRequestError(
+      typeof code === 'string' ? code : 'failed',
+      Number.isNaN(at) ? null : at,
+    )
+  }
 }
 
 /** The longest question the backend accepts, in characters. */
@@ -67,12 +77,7 @@ export async function streamAnswer(
 
 async function rejectionOf(response: Response): Promise<AnswerRequestError> {
   try {
-    const problem = (await response.json()) as { code?: unknown; retryAt?: unknown }
-    const retryAt = typeof problem.retryAt === 'string' ? Date.parse(problem.retryAt) : NaN
-    return new AnswerRequestError(
-      typeof problem.code === 'string' ? problem.code : 'failed',
-      Number.isNaN(retryAt) ? null : retryAt,
-    )
+    return AnswerRequestError.fromProblem(await response.json())
   } catch {
     return new AnswerRequestError('failed')
   }

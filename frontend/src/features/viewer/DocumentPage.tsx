@@ -5,20 +5,22 @@ import { strings } from '../../strings'
 import { DownloadLink } from './DownloadLink'
 import { HtmlViewer } from './HtmlViewer'
 import { LazyPdfViewer } from './LazyPdfViewer'
-import { useDocument } from './useDocument'
+import { unavailableMessage, useDocument } from './useDocument'
 
 /** The address parameter with the page to open the document at. */
 const pageParam = 'page'
 
 /**
  * A document in the in-app viewer, open to everyone (F3): a PDF, where `?page=n` opens it at that page,
- * or an HTML document in a sandboxed frame.
+ * or an HTML document in a sandboxed frame. A deleted document, or one not ready (still processing or failed), gets a
+ * message instead.
  */
 export function DocumentPage() {
   const { id = '' } = useParams()
   const [searchParams] = useSearchParams()
   const page = Number(searchParams.get(pageParam))
   const document = useDocument(id)
+  const unavailable = document.isSuccess ? unavailableMessage(document.data) : null
 
   return (
     <main className="mx-auto flex h-[calc(100dvh-3.5rem)] max-w-6xl flex-col gap-4 px-4 py-6">
@@ -31,12 +33,12 @@ export function DocumentPage() {
           {strings.viewer.loadFailed}
         </p>
       )}
-      {document.isSuccess && document.data === null && (
+      {unavailable !== null && (
         <p role="alert" className="rounded-md bg-red-50 p-3 text-red-800">
-          {strings.viewer.deleted}
+          {unavailable}
         </p>
       )}
-      {document.isSuccess && document.data !== null && (
+      {document.isSuccess && document.data !== null && unavailable === null && (
         <>
           <div className="flex flex-wrap items-baseline justify-between gap-2">
             <h1 className="text-2xl font-bold tracking-tight text-slate-900">

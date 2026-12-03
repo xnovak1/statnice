@@ -49,6 +49,22 @@ public sealed class StartupConfigurationTests
     }
 
     [Theory]
+    [InlineData("Captcha:HmacKey", null, "'Captcha:HmacKey' is required")]
+    [InlineData("Captcha:HmacKey", " ", "'Captcha:HmacKey' is required")]
+    [InlineData("Captcha:HmacKey", "a-key-of-only-31-characters-xyz", "'Captcha:HmacKey' must be at least 32 characters long")]
+    [InlineData("Captcha:MaxNumber", "0", "'Captcha:MaxNumber' must be between 1 and 100000000")]
+    [InlineData("Captcha:MaxNumber", "100000001", "'Captcha:MaxNumber' must be between 1 and 100000000")]
+    [InlineData("Captcha:ChallengeLifetimeMinutes", "0", "'Captcha:ChallengeLifetimeMinutes' must be a positive number of minutes")]
+    public void Startup_fails_with_a_clear_error_when_a_captcha_setting_is_invalid(string key, string? value, string message)
+    {
+        using var factory = new ApiFactory("Host=localhost;Database=statnice") { Settings = { [key] = value } };
+
+        var exception = Assert.Throws<OptionsValidationException>(() => factory.CreateClient());
+
+        Assert.Contains(message, exception.Message, StringComparison.Ordinal);
+    }
+
+    [Theory]
     [InlineData("OpenRouter:ApiKey", null, "'OpenRouter:ApiKey' is required")]
     [InlineData("OpenRouter:EmbeddingModel", null, "'OpenRouter:EmbeddingModel' is required")]
     [InlineData("OpenRouter:EmbeddingModel", " ", "'OpenRouter:EmbeddingModel' is required")]
@@ -56,6 +72,8 @@ public sealed class StartupConfigurationTests
     [InlineData("OpenRouter:ChatModel", " ", "'OpenRouter:ChatModel' is required")]
     [InlineData("Retrieval:TopK", "0", "'Retrieval:TopK' must be between 1 and 50")]
     [InlineData("Retrieval:TopK", "51", "'Retrieval:TopK' must be between 1 and 50")]
+    [InlineData("Quiz:PassagesPerQuestion", "0", "'Quiz:PassagesPerQuestion' must be between 1 and 10")]
+    [InlineData("Quiz:PassagesPerQuestion", "11", "'Quiz:PassagesPerQuestion' must be between 1 and 10")]
     [InlineData("CostCap:DailyLimit", "0", "'CostCap:DailyLimit' must be a positive amount of US dollars")]
     [InlineData("CostCap:DailyLimit", "-0.5", "'CostCap:DailyLimit' must be a positive amount of US dollars")]
     [InlineData("Storage:Path", null, "'Storage:Path' is required")]
@@ -67,6 +85,13 @@ public sealed class StartupConfigurationTests
     [InlineData("Gotenberg:BaseUrl", "gotenberg:3000", "'Gotenberg:BaseUrl' must be an absolute http or https URL")]
     [InlineData("Gotenberg:TimeoutSeconds", "0", "'Gotenberg:TimeoutSeconds' must be a positive number of seconds")]
     [InlineData("Uploads:MaxFileSizeMegabytes", "0", "'Uploads:MaxFileSizeMegabytes' must be a positive number of megabytes")]
+    [InlineData("Processing:PollIntervalSeconds", "0", "'Processing:PollIntervalSeconds' must be between 1 and 3600 seconds")]
+    [InlineData("Processing:Concurrency", "0", "'Processing:Concurrency' must be between 1 and 16")]
+    [InlineData("Processing:Concurrency", "17", "'Processing:Concurrency' must be between 1 and 16")]
+    [InlineData("Processing:LeaseMinutes", "0", "'Processing:LeaseMinutes' must be between 1 and 1440 minutes")]
+    [InlineData("Processing:LeaseMinutes", "1441", "'Processing:LeaseMinutes' must be between 1 and 1440 minutes")]
+    [InlineData("Processing:MaxAttempts", "0", "'Processing:MaxAttempts' must be between 1 and 10")]
+    [InlineData("Processing:MaxAttempts", "11", "'Processing:MaxAttempts' must be between 1 and 10")]
     public void Startup_fails_with_a_clear_error_when_a_document_processing_setting_is_invalid(
         string key, string? value, string message)
     {

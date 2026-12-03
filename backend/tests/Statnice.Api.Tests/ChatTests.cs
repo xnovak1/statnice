@@ -385,46 +385,11 @@ public sealed class ChatTests(PostgresFixture postgres)
         foreach (var secret in secrets)
         {
             Assert.DoesNotContain(factory.Logs.Messages, m => m.Contains(secret, StringComparison.Ordinal));
-            Assert.Empty(await RowsContainingAsync(connectionString, secret));
+            Assert.Empty(await DatabaseText.RowsContainingAsync(connectionString, secret));
         }
 
         // The search does find text that is stored, so an empty result above means something.
-        Assert.NotEmpty(await RowsContainingAsync(connectionString, "rectangular array"));
-    }
-
-    /// <summary>The tables (of every schema the app owns) with a row whose text contains <paramref name="text"/>.</summary>
-    private static async Task<List<string>> RowsContainingAsync(string connectionString, string text)
-    {
-        await using var connection = new Npgsql.NpgsqlConnection(connectionString);
-        await connection.OpenAsync(Ct);
-        var tables = new List<string>();
-        await using (var list = new Npgsql.NpgsqlCommand(
-            "SELECT format('%I.%I', table_schema, table_name) FROM information_schema.tables " +
-            "WHERE table_type = 'BASE TABLE' AND table_schema NOT IN ('pg_catalog', 'information_schema')",
-            connection))
-        await using (var reader = await list.ExecuteReaderAsync(Ct))
-        {
-            while (await reader.ReadAsync(Ct))
-            {
-                tables.Add(reader.GetString(0));
-            }
-        }
-
-        var containing = new List<string>();
-        foreach (var table in tables)
-        {
-#pragma warning disable CA2100 // The table names come from the database's own catalogue, quoted by format('%I').
-            await using var search = new Npgsql.NpgsqlCommand(
-                $"SELECT count(*) FROM {table} AS r WHERE strpos(r::text, @text) > 0", connection);
-#pragma warning restore CA2100
-            search.Parameters.AddWithValue("text", text);
-            if ((long)(await search.ExecuteScalarAsync(Ct))! > 0)
-            {
-                containing.Add(table);
-            }
-        }
-
-        return containing;
+        Assert.NotEmpty(await DatabaseText.RowsContainingAsync(connectionString, "rectangular array"));
     }
 
     private sealed record ConversationTurn(string? Question, string? Answer);
@@ -462,7 +427,7 @@ public sealed class ChatTests(PostgresFixture postgres)
     {
         using var request = new HttpRequestMessage(HttpMethod.Post, ChatUri)
         {
-            Content = JsonContent.Create(new { question, topicId, history }),
+            Content = JsonContent.Create(new { question, topicId, history, captcha = await CaptchaApi.SolveAsync(client) }),
         };
         request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("text/event-stream"));
         return await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, Ct);
@@ -473,8 +438,9 @@ public sealed class ChatTests(PostgresFixture postgres)
     {
         var upload = await DocumentApi.UploadAsync(
             admin, fileName, TestPdfs.WithText([(12, text)]), topicIds.Select(id => id.ToString()));
-        Assert.Equal(HttpStatusCode.Created, upload.StatusCode);
-        return (await upload.Content.ReadFromJsonAsync<DocumentApi.DocumentBody>(Ct))!.Id;
+        var document = await DocumentApi.ProcessedAsync(admin, upload);
+        Assert.Equal("ready", document.Status);
+        return document.Id;
     }
 
     /// <summary>Uploads a PDF as the admin and returns its id.</summary>
@@ -492,9 +458,8 @@ public sealed class ChatTests(PostgresFixture postgres)
         file.Headers.ContentType = new MediaTypeHeaderValue("application/pdf");
         form.Add(file, "file", fileName);
         var upload = await admin.PostAsync(new Uri("/api/admin/documents", UriKind.Relative), form, Ct);
-        Assert.Equal(HttpStatusCode.Created, upload.StatusCode);
-        var document = await upload.Content.ReadFromJsonAsync<JsonElement>(Ct);
-        Assert.Equal("ready", document.GetProperty("status").GetString());
-        return document.GetProperty("id").GetGuid();
+        var document = await DocumentApi.ProcessedAsync(admin, upload);
+        Assert.Equal("ready", document.Status);
+        return document.Id;
     }
 }

@@ -4,7 +4,13 @@ import { documentsKey } from '../documents/useDocuments'
 
 export const adminDocumentsKey = ['admin-documents'] as const
 
-/** Every document with its processing details (`GET /api/admin/documents`). */
+/** How often the list is refetched while a document is processing in the background (L3). */
+export const processingRefetchMs = 2000
+
+/**
+ * Every document with its processing details (`GET /api/admin/documents`). While any document is processing, the
+ * list refetches itself every {@link processingRefetchMs} ms, so the admin sees it become ready or failed.
+ */
 export function useAdminDocuments() {
   return useQuery({
     queryKey: adminDocumentsKey,
@@ -15,6 +21,8 @@ export function useAdminDocuments() {
       }
       return data
     },
+    refetchInterval: (query) =>
+      query.state.data?.some((d) => d.status === 'processing') ? processingRefetchMs : false,
   })
 }
 
@@ -28,16 +36,7 @@ function invalidateDocumentLists(queryClient: QueryClient) {
 
 /** Why the backend rejected an upload: its machine-readable `code` (see the API's problem responses). */
 export type UploadRejection =
-  | {
-      code:
-        | 'missingFile'
-        | 'unsupportedFileType'
-        | 'invalidPdf'
-        | 'invalidWord'
-        | 'invalidHtml'
-        | 'conversionFailed'
-        | 'unknownTopic'
-    }
+  | { code: 'missingFile' | 'unsupportedFileType' | 'unknownTopic' }
   | { code: 'fileTooLarge'; maxFileSizeBytes: number | null }
 
 export class UploadRejectedError extends Error {
@@ -49,20 +48,12 @@ export class UploadRejectedError extends Error {
   }
 }
 
-const knownCodes = new Set([
-  'missingFile',
-  'unsupportedFileType',
-  'invalidPdf',
-  'invalidWord',
-  'invalidHtml',
-  'conversionFailed',
-  'fileTooLarge',
-  'unknownTopic',
-])
+const knownCodes = new Set(['missingFile', 'unsupportedFileType', 'fileTooLarge', 'unknownTopic'])
 
 /**
- * Uploads a document with the exam topics to assign it; processing is synchronous, so it resolves
- * with the ready or failed document.
+ * Uploads a document with the exam topics to assign it. The backend only checks the file's size and type and the
+ * topics, then accepts it (202) and processes it in the background (L3): it resolves with the document as
+ * processing, and an unreadable file ends failed later, with the reason in the list.
  */
 export function useUploadDocument() {
   const queryClient = useQueryClient()
@@ -167,12 +158,13 @@ export function useDeleteDocument() {
   })
 }
 
-/** How many outdated documents were re-indexed and how many failed. */
-export type ReindexResult = { reindexed: number; failed: number }
+/** How many outdated documents were queued for re-indexing. */
+export type ReindexResult = { queued: number }
 
 /**
- * Re-indexes the outdated documents (`POST /api/admin/documents/reindex`): their chunks are rebuilt with the
- * current settings. Resolves with how many were re-indexed and how many failed.
+ * Queues the outdated documents for re-indexing (`POST /api/admin/documents/reindex`): each becomes `processing`
+ * until the backend has rebuilt its chunks with the current settings, so the list refreshes itself meanwhile.
+ * Resolves with how many were queued.
  */
 export function useReindexDocuments() {
   const queryClient = useQueryClient()
@@ -183,7 +175,7 @@ export function useReindexDocuments() {
         throw new Error(`POST /api/admin/documents/reindex failed with ${response.status}`)
       }
       // The OpenAPI document allows integers as strings too; the API sends numbers.
-      return { reindexed: Number(data.reindexed), failed: Number(data.failed) }
+      return { queued: Number(data.queued) }
     },
     onSuccess: () => invalidateDocumentLists(queryClient),
   })
