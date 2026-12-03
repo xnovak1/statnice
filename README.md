@@ -143,12 +143,12 @@ Commit both the OpenAPI document and `frontend/src/api/schema.d.ts`.
 Production runs on a VPS with [Coolify](https://coolify.io/) from the hand-written
 [`deploy/docker-compose.yml`](./deploy/docker-compose.yml) ([ADR-0004](./docs/adr/0004-aspire-locally-handwritten-compose-for-coolify.md)).
 Every merge to `main` that passes CI is deployed automatically by
-[`.github/workflows/deploy.yml`](./.github/workflows/deploy.yml) (see [Automatic deployment](#automatic-deployment)).
+[`.github/workflows/deploy.yml`](./.github/workflows/deploy.yml) (see [CI/CD](#cicd-github-actions--coolify)).
 
 | Service    | Image / build                                   | Reachable from                              |
 |------------|-------------------------------------------------|---------------------------------------------|
-| `frontend` | `ghcr.io/xnovak1/statnice-frontend`, from [`frontend/Dockerfile`](./frontend/Dockerfile): Node builds the SPA, nginx serves it | the internet (the only published port) |
-| `backend`  | `ghcr.io/xnovak1/statnice-backend`, from [`backend/Dockerfile`](./backend/Dockerfile): `Statnice.Api` on port 8080 | nginx only (`/api`)                         |
+| `frontend` | `statnice-frontend`, built from [`frontend/Dockerfile`](./frontend/Dockerfile): Node builds the SPA, nginx serves it | the internet (the only published port) |
+| `backend`  | `statnice-backend`, built from [`backend/Dockerfile`](./backend/Dockerfile): `Statnice.Api` on port 8080 | nginx only (`/api`)                         |
 | `postgres` | `pgvector/pgvector:0.8.7-pg17`, volume `postgres-data` | the backend only (network without internet access) |
 | `gotenberg`| `gotenberg/gotenberg:9.10.3`                    | the backend only (network without internet access) |
 
@@ -160,71 +160,64 @@ kept in the `storage` volume. The backend applies EF Core migrations when it sta
 requests; EF Core holds a migration lock while it does) and creates the admin account if it does not
 exist, so a deployment needs no separate migration step.
 
-The app images are not built on the VPS: Coolify pulls them from GitHub Container Registry with the
-tag `STATNICE_IMAGE_TAG` (default `main`). One-time setup:
+Coolify builds the two app images on the server from the repository (`build:` in the Compose file) and
+runs the stack. `GET /api/status` reports the commit the backend was built from: the Compose file passes
+Coolify's `SOURCE_COMMIT` as the `BUILD_COMMIT` build argument. That is best effort: Coolify sets
+`SOURCE_COMMIT` only when the resource includes the source commit in the build (an option in the
+resource's settings, off by default because it defeats Docker's build cache); otherwise it reports `unknown`.
 
-1. In Coolify, create a resource from this Git repository with the **Docker Compose** build pack,
-   base directory `/` and Docker Compose location `/deploy/docker-compose.yml`. Turn its
-   **Auto Deploy** (deploy on push) off: the deploy workflow triggers deployments once the images exist.
-2. Set the environment variables. Every key is explained in [`.env.example`](./.env.example);
-   `POSTGRES_PASSWORD`, `Admin__Password` (at least 12 characters), `OpenRouter__ApiKey` and
-   `Captcha__HmacKey` (a random secret of at least 32 characters, e.g. `openssl rand -base64 48`) are
-   required, the rest have defaults. Set `POSTGRES_PASSWORD` before the first deployment: the
-   database keeps the password it was created with.
-3. Give the `frontend` service the domain (port 80 in the container); Coolify's proxy provides
-   HTTPS. The admin cookie is `Secure`, so the app must be opened over HTTPS. Do not give a domain or
-   a port to the other services.
-4. Let the VPS pull the private images: on the VPS, as the user that runs Docker for Coolify, run
-   `docker login ghcr.io -u <GitHub user>` with a GitHub personal access token (classic) that has only
-   the `read:packages` scope (or add the same credentials as a registry in Coolify, if your version has
-   registry settings). The packages appear after the first run of the deploy workflow.
-5. Set up the deploy workflow (next section), then run it once by hand (Actions → Deploy → Run workflow).
-   Log in at `https://<domain>/login` with `Admin__UserName` / `Admin__Password`.
+Without Coolify, the same file runs with Docker Compose: `cp .env.example deploy/.env`, fill it in, then
+`docker compose -f deploy/docker-compose.yml up -d --build`; the app is on
+`http://localhost:${FRONTEND_PORT:-8080}`.
+
+### CI/CD (GitHub Actions + Coolify)
+
+| Workflow | Runs on | Does |
+|---|---|---|
+| [`ci.yml`](.github/workflows/ci.yml) | every pull request to `main` | workflow lint (actionlint), backend build/format/tests (unit, architecture, API with Testcontainers) and OpenAPI check, frontend lint/format/types/tests/build and generated-client check; the **CI result** job sums them up |
+| [`deploy.yml`](.github/workflows/deploy.yml) | every push to `main` (and manually) | runs the same CI on the merged code, then has Coolify deploy, waits until the deployment has finished and smoke-tests the live app (`/` and `/api/status`) |
+
+Deployments run one at a time in merge order. A failed test or deployment shows as a failed run on the commit in `main`.
+The pipeline is the same as in the maintainer's other projects ([ADR-0004](./docs/adr/0004-aspire-locally-handwritten-compose-for-coolify.md)).
+
+The workflow triggers Coolify with `GET /api/v1/deploy?uuid=<resource>&force=false` and a bearer token, as
+the other projects do. Coolify's source (4.7.10) suggests newer versions accept only `POST` there and answer
+`GET` with 405; if the *Trigger the deployment* step fails that way, switch its `curl` to `--request POST`.
+
+#### One-time setup
+
+1. **Only merge green pull requests.** Go to *Settings → Rules → Rulesets → New ruleset → Import a ruleset* and choose [`.github/rulesets/protect-main.json`](.github/rulesets/protect-main.json). The ruleset:
+   - requires a pull request for every change to `main`;
+   - requires the **CI result** check to pass with the branch up to date;
+   - blocks force pushes and deleting `main`.
+
+   Rulesets on private repositories need GitHub Pro, Team or Enterprise.
+2. **Coolify resource.** Create a *Docker Compose* resource from this repository, branch `main`, base directory `/`, with the compose file `/deploy/docker-compose.yml`.
+   - Fill in the environment variables Coolify lists. Every key is explained in [`.env.example`](./.env.example);
+     `POSTGRES_PASSWORD`, `Admin__Password` (at least 12 characters), `OpenRouter__ApiKey` and
+     `Captcha__HmacKey` (a random secret of at least 32 characters, e.g. `openssl rand -base64 48`) are
+     required, the rest have defaults. Set `POSTGRES_PASSWORD` before the first deployment: the
+     database keeps the password it was created with.
+   - Assign your domain to the `frontend` service (port 80 in the container); Coolify's proxy provides
+     HTTPS. The admin cookie is `Secure`, so the app must be opened over HTTPS. Do not give a domain or
+     a port to the other services.
+   - **Turn off the resource's automatic deployment on push.** GitHub Actions deploys after the tests pass.
+   - No container registry is involved: Coolify builds the images itself, so the VPS needs no `docker login`.
+3. **Coolify API token.** In *Keys & Tokens → API tokens*, create a token with the *deploy* permission
+   (and enable **API access** in Coolify's settings).
+4. **GitHub environment.** Go to *Settings → Environments → New environment* and name it `production`. Add:
+   - the variables `COOLIFY_URL`, `COOLIFY_RESOURCE_UUID` (from the resource's URL in Coolify) and `APP_URL`;
+   - the secret `COOLIFY_TOKEN`.
+
+   Optionally, add required reviewers there to approve each production deployment.
+5. Run the deploy workflow once by hand (Actions → Deploy → Run workflow), then log in at
+   `https://<domain>/login` with `Admin__UserName` / `Admin__Password`.
 6. Optionally check that answers stream through the proxies: `cd frontend && SMOKE_BASE_URL=https://<domain> npm run smoke:stream`
    (asks one question, so it makes one paid OpenRouter request).
 
 The volumes keep the database and the uploaded files across deployments. There are no backups yet.
-
-Without Coolify, the same file runs with Docker Compose: `cp .env.example deploy/.env`, fill it in, then
-`docker compose -f deploy/docker-compose.yml up -d` (pulls the images; needs the `docker login ghcr.io`
-above), or build them from source with
-`docker compose -f deploy/docker-compose.yml -f deploy/docker-compose.build.yml up -d --build`;
-the app is on `http://localhost:${FRONTEND_PORT:-8080}`.
-
-### Automatic deployment
-After the CI workflow succeeds on a push to `main` (never for a failed run or a pull request),
-[`.github/workflows/deploy.yml`](./.github/workflows/deploy.yml), one run at a time:
-
-1. builds the backend and frontend images with the commit as the backend's `BUILD_COMMIT` build argument
-   and pushes them to `ghcr.io/<owner>/statnice-backend` and `…/statnice-frontend`, tagged with the full
-   commit SHA and `main` (when the commit's images already exist, it only moves `main` to them);
-2. calls Coolify's deploy endpoint, which pulls `main` and replaces the containers (migrations run when
-   the backend starts);
-3. polls `PRODUCTION_URL/api/status` until its `commit` is the deployed commit, and fails after 10 minutes.
-
-Coolify's deploy API (`POST /api/v1/deploy?uuid=<resource>`, bearer token with the `deploy` permission;
-the older `GET` form now answers 405) can choose an image tag only for preview deployments, so
-production always runs the `main` tag and the workflow moves it
-([`DeployController`](https://github.com/coollabsio/coolify/blob/main/app/Http/Controllers/Api/DeployController.php), checked against Coolify 4.7.10's source).
-
-**Roll back** by running the workflow by hand (Actions → Deploy → Run workflow) with `ref` set to an
-earlier commit deployed by this workflow: `main` moves back to its images and production redeploys them.
-The next merge to `main` deploys the latest code again. A rollback does not undo database migrations,
-and Coolify still reads the Compose file from the tip of `main`.
-
-One-time setup in GitHub (Settings → Environments → **New environment** `production`; restrict it to
-the `main` branch if you like):
-
-| Kind     | Name                 | Value                                                                    |
-|----------|----------------------|--------------------------------------------------------------------------|
-| Secret   | `COOLIFY_DEPLOY_URL` | The resource's **Deploy webhook URL** from Coolify (Webhooks page): `https://<coolify>/api/v1/deploy?uuid=<uuid>&force=false` |
-| Secret   | `COOLIFY_TOKEN`      | A Coolify API token (Keys & Tokens → API tokens) with only the `deploy` permission; enable **API access** in Coolify's settings |
-| Variable | `PRODUCTION_URL`     | The public address of the app, e.g. `https://statnice.example.com`        |
-
-The workflow pushes with the run's `GITHUB_TOKEN` (`packages: write`); no registry secret is needed.
-If the first push of a package fails with a permission error, allow the repository write access in the
-package's settings (Packages → statnice-backend → Package settings → Manage Actions access). The
-packages stay private.
+To roll back, revert the commit on `main` (through a pull request); the revert deploys like any other merge.
+A rollback does not undo database migrations.
 
 ### Smoke check of the Compose stack
 Run this by hand before merging a change to the Compose file, the Dockerfiles or the nginx
@@ -232,11 +225,10 @@ configuration; CI does not run it (the images are large).
 ```bash
 deploy/smoke-check.sh
 ```
-It builds the images from source ([`deploy/docker-compose.build.yml`](./deploy/docker-compose.build.yml),
-with the checked-out commit as the backend's commit) and starts the Compose stack on port `SMOKE_PORT`
+It builds the images from source (with the checked-out commit as `SOURCE_COMMIT`, so as the backend's commit) and starts the Compose stack on port `SMOKE_PORT`
 (default 8088) with the fake OpenRouter in place of the real one ([`deploy/docker-compose.smoke.yml`](./deploy/docker-compose.smoke.yml),
 pausing 150 ms between pieces of the answer), checks that `/api/status` reports that commit (with
-[`deploy/wait-for-commit.sh`](./deploy/wait-for-commit.sh), as the deploy workflow does), that `/` and a client-side route serve the SPA,
+[`deploy/wait-for-commit.sh`](./deploy/wait-for-commit.sh)), that `/` and a client-side route serve the SPA,
 asks a question through nginx and fails unless the answer arrives as several `delta` events read
 at different times ([`frontend/e2e/stream-smoke-check.ts`](./frontend/e2e/stream-smoke-check.ts)),
 then removes the stack and its volumes. It needs Docker with Compose, Node.js, curl and jq.

@@ -1,16 +1,18 @@
+# Runs every check on pull requests to main; the deploy workflow reuses it before deploying.
+# Branch protection requires the "CI result" check, which passes only when every job below passed.
 name: CI
 
 on:
   pull_request:
-  push:
     branches: [main]
+  workflow_call:
 
 permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.ref }}
-  # Superseded PR runs are cancelled; every push to main is checked.
+  # A new push to a pull request cancels its previous run; main runs (via deploy) are never cancelled.
+  group: ci-${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -99,3 +101,23 @@ jobs:
 
       - name: Build
         run: npm run build
+
+  # The single check that branch protection requires, so adding or renaming jobs never needs a
+  # settings change. It fails when any job failed or was cancelled or skipped.
+  result:
+    name: CI result
+    if: always()
+    needs: [workflows, backend, frontend]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require every job to succeed
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "Job results: $RESULTS"
+          for result in $RESULTS; do
+            if [ "$result" != "success" ]; then
+              echo "::error::A CI job did not succeed ($result)."
+              exit 1
+            fi
+          done

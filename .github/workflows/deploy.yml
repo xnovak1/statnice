@@ -1,146 +1,106 @@
-# Deploys to production on Coolify (ADR-0004): after CI passes on a push to main, or by hand for a rollback.
-# Builds the backend and frontend images, pushes them to GitHub Container Registry tagged with the commit and
-# `main`, triggers the Coolify deployment (which pulls `main`) and waits until production reports the commit.
-# One-time setup (secrets, variables, registry login on the VPS): README.md, "Deploy to Coolify".
+# After a merge to main: run the full CI again on the merged code, and only if it passes, deploy to the
+# Coolify server, wait for the deployment to finish and smoke-test the live app.
+#
+# Coolify builds and runs deploy/docker-compose.yml from this repository. Its own "auto deploy on push"
+# must be off, so nothing reaches production without passing this pipeline.
+#
+# Settings (repository → Settings → Environments → "production"):
+#   variable COOLIFY_URL            e.g. https://coolify.example.com
+#   variable COOLIFY_RESOURCE_UUID  the UUID of the Statnice resource in Coolify
+#   variable APP_URL                the public URL of the app, e.g. https://statnice.example.com
+#   secret   COOLIFY_TOKEN          a Coolify API token with the "deploy" permission
 name: Deploy
 
 on:
-  workflow_run:
-    workflows: [CI]
-    types: [completed]
+  push:
     branches: [main]
   workflow_dispatch:
-    inputs:
-      ref:
-        description: Commit, tag or branch to deploy (an earlier commit rolls back); empty deploys the tip of main
-        required: false
-        type: string
 
 permissions:
   contents: read
-  packages: write
 
-# One deploy at a time; a running deploy is never cancelled (a newer one waits for it).
 concurrency:
-  group: deploy
+  # One deployment at a time, in merge order; never cancel one that has started.
+  group: deploy-production
   cancel-in-progress: false
 
 jobs:
+  ci:
+    name: CI
+    uses: ./.github/workflows/ci.yml
+
   deploy:
-    name: Deploy to production
-    # Only a successful CI run of a push to main in this repository, never a failed one or a pull request
-    # from a fork's branch that happens to be called main.
-    if: >-
-      github.event_name == 'workflow_dispatch' ||
-      (github.event.workflow_run.conclusion == 'success' &&
-       github.event.workflow_run.event == 'push' &&
-       github.event.workflow_run.head_repository.full_name == github.repository)
+    name: Deploy to Coolify
+    needs: ci
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 30
     environment:
       name: production
-      url: ${{ vars.PRODUCTION_URL }}
+      url: ${{ vars.APP_URL }}
+    env:
+      COOLIFY_URL: ${{ vars.COOLIFY_URL }}
+      COOLIFY_RESOURCE_UUID: ${{ vars.COOLIFY_RESOURCE_UUID }}
+      COOLIFY_TOKEN: ${{ secrets.COOLIFY_TOKEN }}
+      APP_URL: ${{ vars.APP_URL }}
     steps:
-      - uses: actions/checkout@v7
-        with:
-          ref: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || inputs.ref || 'main' }}
-
-      - name: Resolve the commit and image names
-        id: target
+      - name: Check settings
         run: |
-          echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
-          # Registry paths must be lower case; deploy/docker-compose.yml names the same images.
-          owner="${GITHUB_REPOSITORY_OWNER,,}"
-          echo "backend=ghcr.io/$owner/statnice-backend" >> "$GITHUB_OUTPUT"
-          echo "frontend=ghcr.io/$owner/statnice-frontend" >> "$GITHUB_OUTPUT"
-
-      - uses: docker/setup-buildx-action@v4
-
-      - uses: docker/login-action@v4
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-
-      # A rollback (or a re-run) finds the commit's images already pushed and only moves `main` to them.
-      - name: Check for images of this commit
-        id: existing
-        env:
-          COMMIT: ${{ steps.target.outputs.commit }}
-          BACKEND: ${{ steps.target.outputs.backend }}
-          FRONTEND: ${{ steps.target.outputs.frontend }}
-        run: |
-          if docker buildx imagetools inspect "$BACKEND:$COMMIT" >/dev/null 2>&1 &&
-             docker buildx imagetools inspect "$FRONTEND:$COMMIT" >/dev/null 2>&1; then
-            echo "found=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "found=false" >> "$GITHUB_OUTPUT"
-          fi
-
-      - name: Build and push the backend image
-        if: steps.existing.outputs.found != 'true'
-        uses: docker/build-push-action@v7
-        with:
-          context: backend
-          push: true
-          build-args: BUILD_COMMIT=${{ steps.target.outputs.commit }}
-          tags: |
-            ${{ steps.target.outputs.backend }}:${{ steps.target.outputs.commit }}
-            ${{ steps.target.outputs.backend }}:main
-          labels: |
-            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
-            org.opencontainers.image.revision=${{ steps.target.outputs.commit }}
-          cache-from: type=gha,scope=backend
-          cache-to: type=gha,scope=backend,mode=max
-
-      - name: Build and push the frontend image
-        if: steps.existing.outputs.found != 'true'
-        uses: docker/build-push-action@v7
-        with:
-          context: frontend
-          push: true
-          tags: |
-            ${{ steps.target.outputs.frontend }}:${{ steps.target.outputs.commit }}
-            ${{ steps.target.outputs.frontend }}:main
-          labels: |
-            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
-            org.opencontainers.image.revision=${{ steps.target.outputs.commit }}
-          cache-from: type=gha,scope=frontend
-          cache-to: type=gha,scope=frontend,mode=max
-
-      - name: Tag the existing images as main
-        if: steps.existing.outputs.found == 'true'
-        env:
-          COMMIT: ${{ steps.target.outputs.commit }}
-          BACKEND: ${{ steps.target.outputs.backend }}
-          FRONTEND: ${{ steps.target.outputs.frontend }}
-        run: |
-          docker buildx imagetools create --tag "$BACKEND:main" "$BACKEND:$COMMIT"
-          docker buildx imagetools create --tag "$FRONTEND:main" "$FRONTEND:$COMMIT"
-
-      # Coolify's deploy endpoint (POST /api/v1/deploy?uuid=…, a token with the `deploy` permission) cannot
-      # pick an image tag for a Docker Compose application, so production always runs `main`, moved above.
-      - name: Trigger the Coolify deployment
-        env:
-          COOLIFY_DEPLOY_URL: ${{ secrets.COOLIFY_DEPLOY_URL }}
-          COOLIFY_TOKEN: ${{ secrets.COOLIFY_TOKEN }}
-        run: |
-          if [[ -z "$COOLIFY_DEPLOY_URL" || -z "$COOLIFY_TOKEN" ]]; then
-            echo "::error::Set the COOLIFY_DEPLOY_URL and COOLIFY_TOKEN secrets of the production environment (README.md)."
+          missing=""
+          [ -n "$COOLIFY_URL" ] || missing="$missing COOLIFY_URL"
+          [ -n "$COOLIFY_RESOURCE_UUID" ] || missing="$missing COOLIFY_RESOURCE_UUID"
+          [ -n "$COOLIFY_TOKEN" ] || missing="$missing COOLIFY_TOKEN"
+          if [ -n "$missing" ]; then
+            echo "::error::Missing settings in the 'production' environment:$missing"
             exit 1
           fi
-          curl --fail-with-body -sS -X POST --max-time 60 \
-            -H "Authorization: Bearer $COOLIFY_TOKEN" -H 'Accept: application/json' \
-            "$COOLIFY_DEPLOY_URL"
-          echo
 
-      - name: Wait until production runs the commit
-        env:
-          PRODUCTION_URL: ${{ vars.PRODUCTION_URL }}
-          COMMIT: ${{ steps.target.outputs.commit }}
+      - name: Trigger the deployment
+        id: trigger
         run: |
-          if [[ -z "$PRODUCTION_URL" ]]; then
-            echo "::error::Set the PRODUCTION_URL variable of the production environment (README.md)."
+          set -euo pipefail
+          response=$(curl --silent --show-error --fail-with-body \
+            --header "Authorization: Bearer $COOLIFY_TOKEN" \
+            "${COOLIFY_URL%/}/api/v1/deploy?uuid=${COOLIFY_RESOURCE_UUID}&force=false")
+          echo "$response" | jq .
+          deployment=$(echo "$response" | jq -r '.deployments[0].deployment_uuid // empty')
+          if [ -z "$deployment" ]; then
+            echo "::error::Coolify did not start a deployment."
             exit 1
           fi
-          TIMEOUT_SECONDS=600 deploy/wait-for-commit.sh "$PRODUCTION_URL" "$COMMIT"
+          echo "deployment=$deployment" >> "$GITHUB_OUTPUT"
+
+      - name: Wait for the deployment
+        env:
+          DEPLOYMENT: ${{ steps.trigger.outputs.deployment }}
+        run: |
+          set -euo pipefail
+          # Coolify builds the images on the server; give it up to 20 minutes.
+          for _ in $(seq 1 120); do
+            status=$(curl --silent --show-error --fail-with-body \
+              --header "Authorization: Bearer $COOLIFY_TOKEN" \
+              "${COOLIFY_URL%/}/api/v1/deployments/${DEPLOYMENT}" | jq -r '.status')
+            echo "Deployment $DEPLOYMENT: $status"
+            case "$status" in
+              finished) exit 0 ;;
+              failed|cancelled*|error) echo "::error::Deployment $status. See its logs in Coolify."; exit 1 ;;
+            esac
+            sleep 10
+          done
+          echo "::error::Timed out waiting for the deployment."
+          exit 1
+
+      - name: Smoke test
+        if: env.APP_URL != ''
+        run: |
+          set -euo pipefail
+          # The containers may still be starting (migrations, seeding) right after Coolify reports success.
+          for _ in $(seq 1 30); do
+            if curl --silent --fail --output /dev/null "${APP_URL%/}/" \
+              && curl --silent --fail --output /dev/null "${APP_URL%/}/api/status"; then
+              echo "The app and its API answer at $APP_URL"
+              exit 0
+            fi
+            sleep 10
+          done
+          echo "::error::$APP_URL did not answer after the deployment."
+          exit 1

@@ -23,7 +23,7 @@ the basis of uploaded school coursework**, using Retrieval-Augmented Generation 
 > refuses every question once the day's spending reaches it, until midnight Europe/Prague. The quiz (issues #39, #40) on `/quiz` asks questions generated from the documents,
 > optionally of one exam topic and avoiding passages already used, and evaluates free-text answers with citations, under the same limits. A visitor's chat question and quiz requests carry a solved
 > proof-of-work CAPTCHA challenge (issues #41, #42, L2). The production stack (issue #20) is
-> `deploy/docker-compose.yml` for Coolify, deployed automatically after CI passes on `main` (issue #47).
+> `deploy/docker-compose.yml` for Coolify, deployed automatically when CI passes on a push to `main` (issue #47).
 
 ### Core features
 The full list of use cases and features, with acceptance criteria, is in
@@ -92,10 +92,10 @@ first added, then pin it.
 | Concern       | Choice                                                                       |
 |---------------|------------------------------------------------------------------------------|
 | Hosting       | VPS with **Coolify** (handles HTTPS certificates)                            |
-| Deployment    | Hand-written `deploy/docker-compose.yml` deployed by Coolify; `.github/workflows/deploy.yml` pushes the images to GHCR and triggers Coolify after CI passes on `main` ([ADR-0004](./docs/adr/0004-aspire-locally-handwritten-compose-for-coolify.md)) |
+| Deployment    | Hand-written `deploy/docker-compose.yml` built and run by Coolify on the server; `.github/workflows/deploy.yml` (same pipeline as the maintainer's guess-who project) reruns CI on each push to `main`, then triggers Coolify, waits for the deployment and smoke-tests the app ([ADR-0004](./docs/adr/0004-aspire-locally-handwritten-compose-for-coolify.md)) |
 | Network       | Only the frontend container is public; backend, Postgres and Gotenberg are internal |
 | Database      | PostgreSQL with pgvector (`pgvector/pgvector` image), not reachable from the internet |
-| CI            | GitHub Actions on every PR: build, lint, tests, `actionlint` on the workflows |
+| CI            | GitHub Actions on every PR to `main` and reused by the deploy workflow: build, lint, tests, `actionlint` on the workflows; the `CI result` job is the required check (`.github/rulesets/protect-main.json`) |
 | Dependencies  | Dependabot, weekly                                                            |
 | Backups       | None for now                                                                  |
 
@@ -128,12 +128,12 @@ backend/
   Statnice.slnx
 frontend/                    # Vite + React + TS, Dockerfile with nginx (nginx/default.conf.template)
 backend/Dockerfile           # Statnice.Api image
-deploy/docker-compose.yml    # for Coolify: GHCR images, tag ${STATNICE_IMAGE_TAG:-main}
-deploy/docker-compose.build.yml  # overlay: build the app images from source
-deploy/smoke-check.sh        # builds the stack (build + smoke overlays), checks the commit and SSE streams through nginx
-deploy/wait-for-commit.sh    # polls /api/status until it reports a commit (deploy workflow, smoke check)
+deploy/docker-compose.yml    # for Coolify, which builds the app images on the server (`build:`)
+deploy/smoke-check.sh        # builds the stack (with the smoke overlay), checks the commit and SSE streams through nginx
+deploy/wait-for-commit.sh    # polls /api/status until it reports a commit (smoke check)
 .github/workflows/ci.yml
-.github/workflows/deploy.yml # after CI on main: push images to GHCR, trigger Coolify, wait for the commit
+.github/workflows/deploy.yml # push to main: reuse ci.yml, trigger Coolify, wait for the deployment, smoke-test
+.github/rulesets/protect-main.json  # importable ruleset: PRs only, "CI result" required
 ```
 
 ### Commands
@@ -359,17 +359,19 @@ Notes for working in the skeleton:
   `FAKE_OPENROUTER_CHUNK_DELAY_MS`) and runs `frontend/e2e/stream-smoke-check.ts` (`npm run smoke:stream`), which
   fails when the answer's `delta` events arrive in one buffered piece. Images build inside Docker, so a build
   behind a TLS-intercepting proxy needs its CA in the base images.
-- Automatic deployment (L4, issue #47, ADR-0004): `deploy/docker-compose.yml` pulls
-  `ghcr.io/xnovak1/statnice-{backend,frontend}:${STATNICE_IMAGE_TAG:-main}`; building from source is the overlay
-  `deploy/docker-compose.build.yml` (`STATNICE_BUILD_COMMIT`), which the smoke check adds. `.github/workflows/deploy.yml`
-  runs on `workflow_run` of a successful CI push to `main` and on `workflow_dispatch` with `ref` (rollback), in
-  `concurrency: deploy` and the `production` environment: it builds and pushes both images tagged with the SHA and
-  `main` (or, when the SHA's images exist, only moves `main`), POSTs to Coolify's deploy webhook (secrets
-  `COOLIFY_DEPLOY_URL`, `COOLIFY_TOKEN`; Coolify cannot pick a tag for a non-preview deploy, so it pulls `main`) and
-  runs `deploy/wait-for-commit.sh` against `vars.PRODUCTION_URL` for 10 minutes. `GET /api/status` reports `commit`
-  from `Build:Commit` (`BuildOptions`, `unknown` when unset), set by the `BUILD_COMMIT` build argument of
-  `backend/Dockerfile`. CI's `workflows` job runs `actionlint` (Docker image `rhysd/actionlint`, with shellcheck);
-  run the same command locally after editing a workflow.
+- Automatic deployment (L4, issue #47, ADR-0004): the same pipeline as the maintainer's guess-who repository
+  (the user's decision; no container registry). `deploy/docker-compose.yml` has `build:` with local `image:` names
+  (`statnice-backend`, `statnice-frontend`), so Coolify builds on the server; the backend's `BUILD_COMMIT` build
+  argument is `${SOURCE_COMMIT:-unknown}` (Coolify sets `SOURCE_COMMIT` only when the resource includes the commit
+  in the build; best effort). `ci.yml` runs on `pull_request` to `main` and `workflow_call` (group
+  `ci-<PR number or SHA>`, only PR runs cancelled); its `CI result` job is the one required check. `deploy.yml` runs
+  on push to `main` and `workflow_dispatch`, in `concurrency: deploy-production`: job `ci` reuses `ci.yml`, then
+  job `deploy` (environment `production`: vars `COOLIFY_URL`, `COOLIFY_RESOURCE_UUID`, `APP_URL`, secret
+  `COOLIFY_TOKEN`) checks the settings, calls `GET $COOLIFY_URL/api/v1/deploy?uuid=…&force=false`, polls
+  `/api/v1/deployments/<uuid>` until `finished` (20 minutes) and smoke-tests `APP_URL` `/` and `/api/status`. Keep it in
+  step with guess-who's. `GET /api/status` reports `commit` from `Build:Commit` (`BuildOptions`, `unknown` when unset),
+  set by `backend/Dockerfile`'s `BUILD_COMMIT`. CI's `workflows` job runs `actionlint` (Docker image
+  `rhysd/actionlint`, with shellcheck); run the same command locally after editing a workflow.
 - Cost cap (F9): `DailyCostCap` (Application, scoped) records every AI call in the usage ledger (`IUsageLedger`,
   table `UsageEntries`: only `Kind`, `Cost`, `RecordedAt`; `UsageLedger` inserts with plain SQL so it never saves
   other pending changes) and sums the current day, midnight to midnight `Europe/Prague` from `TimeProvider`

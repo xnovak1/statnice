@@ -233,18 +233,21 @@ Every merge to `main` that passes CI is deployed to the Coolify VPS without anyo
 clicking deploy (spec #38, issue #47).
 
 **Acceptance criteria**
-- A GitHub Actions workflow (`.github/workflows/deploy.yml`) runs after CI succeeds on a push
-  to `main`; a failed CI run, or a pull request, is never deployed.
-- It builds the backend and frontend images once and pushes them to GitHub Container Registry,
-  tagged with the full commit SHA and `main`; the VPS does not build images.
-- It triggers the Coolify deployment through Coolify's API (secrets `COOLIFY_DEPLOY_URL` and
-  `COOLIFY_TOKEN` in the `production` environment) and fails unless production's
-  `GET /api/status` reports the deployed commit within 10 minutes.
+- A GitHub Actions workflow (`.github/workflows/deploy.yml`, the same pipeline as the maintainer's other
+  projects) runs on every push to `main` (and by hand): it first runs the whole CI workflow on the merged
+  code and deploys only if it passes. Pull requests run CI only and are never deployed.
+- Coolify builds the backend and frontend images on the server from `deploy/docker-compose.yml`
+  (`build:`); its own auto deploy on push is off.
+- The workflow triggers the deployment through Coolify's API (`production` environment: variables
+  `COOLIFY_URL`, `COOLIFY_RESOURCE_UUID`, `APP_URL`, secret `COOLIFY_TOKEN`), waits until Coolify reports
+  the deployment finished (fails if it failed, was cancelled or took over 20 minutes), then smoke-tests
+  the live app: `/` and `/api/status` must answer within 5 minutes.
+- Two deploys never run at the same time; they run in merge order.
 - `GET /api/status` reports `commit`, the commit the running backend was built from
-  (`Build:Commit`, set by the image), or `unknown`.
-- Running the workflow by hand with an earlier commit rolls production back to it; two deploys
-  never run at the same time.
+  (`Build:Commit`, from the `BUILD_COMMIT` build argument, which Coolify's `SOURCE_COMMIT` fills when it
+  is set), or `unknown`.
 - Database migrations still run when the backend starts, so a deploy needs no manual step.
+- Branch protection (`.github/rulesets/protect-main.json`) requires the **CI result** check.
 - The smoke check of the Compose stack still builds the images from source.
 
 ## L2 – CAPTCHA

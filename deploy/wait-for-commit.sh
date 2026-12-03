@@ -1,8 +1,7 @@
 #!/usr/bin/env bash
 # Waits until the app at BASE_URL reports COMMIT in GET /api/status (the `commit` field, from Build:Commit),
 # polling every POLL_SECONDS (default 10) for at most TIMEOUT_SECONDS (default 600). Exits 1 if it never
-# does. Used by .github/workflows/deploy.yml after it triggers Coolify, and by deploy/smoke-check.sh.
-# Needs curl and jq.
+# does. Used by deploy/smoke-check.sh; also handy to check which commit production runs. Needs curl and jq.
 #
 #   deploy/wait-for-commit.sh https://statnice.example.com 0123abc…
 set -euo pipefail

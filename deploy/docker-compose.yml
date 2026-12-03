@@ -1,9 +1,11 @@
 # Production stack for Coolify (ADR-0004), written by hand; local development uses Aspire instead
 # (backend/src/Statnice.AppHost), so keep the two in sync. See README.md, "Deploy to Coolify".
 #
-# The app images are built by .github/workflows/deploy.yml and pulled from GitHub Container Registry, tagged
-# with the commit and `main`; STATNICE_IMAGE_TAG picks one (default `main`). To build them from source
-# instead (the smoke check, or running without the registry), add docker-compose.build.yml.
+# Coolify builds the two app images from this repository on the server (`build:`) and runs the stack;
+# .github/workflows/deploy.yml triggers it after CI passes on main. Without Coolify:
+#
+#   cp .env.example deploy/.env   # then fill it in
+#   docker compose -f deploy/docker-compose.yml up -d --build
 #
 # Only the frontend (nginx, ADR-0005) publishes a port; the backend, Postgres and Gotenberg are reachable
 # only from inside the stack. Every setting comes from the environment: each variable used below is
@@ -12,7 +14,8 @@ name: statnice
 
 services:
   frontend:
-    image: ghcr.io/xnovak1/statnice-frontend:${STATNICE_IMAGE_TAG:-main}
+    build: ../frontend
+    image: statnice-frontend
     restart: unless-stopped
     depends_on:
       - backend
@@ -29,7 +32,13 @@ services:
       retries: 3
 
   backend:
-    image: ghcr.io/xnovak1/statnice-backend:${STATNICE_IMAGE_TAG:-main}
+    build:
+      context: ../backend
+      args:
+        # The commit GET /api/status reports. Coolify sets SOURCE_COMMIT when it builds (best effort: it
+        # may be missing, e.g. when the resource does not include the Git commit in the build), else `unknown`.
+        BUILD_COMMIT: ${SOURCE_COMMIT:-unknown}
+    image: statnice-backend
     restart: unless-stopped
     depends_on:
       postgres:

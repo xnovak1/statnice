@@ -1,5 +1,5 @@
-# The production backend (Statnice.Api). Built by .github/workflows/deploy.yml (pushed to GHCR) or, from source,
-# by deploy/docker-compose.build.yml; it applies EF Core migrations at start (DatabaseMigrator) and listens on
+# The production backend (Statnice.Api). Built from deploy/docker-compose.yml (by Coolify on the server, or by
+# deploy/smoke-check.sh); it applies EF Core migrations at start (DatabaseMigrator) and listens on
 # port 8080 on the internal network only.
 FROM mcr.microsoft.com/dotnet/sdk:10.0.404 AS build
 WORKDIR /src
@@ -17,7 +17,7 @@ RUN dotnet publish src/Statnice.Api/Statnice.Api.csproj --no-restore -c Release 
     -p:OpenApiGenerateDocuments=false
 
 FROM mcr.microsoft.com/dotnet/aspnet:10.0.15
-# The Git commit the image is built from, reported by GET /api/status (the deploy workflow waits for it).
+# The Git commit the image is built from, reported by GET /api/status (from Coolify's SOURCE_COMMIT).
 ARG BUILD_COMMIT=unknown
 WORKDIR /app
 # The storage volume is mounted here; an empty named volume takes this folder's owner, the non-root app user.
