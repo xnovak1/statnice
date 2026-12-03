@@ -12,6 +12,19 @@ async function createTopic(page: Page, name: string) {
   await expect(page.getByRole('list', { name: 'Témata' }).getByText(name)).toBeVisible()
 }
 
+/** Toggles the upload form's topic dropdown until exactly `wanted` of `all` are chosen (it keeps its selection). */
+async function chooseUploadTopics(page: Page, all: string[], wanted: string[]) {
+  await page.getByRole('button', { name: /^Témata dokumentu: / }).click()
+  for (const topic of all) {
+    const item = page.getByRole('menuitemcheckbox', { name: topic, exact: true })
+    const checked = (await item.getAttribute('aria-checked')) === 'true'
+    if (checked !== wanted.includes(topic)) {
+      await item.click()
+    }
+  }
+  await page.keyboard.press('Escape')
+}
+
 const row = (page: Page, name: string) => page.getByRole('row').filter({ hasText: name }).first()
 
 test('the admin manages topics and assigns them to documents, and visitors filter by them', async ({
@@ -41,25 +54,30 @@ test('the admin manages topics and assigns them to documents, and visitors filte
   )
 
   await page.getByRole('link', { name: 'Správa', exact: true }).click()
-  const uploadTopics = page.getByRole('group', { name: 'Témata dokumentu', exact: true })
   for (const [name, text, topics] of [
     [matrices, 'A matrix is a rectangular array of numbers.', [algebra, logic]],
     [trees, 'A tree is a connected graph without cycles.', [graphs]],
   ] as const) {
-    for (const topic of topics) {
-      await uploadTopics.getByLabel(topic).check()
-    }
+    await chooseUploadTopics(page, [algebra, graphs, logic], [...topics])
     await page
-      .getByLabel('Soubor PDF, HTML nebo Word')
+      .getByLabel('Soubory PDF, HTML nebo Word')
       .setInputFiles({ name, mimeType: 'application/pdf', buffer: pdfWithText([name, text]) })
     await page.getByRole('button', { name: 'Nahrát' }).click()
     await waitUntilProcessed(page, name)
+    // The chosen topics stay selected for the next upload.
+    await expect(
+      page.getByRole('button', {
+        name: `Témata dokumentu: ${topics.length === 2 ? '2 témata' : '1 téma'}`,
+      }),
+    ).toBeVisible()
   }
   await expect(row(page, matrices)).toContainText(algebra)
   await expect(row(page, matrices)).toContainText(logic)
 
   await page.getByRole('button', { name: `Upravit témata dokumentu ${trees}` }).click()
-  await row(page, trees).getByLabel(algebra).check()
+  await page.getByRole('button', { name: `Témata dokumentu ${trees}:` }).click()
+  await page.getByRole('menuitemcheckbox', { name: algebra, exact: true }).click()
+  await page.keyboard.press('Escape')
   await page.getByRole('button', { name: 'Uložit témata' }).click()
   await expect(row(page, trees).getByRole('listitem')).toHaveText([algebra, graphs])
 
