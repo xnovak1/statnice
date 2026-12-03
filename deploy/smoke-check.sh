@@ -55,4 +55,11 @@ curl -fsS "http://localhost:$port/" | grep -q '<div id="root">' || { echo "FAIL:
 curl -fsS "http://localhost:$port/documents/does-not-exist" | grep -q '<div id="root">' \
   || { echo "FAIL: client-side routes do not fall back to index.html" >&2; exit 1; }
 
+# Module scripts (the PDF viewer's pdf.js worker is an .mjs file) must be served as JavaScript, or the browser
+# refuses them under nosniff and the viewer fails.
+mjs="$("${compose[@]}" exec -T frontend sh -c 'ls /usr/share/nginx/html/assets' | tr -d '\r' | grep -E '^pdf\.worker.*\.mjs$' | head -n1 || true)"
+[[ -n "$mjs" ]] || { echo "FAIL: pdf.js worker is not in the build" >&2; exit 1; }
+type="$(curl -fsSI "http://localhost:$port/assets/$mjs" | tr -d '\r' | grep -i '^content-type:' || true)"
+echo "$type" | grep -qi 'javascript' || { echo "FAIL: /assets/$mjs is served as '$type', not JavaScript" >&2; exit 1; }
+
 SMOKE_BASE_URL="http://localhost:$port" node "$here/../frontend/e2e/stream-smoke-check.ts"
