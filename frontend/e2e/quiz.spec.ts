@@ -52,12 +52,15 @@ test('a quiz question is answered, evaluated, and its citation opens the passage
   const viewer = page.getByRole('dialog')
   await expect(viewer).toBeVisible()
   // A PDF passage is drawn over the page; an HTML passage is marked inside the sandboxed frame.
+  // Playwright does not allow a frame locator inside `or`, so wait for either viewer first.
   await expect(
-    viewer
-      .getByTestId('citation-highlight')
-      .or(viewer.frameLocator('iframe').locator('[data-cited]'))
-      .first(),
+    viewer.getByTestId('citation-highlight').or(viewer.locator('iframe')).first(),
   ).toBeVisible()
+  const highlight =
+    (await viewer.locator('iframe').count()) > 0
+      ? viewer.frameLocator('iframe').locator('[data-cited]')
+      : viewer.getByTestId('citation-highlight')
+  await expect(highlight.first()).toBeVisible()
 
   await viewer.getByRole('button', { name: 'Zavřít' }).click()
   await page.getByRole('button', { name: 'Další otázka' }).click()
