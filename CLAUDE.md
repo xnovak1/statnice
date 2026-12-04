@@ -275,9 +275,8 @@ invariants and gotchas that are not obvious from them):
 3. **If the change involves the UI, include screenshots in the pull request.**
    Run the app, capture screenshots of the affected screens/states (before/after when
    relevant, e.g. with Playwright), and embed them in the PR description.
-4. **End every PR description with the line `- [x] Deploy to production after merge`.** The PR template
-   has it, but `gh pr create --body` does not use the template, so add it yourself. The user unticks it to
-   merge without deploying: the deploy workflow still runs CI but skips the deployment.
+4. A PR that should merge without deploying gets the `skip-deploy` label (the user decides; add it only on
+   request). The deploy workflow still runs CI after the merge but skips the deployment.
 5. Before larger features or architectural decisions, consider using the
    `/grilling` (or `/grill-me`) skill to clarify and stress-test the plan with the user.
 

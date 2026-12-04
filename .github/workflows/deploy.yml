@@ -10,9 +10,8 @@
 #   variable APP_URL                the public URL of the app, e.g. https://statnice.example.com
 #   secret   COOLIFY_TOKEN          a Coolify API token with the "deploy" permission
 #
-# A merged pull request can opt out of the deployment by unticking the "Deploy to production after merge"
-# checkbox of its description (see .github/pull_request_template.md). CI still runs. Without a pull request
-# (a manual run) or without the checkbox, the deployment goes ahead.
+# A merged pull request can opt out of the deployment with the label "skip-deploy". CI still runs. Without
+# a pull request (a manual run) or without the label, the deployment goes ahead.
 name: Deploy
 
 on:
@@ -42,7 +41,7 @@ jobs:
     outputs:
       deploy: ${{ steps.pr.outputs.deploy }}
     steps:
-      - name: Read the pull request's checkbox
+      - name: Look for the skip-deploy label
         id: pr
         env:
           GH_TOKEN: ${{ github.token }}
@@ -52,10 +51,10 @@ jobs:
           set -euo pipefail
           deploy=true
           if [ "${{ github.event_name }}" = "push" ]; then
-            body=$(gh api "repos/$REPO/commits/$SHA/pulls" --jq '.[0].body // ""')
-            if printf '%s\n' "$body" | grep -Eiq '^[[:space:]]*[-*][[:space:]]+\[ \][[:space:]]+Deploy to production'; then
+            labels=$(gh api "repos/$REPO/commits/$SHA/pulls" --jq '.[0].labels[].name' || true)
+            if echo "$labels" | grep -qx 'skip-deploy'; then
               deploy=false
-              echo "The pull request's deploy checkbox is unticked: skipping the deployment."
+              echo "The pull request has the skip-deploy label: skipping the deployment."
             fi
           fi
           echo "deploy=$deploy" >> "$GITHUB_OUTPUT"
