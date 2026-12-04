@@ -1,5 +1,7 @@
 # Statnice
 
+**Live demo: <https://statnice.michalnovak.dev/>**
+
 A study tool for preparing for the final master's degree exam (*státnice*). The admin uploads school
 coursework (PDF, HTML, Word); visitors chat with an AI assistant that answers **only from those
 documents**, using Retrieval-Augmented Generation (RAG). Every answer cites the passages it relies on,
@@ -91,3 +93,7 @@ The API applies EF Core migrations on startup and creates the admin account from
 credentials if it does not exist; there is no registration. Aspire generates the CAPTCHA's signing key
 (kept in the AppHost's user secrets) and sets an easy difficulty (`Captcha__MaxNumber` 10000). All
 configuration keys are listed in [`.env.example`](./.env.example).
+
+## License
+
+[MIT](./LICENSE)
