@@ -8,22 +8,9 @@ Guidance for Claude Code (and other AI assistants) working in this repository.
 It is a single-page web application with an AI chatbot that answers questions **only on
 the basis of uploaded school coursework**, using Retrieval-Augmented Generation (RAG).
 
-> Status: walking skeleton (issue #7), admin login (issue #9), PDF upload (issue #10), asking a
-> question (issue #11), Word upload (issue #12), exam topics (issue #13) and the chat's topic filter
-> (issue #16), the citation viewer (issue #15), deleting a document (issue #22), re-indexing outdated documents (issue #14),
-> follow-ups with browser chat history (issue #17), HTML documents (issue #21), the per-IP question limit (issue #18) and
-> asynchronous processing through a persistent queue (issue #43): the admin
-> manages exam topics, uploads PDFs, HTML pages (sanitized) and Word files (converted to PDF by
-> Gotenberg) with their topics, deletes documents after confirming (also while processing, issue #46) and re-indexes those processed with old settings; uploads are
-> queued and converted, extracted, chunked and embedded by a background worker, which also re-indexes (issue #45); visitors list them, filter the list by one topic, open them in the viewer (PDF, or HTML in a
-> sandboxed frame) and download them once their file is stored (a re-indexed one stays available), and
-> chat on the home page `/`, optionally limited to one exam topic, with follow-up questions answered over SSE with citations that open the cited
-> passage highlighted; conversations are kept only in the browser, listed in a history sidebar; each visitor's
-> address may ask 20 questions per hour (the admin is not limited), and a daily cap on AI cost (issue #19)
-> refuses every question once the day's spending reaches it, until midnight Europe/Prague. The quiz (issues #39, #40) on `/quiz` asks questions generated from the documents,
-> optionally of one exam topic and avoiding passages already used, and evaluates free-text answers with citations, under the same limits. A visitor's chat question and quiz requests carry a solved
-> proof-of-work CAPTCHA challenge (issues #41, #42, L2). The production stack (issue #20) is
-> `deploy/docker-compose.yml` for Coolify (base directory `/deploy`), deployed automatically when CI passes on a push to `main` (issue #47).
+> Status: in development; see [`features.md`](./features.md) for what is planned. Implemented: documents (PDF, HTML, Word) with exam topics,
+> chat with citations and follow-ups, quiz, per-IP question limit, daily AI cost cap, proof-of-work CAPTCHA,
+> asynchronous processing through a persistent queue, and automatic deployment to Coolify.
 
 ### Core features
 The full list of use cases and features, with acceptance criteria, is in
@@ -100,41 +87,23 @@ first added, then pin it.
 | Backups       | None for now                                                                  |
 
 ### Backend architecture (clean architecture)
-Dependencies point **inwards only**: `Api → Application → Domain` and
-`Infrastructure → Application → Domain`. `Api` references `Infrastructure` only to register
-it in dependency injection (composition root).
+Dependencies point **inwards only**: `Api → Application → Domain` and `Infrastructure → Application → Domain`.
+`Api` references `Infrastructure` only to register it in dependency injection (composition root).
 
-| Project                   | Contains                                                         | May depend on |
-|---------------------------|------------------------------------------------------------------|---------------|
-| `Statnice.Domain`         | Entities and value objects (Document, Chunk, ExamTopic, Citation, …) and their invariants; no framework code | nothing |
-| `Statnice.Application`    | Use cases (ask a question, generate/evaluate a quiz question, upload/delete a document, manage topics, re-index, issue/verify CAPTCHA challenges), ports (interfaces such as `IDocumentRepository`, `IFileStorage`, `IPdfConverter`, `IPdfTextExtractor`, `IHtmlTextExtractor`, `IUsageLedger`, `IQuizPassages`, `IUsedChallenges`, `IProcessingJobs`), the chunker and citation mapping | Domain, `Microsoft.Extensions.AI.Abstractions`, `Microsoft.Extensions.Logging.Abstractions`, `Microsoft.Extensions.Options` |
-| `Statnice.Infrastructure` | Adapters for the ports: EF Core `DbContext`, migrations and pgvector, ASP.NET Identity stores, OpenRouter clients, PdfPig, AngleSharp/HtmlSanitizer, Gotenberg client, file storage on the volume, the processing queue and its worker | Application, Domain |
-| `Statnice.Api`            | Minimal API endpoints, request/response contracts, SSE, auth, rate limiting, OpenAPI, DI composition | Application (+ Infrastructure for DI only) |
+| Project                   | Contains | May depend on |
+|---------------------------|----------|---------------|
+| `Statnice.Domain`         | Entities, value objects and their invariants; no framework code | nothing |
+| `Statnice.Application`    | Use cases, ports (interfaces such as `IDocumentRepository`, `IFileStorage`, `IProcessingJobs`), chunker, citation mapping | Domain, `Microsoft.Extensions.{AI.Abstractions,Logging.Abstractions,Options}` |
+| `Statnice.Infrastructure` | Adapters for the ports (EF Core/pgvector, Identity, OpenRouter, PdfPig, AngleSharp, Gotenberg, storage, queue worker) | Application, Domain |
+| `Statnice.Api`            | Minimal API endpoints, contracts, SSE, auth, rate limiting, OpenAPI, DI composition | Application (+ Infrastructure for DI only) |
 
-### Repository layout (target)
-```
-backend/
-  src/
-    Statnice.AppHost/          # Aspire orchestration (local)
-    Statnice.ServiceDefaults/  # Aspire shared settings (OpenTelemetry, health checks)
-    Statnice.Api/              # presentation: Minimal API endpoints
-    Statnice.Application/      # use cases + ports
-    Statnice.Domain/           # entities, value objects
-    Statnice.Infrastructure/   # EF Core, pgvector, OpenRouter, PdfPig, Gotenberg, storage
-  tests/
-    Statnice.Application.Tests/  # use cases with in-memory fakes at the ports
-    Statnice.Api.Tests/          # WebApplicationFactory + Testcontainers, end to end through the API
-    Statnice.Architecture.Tests/ # enforces the dependency rule
-  Statnice.slnx
-frontend/                    # Vite + React + TS, Dockerfile with nginx (nginx/default.conf.template)
-backend/Dockerfile           # Statnice.Api image
-deploy/docker-compose.yml    # for Coolify, which builds the app images on the server (`build:`)
-deploy/smoke-check.sh        # builds the stack (with the smoke overlay), checks the commit and SSE streams through nginx
-deploy/wait-for-commit.sh    # polls /api/status until it reports a commit (smoke check)
-.github/workflows/ci.yml
-.github/workflows/deploy.yml # push to main: reuse ci.yml, trigger Coolify, wait for the deployment, smoke-test
-.github/rulesets/protect-main.json  # importable ruleset: PRs only, "CI result" required
-```
+### Repository layout
+- `backend/src/Statnice.{Domain,Application,Infrastructure,Api}` as above, plus `Statnice.AppHost` (Aspire,
+  local) and `Statnice.ServiceDefaults`; tests in `backend/tests/` (`Application.Tests` with in-memory fakes at the
+  ports, `Api.Tests` with `WebApplicationFactory` + Testcontainers, `Architecture.Tests` enforcing the dependency rule).
+- `frontend/` (Vite + React; Dockerfile with nginx), `backend/Dockerfile`.
+- `deploy/`: `docker-compose.yml` for Coolify (builds on the server), `smoke-check.sh`, `wait-for-commit.sh`.
+- `.github/workflows/{ci,deploy}.yml`; `.github/rulesets/protect-main.json` (PRs only, `CI result` required).
 
 ### Commands
 Run from the repository root unless a directory is given.
@@ -309,73 +278,11 @@ invariants and gotchas that are not obvious from them):
 4. Before larger features or architectural decisions, consider using the
    `/grilling` (or `/grill-me`) skill to clarify and stress-test the plan with the user.
 
-## Available project skills
-Vendored unchanged from [mattpocock/skills](https://github.com/mattpocock/skills)
-(MIT License, © 2026 Matt Pocock), commit `bbadaa6`. Skills marked *(user-invoked)* only
-run when the user types the slash command.
-
-**Setup**
-- `/setup-matt-pocock-skills` *(user-invoked)* – run once to configure the issue tracker,
-  triage labels and domain docs (`docs/agents/`) that the engineering skills read.
-- `/ask-matt` *(user-invoked)* – router: ask which skill or flow fits your situation
-  (idea → `/grill-with-docs` → `/to-spec` → `/to-tickets` → `/implement` → `/code-review`).
-  It also mentions upstream skills not vendored here (`/improve-codebase-architecture`,
-  `/to-questionnaire`, `/wizard`, `/wait-what`, `/teach`); add them before following
-  those branches.
-
-**Planning**
-- `/grilling` – interviews the user relentlessly about a plan, decision, or idea, in rounds
-  of numbered questions with recommended answers, until a shared understanding is reached.
-- `/grill-me` *(user-invoked)* – shortcut that runs `grilling`.
-- `/grill-with-docs` *(user-invoked)* – grilling combined with `domain-modeling`, so the
-  glossary and ADRs are written as decisions are made.
-- `/domain-modeling` – builds and sharpens the domain model: challenges terms, keeps
-  `GLOSSARY.md` up to date and records ADRs in `docs/adr/` (both created lazily).
-- `/to-spec` *(user-invoked)* – turns the current conversation into a spec and publishes
-  it to the issue tracker.
-- `/to-tickets` *(user-invoked)* – breaks a spec or plan into tracer-bullet tickets with
-  blocking edges and publishes them to the issue tracker.
-- `/wayfinder` *(user-invoked)* – for efforts too big and foggy for one session: charts a
-  map of decision tickets (`wayfinder:*` labels) on the issue tracker and resolves them one
-  per session, then hands off to `/to-spec`. Research tickets run `research`.
-- `/research` – a background agent investigates a question against primary sources
-  (official docs, source code, specs) and writes a cited Markdown file into the repo.
-- `/prototype` – throwaway code that answers one design question: a single-file HTML logic
-  demo, or several UI variants on one route behind `?variant=`; kept on a `prototype/<name>`
-  branch, never merged into `main`.
-- `/triage` *(user-invoked)* – moves incoming issues through triage roles (category +
-  state labels, see `docs/agents/triage-labels.md`) and writes agent briefs; rejected
-  enhancements are recorded in `.out-of-scope/`. Not for tickets made by `/to-tickets`.
-
-**Building**
-- `/implement` *(user-invoked)* – implements a spec or tickets using `tdd`, then reviews
-  the result with `code-review`.
-- `/implement-spec` *(user-invoked)* – implements a whole spec and its ticket graph on an
-  integration branch, using parallel subagents.
-- `/tdd` – test-driven development reference: seams, good tests, mocking, the red → green
-  loop.
-- `/codebase-design` – shared vocabulary for designing deep modules (module, interface,
-  seam, adapter, depth, leverage, locality); consulted by `tdd` when deciding seams.
-
-- `/diagnosing-bugs` – disciplined loop for hard bugs and performance regressions: build a
-  tight red-capable feedback loop first, then reproduce, hypothesise, instrument, fix with
-  a regression test and clean up.
-
-**Reviewing and shipping**
-- `/code-review` – two-axis review of a diff: repo standards and the originating spec.
-  This project skill shares its name with Claude Code's built-in `/code-review`.
-- `/pr` – template for writing PR bodies (summary visual, before/after evidence, merge
-  danger). Screenshots for UI changes still follow the workflow rules above.
-- `/retro` *(user-invoked)* – retrospective on a session: suggests improvements to the
-  agent's environment (navigation pointers, automated checks, coding standards, steering
-  files), using `writing-for-agents` as its style guide.
-- `/writing-for-agents` – reference for writing documents agents read (skills,
-  `CLAUDE.md`, docs behind pointers): context pointers, information hierarchy, completion
-  criteria, leading words, pruning. Use when creating or editing skills or `CLAUDE.md`.
-
-**Sessions**
-- `/handoff` *(user-invoked)* – writes a handoff document (saved to the OS temp directory,
-  secrets redacted) so a fresh session, another harness or a colleague can continue.
+## Project skills
+Vendored unchanged from [mattpocock/skills](https://github.com/mattpocock/skills) (MIT License,
+© 2026 Matt Pocock) in `.claude/skills/`; Claude Code lists them with their descriptions. Skills marked
+user-invoked in their metadata run only when the user types the slash command. The flow is idea →
+`/grill-with-docs` → `/to-spec` → `/to-tickets` → `/implement` → `/code-review`; `/ask-matt` picks a skill.
 
 ## Agent skills
 
