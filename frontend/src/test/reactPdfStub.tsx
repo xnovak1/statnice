@@ -10,10 +10,18 @@ export const stubPdf = {
   pages: [] as { width: number; height: number }[],
   opened: [] as string[],
   fail: false,
+  /** Whether a page reports its render as done at once; when false, `finishRendering` does it. */
+  renderPages: true,
+  pending: [] as (() => void)[],
+  finishRendering() {
+    this.pending.splice(0).forEach((done) => done())
+  },
   reset() {
     this.pages = [a4, a4, a4]
     this.opened = []
     this.fail = false
+    this.renderPages = true
+    this.pending = []
   },
 }
 
@@ -52,6 +60,20 @@ export function Document({
   return <div>{children}</div>
 }
 
-export function Page({ pageNumber, width }: { pageNumber: number; width?: number }) {
+export function Page({
+  pageNumber,
+  width,
+  onRenderSuccess,
+}: {
+  pageNumber: number
+  width?: number
+  onRenderSuccess?: () => void
+}) {
+  useEffect(() => {
+    if (stubPdf.renderPages) onRenderSuccess?.()
+    else if (onRenderSuccess) stubPdf.pending.push(onRenderSuccess)
+    // Reports once per mounted page, like react-pdf's first render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
   return <div data-testid="pdf-page" data-page-number={pageNumber} data-width={width} />
 }
