@@ -55,44 +55,68 @@ const knownCodes = new Set(['missingFile', 'unsupportedFileType', 'fileTooLarge'
  * topics, then accepts it (202) and processes it in the background (L3): it resolves with the document as
  * processing, and an unreadable file ends failed later, with the reason in the list.
  */
-export function useUploadDocument() {
+async function uploadDocument(file: File, topicIds: string[]): Promise<AdminDocument> {
+  const { data, error, response } = await api.POST('/api/admin/documents', {
+    // The generated type describes the file as a string; send the real File as multipart form data.
+    body: { file: file as unknown as string, topicIds },
+    bodySerializer: () => {
+      const form = new FormData()
+      form.append('file', file, file.name)
+      // One field per topic, as the API expects.
+      for (const topicId of topicIds) {
+        form.append('topicIds', topicId)
+      }
+      return form
+    },
+  })
+  if (data !== undefined) {
+    return data
+  }
+  const problem = (error ?? {}) as { code?: unknown; maxFileSizeBytes?: unknown }
+  // A request far over the limit is cut off before the API can say more than 413.
+  if (response.status === 413) {
+    const max = typeof problem.maxFileSizeBytes === 'number' ? problem.maxFileSizeBytes : null
+    throw new UploadRejectedError({ code: 'fileTooLarge', maxFileSizeBytes: max })
+  }
+  if (typeof problem.code === 'string' && knownCodes.has(problem.code)) {
+    throw new UploadRejectedError({ code: problem.code } as UploadRejection)
+  }
+  throw new Error(`POST /api/admin/documents failed with ${response.status}`)
+}
+
+/** What became of one file of an upload: the accepted document, or why it was not. */
+export type UploadOutcome =
+  | { file: string; document: AdminDocument; error: null }
+  | { file: string; document: null; error: unknown }
+
+/**
+ * Uploads several files with the same exam topics, one request per file and one after another, in the order given.
+ * A file the backend rejects (or whose request fails) does not stop the others: the result lists what became of
+ * each file. The document lists are refreshed as each file is accepted.
+ */
+export function useUploadDocuments() {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: async ({
-      file,
+      files,
       topicIds,
     }: {
-      file: File
+      files: File[]
       topicIds: string[]
-    }): Promise<AdminDocument> => {
-      const { data, error, response } = await api.POST('/api/admin/documents', {
-        // The generated type describes the file as a string; send the real File as multipart form data.
-        body: { file: file as unknown as string, topicIds },
-        bodySerializer: () => {
-          const form = new FormData()
-          form.append('file', file, file.name)
-          // One field per topic, as the API expects.
-          for (const topicId of topicIds) {
-            form.append('topicIds', topicId)
-          }
-          return form
-        },
-      })
-      if (data !== undefined) {
-        return data
+    }): Promise<UploadOutcome[]> => {
+      const outcomes: UploadOutcome[] = []
+      for (const file of files) {
+        try {
+          const document = await uploadDocument(file, topicIds)
+          outcomes.push({ file: file.name, document, error: null })
+          void invalidateDocumentLists(queryClient)
+        } catch (error) {
+          outcomes.push({ file: file.name, document: null, error })
+        }
       }
-      const problem = (error ?? {}) as { code?: unknown; maxFileSizeBytes?: unknown }
-      // A request far over the limit is cut off before the API can say more than 413.
-      if (response.status === 413) {
-        const max = typeof problem.maxFileSizeBytes === 'number' ? problem.maxFileSizeBytes : null
-        throw new UploadRejectedError({ code: 'fileTooLarge', maxFileSizeBytes: max })
-      }
-      if (typeof problem.code === 'string' && knownCodes.has(problem.code)) {
-        throw new UploadRejectedError({ code: problem.code } as UploadRejection)
-      }
-      throw new Error(`POST /api/admin/documents failed with ${response.status}`)
+      return outcomes
     },
-    onSuccess: () => invalidateDocumentLists(queryClient),
+    onSettled: () => invalidateDocumentLists(queryClient),
   })
 }
 

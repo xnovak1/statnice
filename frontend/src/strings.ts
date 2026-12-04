@@ -136,6 +136,11 @@ export const strings = {
     label: 'Téma',
     all: 'Všechna témata',
   },
+  /** Choosing any number of exam topics for a document: the upload form and the topic editor. */
+  topicMultiSelect: {
+    none: 'Bez témat',
+    count: (n: number) => (n === 1 ? '1 téma' : n >= 2 && n <= 4 ? `${n} témata` : `${n} témat`),
+  },
   topics: {
     heading: 'Témata státnic',
     intro:
@@ -193,12 +198,15 @@ export const strings = {
   admin: {
     heading: 'Správa dokumentů',
     upload: {
-      heading: 'Nahrát dokument',
-      file: 'Soubor PDF, HTML nebo Word',
+      heading: 'Nahrát dokumenty',
+      file: 'Soubory PDF, HTML nebo Word',
       submit: 'Nahrát',
       submitting: 'Nahrávám…',
       uploaded: (name: string) =>
         `Dokument ${name} byl nahrán a zpracovává se. Můžete nahrát další.`,
+      uploadedMany: (count: number) =>
+        `Nahrané dokumenty (${count}) se zpracovávají. Můžete nahrát další.`,
+      failedFile: (file: string, reason: string) => `${file}: ${reason}`,
       missingFile: 'Vyberte soubor k nahrání.',
       unsupportedFileType:
         'Tento typ souboru není podporován. Nahrajte soubor PDF, HTML (.html, .htm) nebo Word (.doc, .docx).',
