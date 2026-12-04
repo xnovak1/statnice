@@ -1,35 +1,27 @@
 # Statnice
 
-An AI study assistant for preparing for the final master's degree exam (*státnice*).
-Upload your school coursework and chat with an assistant that answers **based only on
-your documents**, using Retrieval-Augmented Generation (RAG).
+A study tool for preparing for the final master's degree exam (*státnice*). The admin uploads school
+coursework (PDF, HTML, Word); visitors chat with an AI assistant that answers **only from those
+documents**, using Retrieval-Augmented Generation (RAG). Every answer cites the passages it relies on,
+and a citation opens the source document at the cited place, highlighted. If the documents do not
+contain the answer, the assistant says so instead of guessing.
 
-> 🚧 **Status:** in development. The admin can log in, manage exam topics, upload PDFs, HTML pages
-> (sanitized) and Word files with their topics, which are processed for search in the background, delete them again and
-> re-index them after a change of the embedding model or chunk settings; everyone can list (and filter
-> by topic), open in the in-app viewer (PDF, or HTML in a sandboxed frame) and download them, and ask a
-> question on the chat page (the home page, `/`), optionally limited to one exam topic, to get a streamed answer
-> with citations; clicking a citation opens the document at the cited passage (a PDF's lines, an HTML
-> document's section), highlighted. Follow-up questions are answered in the context of
-> the conversation, and conversations are kept only in the browser (`localStorage`), listed in a
-> history sidebar and can be cleared. Each visitor's IP address may ask 20 questions per hour
-> (configurable; the logged-in admin is not limited). On the quiz page (`/quiz`) a visitor answers questions
-> generated from the documents (optionally of one exam topic) and gets an evaluation (correct / partly correct / incorrect) with cited
-> feedback; the quiz shares the limits of the chat. Each visitor's chat question and quiz request carries a
-> proof-of-work CAPTCHA challenge that the browser solves in the background. Every merge to `main` that passes CI is deployed
-> to Coolify automatically (see [Deploy to Coolify](#deploy-to-coolify)). The other features in [`features.md`](./features.md) come next.
+## Features
+The full list of use cases, with acceptance criteria, is in [`features.md`](./features.md).
 
-## Features (planned)
-See [`features.md`](./features.md) for the detailed list of use cases and features.
-
-- 📄 Upload coursework documents:
-  - **PDF**
-  - **HTML**
-  - **Microsoft Word** (`.doc`, `.docx`) — automatically converted to PDF while processing
-- 💬 Chat with an AI assistant grounded in the uploaded materials
-- 📝 Quiz: questions generated from the materials, free-text answers evaluated with citations
-- 🔎 Semantic search over document chunks via vector embeddings
-- 📚 Answers with citations pointing to the source document and page
+- **Chat** on the home page `/`, optionally limited to one exam topic. Answers stream over SSE, follow-up
+  questions work, and conversations are kept only in the browser (`localStorage`) with a history sidebar.
+- **Citations** that open the document in the in-app viewer (PDF, or sanitized HTML in a sandboxed frame)
+  with the cited lines or section highlighted.
+- **Quiz** on `/quiz`: questions generated from the documents, free-text answers evaluated
+  (correct / partly correct / incorrect) with cited feedback.
+- **Admin area** (`/admin`, one account): manage exam topics, upload PDF, HTML and Word files (`.doc`,
+  `.docx`, converted to PDF) with their topics, delete them, re-index documents after a change of the
+  embedding model or chunk settings. Uploads are processed in the background.
+- **Public document list** (`/documents`), filterable by topic, with viewing and download.
+- **Abuse protection**: 20 questions per hour per IP address (admin exempt), a self-hosted proof-of-work
+  CAPTCHA on chat and quiz requests, and a daily cap on AI spending.
+- **Continuous deployment**: every merge to `main` that passes CI is deployed to Coolify.
 
 ## Architecture
 
@@ -47,32 +39,55 @@ See [`features.md`](./features.md) for the detailed list of use cases and featur
 
 | Layer          | Technology                                                       |
 |----------------|------------------------------------------------------------------|
-| Frontend       | Vite + React + TypeScript, Tailwind CSS, served by nginx         |
+| Frontend       | Vite + React + TypeScript, Tailwind CSS, TanStack Query, React Router, `react-pdf` viewer, served by nginx |
 | Backend        | ASP.NET Minimal APIs on .NET 10, clean architecture, .NET Aspire for local development |
-| Database       | PostgreSQL + pgvector, EF Core                                    |
+| Database       | PostgreSQL + pgvector (HNSW index, cosine distance), EF Core migrations |
 | AI             | OpenRouter (configurable chat and embedding models) via Microsoft.Extensions.AI |
 | Documents      | PdfPig, AngleSharp + HtmlSanitizer, Gotenberg for Word → PDF       |
-| Hosting        | VPS with Coolify                                                  |
+| Background jobs| Persistent queue in PostgreSQL, run by a hosted worker             |
+| Hosting        | VPS with Coolify, Docker Compose                                   |
 
-See the **Tech stack** section in [`CLAUDE.md`](./CLAUDE.md) for the full list of
-libraries and [`docs/adr/`](./docs/adr/) for the reasoning behind the key decisions.
+The backend follows **clean architecture**; dependencies point inwards only, and a NetArchTest test
+fails CI on a violation:
 
-### RAG flow
-1. Upload → validate size, type and topics → queue a processing job (the rest runs in a background
-   worker, [ADR-0009](./docs/adr/0009-persistent-processing-queue-in-postgresql.md)) → (Word → PDF
-   conversion, HTML sanitizing)
-2. Extract text (with page/section metadata)
-3. Split into chunks
-4. Embed chunks and store them in pgvector
-5. On a question: embed it, retrieve the most similar chunks
-6. Generate an answer from the retrieved context, with citations
+| Project                   | Role |
+|---------------------------|------|
+| `Statnice.Domain`         | Entities and value objects, no framework code |
+| `Statnice.Application`    | Use cases (ask a question, quiz, upload/delete/re-index, CAPTCHA), ports, chunker, citation mapping |
+| `Statnice.Infrastructure` | Adapters: EF Core and pgvector, OpenRouter, PdfPig, AngleSharp, Gotenberg, file storage, the queue and its worker |
+| `Statnice.Api`            | Minimal API endpoints, SSE, auth, rate limiting, OpenAPI |
+
+The frontend's API client is generated from the backend's OpenAPI document, and all user-facing text is
+Czech, in one strings module. See the **Tech stack** section in [`CLAUDE.md`](./CLAUDE.md) for the full
+list of libraries and [`docs/adr/`](./docs/adr/) for the reasoning behind the key decisions.
+
+### How the RAG pipeline works
+**Indexing** (when a document is uploaded, in a background worker,
+[ADR-0009](./docs/adr/0009-persistent-processing-queue-in-postgresql.md)):
+1. **Validate and queue**: the upload's size, type and topics are checked and a processing job is queued.
+2. **Normalize**: Word files are converted to PDF by Gotenberg, HTML is sanitized; the result is the stored document.
+3. **Extract** text with its page, heading and word coordinates (PdfPig / AngleSharp).
+4. **Chunk** it into overlapping pieces of configurable length, keeping each chunk's location.
+5. **Embed** the chunks with the configured embedding model and store the vectors in pgvector. The document
+   records the model and chunk settings it was processed with, so outdated ones can be re-indexed
+   ([ADR-0002](./docs/adr/0002-fixed-vector-dimension-and-reindexing.md)).
+
+**Answering** (per question, streamed over SSE):
+1. The question (with the earlier questions of the conversation) is embedded and the `TopK` most similar chunks
+   are fetched by cosine distance, optionally only from one exam topic's documents.
+2. The prompt gives the model fixed instructions, the chunks numbered `[1]…[n]` in escaped `<source>` tags and
+   the conversation so far, and tells it to answer only from those sources.
+3. The streamed answer passes through a filter that drops citation numbers that were not in the prompt
+   ([ADR-0003](./docs/adr/0003-own-citation-scheme.md)); the `[n]` markers are mapped to document, page or
+   section and highlight regions and sent as a `citations` event.
 
 ## Getting started
 
 ### Prerequisites
 - [.NET 10 SDK](https://dotnet.microsoft.com/download) (pinned in `backend/global.json`)
-- [Node.js LTS](https://nodejs.org/) with npm
+- [Node.js 22](https://nodejs.org/) with npm (`frontend/.nvmrc`; the frontend tests fail on Node 26)
 - Docker (Aspire runs PostgreSQL + pgvector and Gotenberg as containers; the API tests use Testcontainers)
+- An [OpenRouter](https://openrouter.ai/) API key (or the fake OpenRouter under *Test*, which needs none)
 
 ### Run the app locally
 ```bash
@@ -84,15 +99,18 @@ dotnet user-secrets set Parameters:openrouter-api-key "<key>" --project backend/
 dotnet run --project backend/src/Statnice.AppHost
 ```
 Aspire starts PostgreSQL (`pgvector/pgvector`), Gotenberg, the API and the Vite frontend,
-and prints a link to its dashboard. Open the app at <http://localhost:5173>; the home page is the chat
-(`/chat` redirects there); the system status is only served by `GET /api/status`. The API applies EF Core migrations on
-startup and creates the admin account from the configured credentials if it does not exist;
-log in at <http://localhost:5173/login> to reach the admin area (`/admin`), where PDF, HTML and Word files are
-uploaded, deleted and re-indexed after a settings change (re-indexing queues the documents for the background
-worker; the API also logs a warning at startup when documents are outdated); the public list is at `/documents` (each document opens in the viewer at
-`/documents/<id>`, `?page=n` for a page), the chat at `/` (the home page) and the quiz at `/quiz`. Aspire generates the
-CAPTCHA's signing key (kept in the AppHost's user secrets) and sets an easy difficulty
-(`Captcha__MaxNumber` 10000). There is no registration. All configuration keys are listed in [`.env.example`](./.env.example).
+and prints a link to its dashboard. Then:
+
+1. Open the app at <http://localhost:5173>; the home page is the chat.
+2. Log in at <http://localhost:5173/login> with the admin credentials to reach `/admin`, create exam
+   topics and upload documents. Wait until they are processed, then ask a question.
+3. Other pages: the document list at `/documents` (a document opens at `/documents/<id>`, `?page=n` for
+   a page) and the quiz at `/quiz`.
+
+The API applies EF Core migrations on startup and creates the admin account from the configured
+credentials if it does not exist; there is no registration. Aspire generates the CAPTCHA's signing key
+(kept in the AppHost's user secrets) and sets an easy difficulty (`Captcha__MaxNumber` 10000). All
+configuration keys are listed in [`.env.example`](./.env.example).
 
 ### Test
 ```bash
