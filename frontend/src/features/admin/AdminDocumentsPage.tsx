@@ -1,28 +1,29 @@
 import * as Dialog from '@radix-ui/react-dialog'
 import { type FormEvent, useState } from 'react'
 import { Link } from 'react-router'
-import type { AdminDocument } from '../../api/client'
+import type { AdminDocument, Topic } from '../../api/client'
 import { paths } from '../../paths'
 import { strings } from '../../strings'
 import { DocumentStatusBadge } from '../documents/DocumentStatusBadge'
-import { TopicCheckboxes } from '../topics/TopicCheckboxes'
+import { TopicMultiSelect } from '../topics/TopicMultiSelect'
 import { TopicTags } from '../topics/TopicTags'
 import { useTopics } from '../topics/useTopics'
 import {
   DocumentTopicsRejectedError,
+  type UploadOutcome,
   type UploadRejection,
   UploadRejectedError,
   useAdminDocuments,
   useDeleteDocument,
   useReindexDocuments,
   useSetDocumentTopics,
-  useUploadDocument,
+  useUploadDocuments,
 } from './useAdminDocuments'
 
 const dateFormat = new Intl.DateTimeFormat('cs-CZ', { dateStyle: 'medium', timeStyle: 'short' })
 
 /**
- * The admin's documents (F2): upload a PDF, HTML or Word file with its exam topics (F6), see each document's
+ * The admin's documents (F2): upload PDF, HTML or Word files (several at once) with their exam topics (F6), see each document's
  * status and why it failed, change its topics, and delete it after confirming. Uploads are processed in the
  * background (L3): the list refreshes itself while a document is processing. Documents processed with
  * other settings than the current ones are marked outdated and re-indexed with one button (ADR-0002).
@@ -39,23 +40,29 @@ export function AdminDocumentsPage() {
 }
 
 function UploadForm() {
-  const [file, setFile] = useState<File | null>(null)
+  const [files, setFiles] = useState<File[]>([])
+  // Kept between uploads, so the admin can upload many documents of the same topics in a row.
   const [topicIds, setTopicIds] = useState<string[]>([])
   // A new key clears the file input after an upload.
   const [inputKey, setInputKey] = useState(0)
-  const upload = useUploadDocument()
+  const topics = useTopics()
+  const upload = useUploadDocuments()
+  // A topic deleted meanwhile (in another tab) is not sent.
+  const chosenTopicIds =
+    topics.data === undefined
+      ? topicIds
+      : topicIds.filter((id) => topics.data.some((t) => t.id === id))
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (file === null) {
+    if (files.length === 0) {
       return
     }
     upload.mutate(
-      { file, topicIds },
+      { files, topicIds: chosenTopicIds },
       {
         onSuccess: () => {
-          setFile(null)
-          setTopicIds([])
+          setFiles([])
           setInputKey((key) => key + 1)
         },
       },
@@ -72,7 +79,12 @@ function UploadForm() {
       </h2>
       <form onSubmit={handleSubmit} className="mt-4 flex flex-wrap items-end gap-4">
         <div className="w-full">
-          <UploadTopics selected={topicIds} onChange={setTopicIds} />
+          <UploadTopics
+            topics={topics.data}
+            noTopics={topics.isSuccess && topics.data.length === 0}
+            selected={chosenTopicIds}
+            onChange={setTopicIds}
+          />
         </div>
         <label className="flex flex-col gap-1 text-sm font-medium text-slate-700">
           {strings.admin.upload.file}
@@ -80,14 +92,15 @@ function UploadForm() {
             key={inputKey}
             type="file"
             name="file"
+            multiple
             accept={acceptedFiles}
-            onChange={(event) => setFile(event.target.files?.[0] ?? null)}
+            onChange={(event) => setFiles(Array.from(event.target.files ?? []))}
             className="text-sm font-normal text-slate-900 file:mr-3 file:rounded-md file:border file:border-slate-300 file:bg-white file:px-3 file:py-1.5 file:text-slate-700"
           />
         </label>
         <button
           type="submit"
-          disabled={upload.isPending || file === null}
+          disabled={upload.isPending || files.length === 0}
           className="rounded-md bg-slate-900 px-4 py-2 font-medium text-white hover:bg-slate-700 disabled:opacity-60"
         >
           {upload.isPending ? strings.admin.upload.submitting : strings.admin.upload.submit}
@@ -95,35 +108,64 @@ function UploadForm() {
       </form>
       {upload.isError && (
         <p role="alert" className="mt-4 rounded-md bg-red-50 p-3 text-sm text-red-800">
-          {upload.error instanceof UploadRejectedError
-            ? describeRejection(upload.error.rejection)
-            : strings.admin.upload.failed}
+          {strings.admin.upload.failed}
         </p>
       )}
-      {upload.isSuccess && (
-        <p role="status" className="mt-4 rounded-md bg-green-50 p-3 text-sm text-green-800">
-          {strings.admin.upload.uploaded(upload.data.name)}
-        </p>
-      )}
+      {upload.isSuccess && <UploadResult outcomes={upload.data} />}
     </section>
   )
 }
 
-/** The topics to assign the uploaded document; without any yet, a pointer to the topics page. */
+/** What became of each file of the last upload: how many were accepted, and which were not and why. */
+function UploadResult({ outcomes }: { outcomes: UploadOutcome[] }) {
+  const accepted = outcomes.flatMap((outcome) =>
+    outcome.document === null ? [] : [outcome.document],
+  )
+  const failed = outcomes.filter((outcome) => outcome.document === null)
+  const s = strings.admin.upload
+
+  return (
+    <>
+      {accepted.length > 0 && (
+        <p role="status" className="mt-4 rounded-md bg-green-50 p-3 text-sm text-green-800">
+          {accepted.length === 1 ? s.uploaded(accepted[0]!.name) : s.uploadedMany(accepted.length)}
+        </p>
+      )}
+      {failed.length > 0 && (
+        <ul role="alert" className="mt-4 rounded-md bg-red-50 p-3 text-sm text-red-800">
+          {failed.map((outcome, index) => (
+            <li key={index}>{s.failedFile(outcome.file, describeUploadError(outcome.error))}</li>
+          ))}
+        </ul>
+      )}
+    </>
+  )
+}
+
+function describeUploadError(error: unknown): string {
+  return error instanceof UploadRejectedError
+    ? describeRejection(error.rejection)
+    : strings.admin.upload.failed
+}
+
+/** The topics to assign the uploaded documents; without any yet, a pointer to the topics page. */
 function UploadTopics({
+  topics,
+  noTopics,
   selected,
   onChange,
 }: {
+  topics: Topic[] | undefined
+  noTopics: boolean
   selected: string[]
   onChange: (selected: string[]) => void
 }) {
-  const topics = useTopics()
-  const legend = strings.admin.upload.topics
+  const label = strings.admin.upload.topics
 
-  if (topics.isSuccess && topics.data.length === 0) {
+  if (noTopics) {
     return (
       <fieldset>
-        <legend className="mb-1 text-sm font-medium text-slate-700">{legend}</legend>
+        <legend className="mb-1 text-sm font-medium text-slate-700">{label}</legend>
         <p className="text-sm text-slate-600">
           {strings.admin.upload.noTopics}{' '}
           <Link to={paths.adminTopics} className="font-medium underline hover:text-slate-900">
@@ -134,12 +176,7 @@ function UploadTopics({
     )
   }
   return (
-    <TopicCheckboxes
-      legend={legend}
-      topics={topics.data ?? []}
-      selected={selected}
-      onChange={onChange}
-    />
+    <TopicMultiSelect label={label} topics={topics ?? []} selected={selected} onChange={onChange} />
   )
 }
 
@@ -406,9 +443,9 @@ function DocumentTopics({ document }: { document: AdminDocument }) {
       }}
       className="flex min-w-48 flex-col gap-3"
     >
-      <TopicCheckboxes
-        legend={s.legend(document.name)}
-        hideLegend
+      <TopicMultiSelect
+        label={s.legend(document.name)}
+        hideLabel
         topics={topics.data ?? []}
         selected={selected}
         onChange={setSelected}

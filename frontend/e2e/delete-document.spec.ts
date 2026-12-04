@@ -20,7 +20,7 @@ test('a deleted document is no longer cited, and an old citation to it says it w
   await uploadPdf(admin, name, pdfWithText([`The ${marker} lemma holds for every graph.`]))
 
   // A visitor gets an answer that cites the document.
-  await page.goto('/chat')
+  await page.goto('/')
   await page.getByLabel('Vaše otázka').fill(question)
   await page.getByRole('button', { name: 'Zeptat se' }).click()
   const chip = page
@@ -48,7 +48,7 @@ test('a deleted document is no longer cited, and an old citation to it says it w
   await viewer.getByRole('button', { name: 'Zavřít' }).click()
 
   // The same question no longer cites it. The chat reopens the conversation (F8), so the new answer is the second.
-  await page.goto('/chat')
+  await page.goto('/')
   await page.getByLabel('Vaše otázka').fill(question)
   await page.getByRole('button', { name: 'Zeptat se' }).click()
   const answers = page.getByRole('article', { name: 'Odpověď' })

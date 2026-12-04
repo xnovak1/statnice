@@ -1,4 +1,4 @@
-import type { RouteObject } from 'react-router'
+import { Navigate, type RouteObject } from 'react-router'
 import { Layout } from './Layout'
 import { AdminDocumentsPage } from './features/admin/AdminDocumentsPage'
 import { AdminTopicsPage } from './features/admin/AdminTopicsPage'
@@ -9,13 +9,12 @@ import { DocumentPage } from './features/viewer/DocumentPage'
 import { LogInPage } from './features/auth/LogInPage'
 import { RequireAdmin } from './features/auth/RequireAdmin'
 import { paths } from './paths'
-import { HomePage } from './features/home/HomePage'
 
 export const routes: RouteObject[] = [
   {
     element: <Layout />,
     children: [
-      { path: paths.home, element: <HomePage /> },
+      { path: paths.legacyChat, element: <Navigate to={paths.chat} replace /> },
       { path: paths.chat, element: <ChatPage /> },
       { path: paths.quiz, element: <QuizPage /> },
       { path: paths.documents, element: <DocumentsPage /> },

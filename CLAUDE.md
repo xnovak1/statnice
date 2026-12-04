@@ -17,7 +17,7 @@ the basis of uploaded school coursework**, using Retrieval-Augmented Generation 
 > Gotenberg) with their topics, deletes documents after confirming (also while processing, issue #46) and re-indexes those processed with old settings; uploads are
 > queued and converted, extracted, chunked and embedded by a background worker, which also re-indexes (issue #45); visitors list them, filter the list by one topic, open them in the viewer (PDF, or HTML in a
 > sandboxed frame) and download them once their file is stored (a re-indexed one stays available), and
-> chat on `/chat`, optionally limited to one exam topic, with follow-up questions answered over SSE with citations that open the cited
+> chat on the home page `/`, optionally limited to one exam topic, with follow-up questions answered over SSE with citations that open the cited
 > passage highlighted; conversations are kept only in the browser, listed in a history sidebar; each visitor's
 > address may ask 20 questions per hour (the admin is not limited), and a daily cap on AI cost (issue #19)
 > refuses every question once the day's spending reaches it, until midnight Europe/Prague. The quiz (issues #39, #40) on `/quiz` asks questions generated from the documents,
@@ -340,6 +340,13 @@ Notes for working in the skeleton:
   `<iframe sandbox="allow-same-origin" srcdoc>` (no `allow-scripts`; same-origin only so the app can reach in),
   and `highlightAnchors` marks the cited elements (`data-cited`, own style sheet) and scrolls to the first.
   jsdom does not render `srcdoc`, so `e2e/html.spec.ts` checks the highlight and that the file's scripts do not run.
+- Upload form (F2, F6): the file input is `multiple`; `useUploadDocuments` (`useAdminDocuments.ts`) sends one
+  `POST /api/admin/documents` per file, sequentially, with the same topics, and resolves with an `UploadOutcome` per file
+  (a rejected file does not stop the rest; `UploadResult` lists the failures by file name). Topics are chosen with
+  `TopicMultiSelect` (Radix `DropdownMenu` with `CheckboxItem`s, kept open while toggling; the trigger shows the count),
+  also used by the document's topic editor. The upload form's selection is page state only: it survives uploads, and ids
+  of topics deleted meanwhile are filtered out before sending. The frontend tests need Node 22 (`frontend/.nvmrc`): with
+  Node 26 the multipart upload tests fail with "Premature close" in MSW.
 - Exam topics (F6): `ExamTopic` (Domain) has a unique name, trimmed with white space collapsed and
   compared ignoring case by the use cases (`TopicNames`; a unique index on `Name` is the backstop).
   `GET /api/topics` is public; create/rename/delete are under `/api/admin/topics` (problem `code`s

@@ -48,7 +48,7 @@ describe('ChatPage', () => {
   it('searches all topics by default', async () => {
     stubAuth({ loggedInAs: null })
     const stream = stubAnswer([delta('Odpověď.'), citations([]), done])
-    renderApp('/chat')
+    renderApp('/')
 
     expect(topicSelect()).toHaveTextContent('Všechna témata')
     await ask('Co je matice?')
@@ -60,7 +60,7 @@ describe('ChatPage', () => {
   it('limits the question to the chosen topic', async () => {
     stubAuth({ loggedInAs: null })
     const stream = stubAnswer([delta('Odpověď.'), citations([]), done])
-    renderApp('/chat')
+    renderApp('/')
     const user = userEvent.setup()
 
     await user.click(topicSelect())
@@ -81,7 +81,7 @@ describe('ChatPage', () => {
   it('says when the chosen topic no longer exists', async () => {
     stubAuth({ loggedInAs: null })
     stubAnswerFailure(400, { title: 'No such topic', status: 400, code: 'unknownTopic' })
-    renderApp('/chat')
+    renderApp('/')
 
     await ask('Co je matice?')
 
@@ -101,7 +101,7 @@ describe('ChatPage', () => {
       ],
       { holdBefore: 0 },
     )
-    renderApp('/chat')
+    renderApp('/')
 
     await ask('Co je matice?')
 
@@ -134,7 +134,7 @@ describe('ChatPage', () => {
     }
     stubDocument([readyDocument])
     stubAnswer([delta('Matice je pole čísel [1].'), citations([twoLines]), done])
-    renderApp('/chat')
+    renderApp('/')
     await ask('Co je matice?')
 
     await userEvent.click(
@@ -164,7 +164,7 @@ describe('ChatPage', () => {
     stubDocument([htmlDocument])
     stubHtmlFile(graphsHtml)
     stubAnswer([delta('Strom nemá cykly [1].'), citations([treesCitation]), done])
-    renderApp('/chat')
+    renderApp('/')
     await ask('Co je strom?')
 
     await userEvent.click(
@@ -184,7 +184,7 @@ describe('ChatPage', () => {
     stubPdf.reset()
     stubDocument([])
     stubAnswer([delta('Matice je pole čísel [1].'), citations([matrixCitation]), done])
-    renderApp('/chat')
+    renderApp('/')
     await ask('Co je matice?')
 
     await userEvent.click(
@@ -206,7 +206,7 @@ describe('ChatPage', () => {
     stubPdf.reset()
     stubDocument([{ ...readyDocument, status: 'failed', failure: 'fileUnavailable' }])
     stubAnswer([delta('Matice je pole čísel [1].'), citations([matrixCitation]), done])
-    renderApp('/chat')
+    renderApp('/')
     await ask('Co je matice?')
 
     await userEvent.click(
@@ -226,7 +226,7 @@ describe('ChatPage', () => {
     const stream = stubAnswer([delta('Matice [1].'), citations([matrixCitation]), done], {
       holdBefore: 1,
     })
-    renderApp('/chat')
+    renderApp('/')
     await ask('Co je matice?')
 
     expect(await within(answer()).findByText('[1]')).toBeInTheDocument()
@@ -248,7 +248,7 @@ describe('ChatPage', () => {
       heading: null,
     }
     stubAnswer([delta('Viz [1, 2].'), citations([matrixCitation, graphs]), done])
-    renderApp('/chat')
+    renderApp('/')
 
     await ask('Co je graf?')
 
@@ -259,7 +259,7 @@ describe('ChatPage', () => {
   it('leaves citation-like text inside code alone', async () => {
     stubAuth({ loggedInAs: null })
     stubAnswer([delta('Index `a[1]` [1].'), citations([matrixCitation]), done])
-    renderApp('/chat')
+    renderApp('/')
 
     await ask('Jak se indexuje?')
 
@@ -270,7 +270,7 @@ describe('ChatPage', () => {
   it('does not render raw HTML from the answer', async () => {
     stubAuth({ loggedInAs: null })
     stubAnswer([delta('Text <img src=x onerror="alert(1)"> <b>tučně</b>'), citations([]), done])
-    renderApp('/chat')
+    renderApp('/')
 
     await ask('Otázka?')
 
@@ -282,7 +282,7 @@ describe('ChatPage', () => {
   it('shows the answer that the documents do not contain it, as the model wrote it', async () => {
     stubAuth({ loggedInAs: null })
     stubAnswer([delta('Nahrané dokumenty odpověď neobsahují.'), citations([]), done])
-    renderApp('/chat')
+    renderApp('/')
 
     await ask('Kdo vyhrál mistrovství světa?')
 
@@ -293,7 +293,7 @@ describe('ChatPage', () => {
   it('shows a clear Czech error when the AI provider fails, keeping what already arrived', async () => {
     stubAuth({ loggedInAs: null })
     stubAnswer([delta('Začátek odpovědi'), providerError])
-    renderApp('/chat')
+    renderApp('/')
 
     await ask('Co je matice?')
 
@@ -307,7 +307,7 @@ describe('ChatPage', () => {
   it('shows a general Czech error when the answer cannot be loaded', async () => {
     stubAuth({ loggedInAs: null })
     stubAnswerFailure(500)
-    renderApp('/chat')
+    renderApp('/')
 
     await ask('Co je matice?')
 
@@ -319,7 +319,7 @@ describe('ChatPage', () => {
   it('says when the question is too long', async () => {
     stubAuth({ loggedInAs: null })
     stubAnswerFailure(400, { title: 'Too long', status: 400, code: 'questionTooLong' })
-    renderApp('/chat')
+    renderApp('/')
 
     await ask('Co je matice?')
 
@@ -339,7 +339,7 @@ describe('ChatPage', () => {
       code: 'rateLimited',
       retryAt: new Date(2026, 10, 29, 14, 34, 20).toISOString(),
     })
-    renderApp('/chat')
+    renderApp('/')
 
     await ask('Co je matice?')
 
@@ -359,7 +359,7 @@ describe('ChatPage', () => {
       code: 'rateLimited',
       retryAt: new Date(2026, 10, 30, 0, 40).toISOString(),
     })
-    renderApp('/chat')
+    renderApp('/')
 
     await ask('Co je matice?')
 
@@ -371,7 +371,7 @@ describe('ChatPage', () => {
   it('still says the limit was reached when the time to ask again is missing', async () => {
     stubAuth({ loggedInAs: null })
     stubAnswerFailure(429, { title: 'Too many questions', status: 429, code: 'rateLimited' })
-    renderApp('/chat')
+    renderApp('/')
 
     await ask('Co je matice?')
 
@@ -383,7 +383,7 @@ describe('ChatPage', () => {
   it('says when the daily AI cost cap is reached that the chatbot is available again tomorrow', async () => {
     stubAuth({ loggedInAs: null })
     stubAnswerFailure(429, { title: 'Daily cap reached', status: 429, code: 'dailyCapReached' })
-    renderApp('/chat')
+    renderApp('/')
 
     await ask('Co je matice?')
 
@@ -395,7 +395,7 @@ describe('ChatPage', () => {
   it('prepares a CAPTCHA solution as soon as the page opens and sends it with the question', async () => {
     stubAuth({ loggedInAs: null })
     const stream = stubAnswer([delta('Odpověď.'), citations([]), done])
-    renderApp('/chat')
+    renderApp('/')
 
     await waitFor(() => expect(stream.challenges.count).toBe(1))
     await ask('Co je matice?')
@@ -413,7 +413,7 @@ describe('ChatPage', () => {
   it('asks again with a new solution when the server refuses one, without the visitor noticing', async () => {
     stubAuth({ loggedInAs: null })
     const stream = stubAnswer([delta('Odpověď.'), citations([]), done], { refuseCaptchas: 1 })
-    renderApp('/chat')
+    renderApp('/')
 
     await ask('Co je matice?')
 
@@ -428,7 +428,7 @@ describe('ChatPage', () => {
   it('asks the visitor to reload the page when the new solution is refused too', async () => {
     stubAuth({ loggedInAs: null })
     stubAnswer([done], { refuseCaptchas: 2 })
-    renderApp('/chat')
+    renderApp('/')
 
     await ask('Co je matice?')
 
@@ -440,7 +440,7 @@ describe('ChatPage', () => {
   it('sends no CAPTCHA solution for the logged-in admin', async () => {
     stubAuth({ loggedInAs: 'admin' })
     const stream = stubAnswer([delta('Odpověď.'), citations([]), done])
-    renderApp('/chat')
+    renderApp('/')
 
     await ask('Co je matice?')
 
@@ -452,7 +452,7 @@ describe('ChatPage', () => {
   it('does not send an empty question', async () => {
     stubAuth({ loggedInAs: null })
     const stream = stubAnswer([done])
-    renderApp('/chat')
+    renderApp('/')
 
     await ask('   ')
 
@@ -462,11 +462,21 @@ describe('ChatPage', () => {
 
   it('is linked from the navigation', async () => {
     stubAuth({ loggedInAs: null })
-    renderApp('/chat')
+    renderApp('/')
 
-    expect(screen.getByRole('link', { name: 'Chat' })).toHaveAttribute('href', '/chat')
+    expect(screen.getByRole('link', { name: 'Chat' })).toHaveAttribute('href', '/')
     expect(
       screen.getByRole('heading', { level: 1, name: 'Zeptejte se na státnice' }),
     ).toBeInTheDocument()
+  })
+
+  it('redirects the old /chat address to the home page', async () => {
+    stubAuth({ loggedInAs: null })
+    const { router } = renderApp('/chat')
+
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'Zeptejte se na státnice' }),
+    ).toBeInTheDocument()
+    expect(router.state.location.pathname).toBe('/')
   })
 })

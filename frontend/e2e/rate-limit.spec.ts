@@ -25,7 +25,7 @@ test('a visitor over the question limit is told when they can ask again', async 
   }
 
   // 2. The next question in the chat is refused with a Czech message saying when to ask again.
-  await page.goto('/chat')
+  await page.goto('/')
   await page.getByLabel('Vaše otázka').fill('Co je matice?')
   await page.getByRole('button', { name: 'Zeptat se' }).click()
 

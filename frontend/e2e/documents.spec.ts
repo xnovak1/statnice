@@ -25,14 +25,14 @@ test('the admin uploads PDFs that end ready or failed, and visitors list and dow
     'PDF neobsahuje text, který by šlo přečíst',
   )
 
-  await page.getByLabel('Soubor PDF, HTML nebo Word').setInputFiles({
+  await page.getByLabel('Soubory PDF, HTML nebo Word').setInputFiles({
     name: 'poznámky.txt',
     mimeType: 'text/plain',
     buffer: Buffer.from('not a PDF'),
   })
   await page.getByRole('button', { name: 'Nahrát' }).click()
   await expect(page.getByRole('alert')).toHaveText(
-    'Tento typ souboru není podporován. Nahrajte soubor PDF, HTML (.html, .htm) nebo Word (.doc, .docx).',
+    'poznámky.txt: Tento typ souboru není podporován. Nahrajte soubor PDF, HTML (.html, .htm) nebo Word (.doc, .docx).',
   )
 
   await page.getByRole('button', { name: 'Odhlásit se' }).click()
@@ -51,4 +51,35 @@ test('the admin uploads PDFs that end ready or failed, and visitors list and dow
     `attachment; filename="Line_rn_ algebra.pdf"; filename*=UTF-8''${encodeURIComponent('Lineární algebra.pdf')}`,
   )
   expect((await response.body()).subarray(0, 5).toString()).toBe('%PDF-')
+})
+
+test('the admin uploads several files at once and a rejected one does not stop the rest', async ({
+  page,
+}) => {
+  test.skip(!adminPassword, needsAdminPassword)
+  test.setTimeout(60_000)
+  const run = Date.now().toString(36)
+  const [first, second] = [`Hromadně A ${run}.pdf`, `Hromadně B ${run}.pdf`]
+
+  await logIn(page)
+  await page.getByLabel('Soubory PDF, HTML nebo Word').setInputFiles([
+    {
+      name: first,
+      mimeType: 'application/pdf',
+      buffer: pdfWithText(['First', 'The first of two files uploaded together.']),
+    },
+    { name: `poznámky ${run}.txt`, mimeType: 'text/plain', buffer: Buffer.from('not a PDF') },
+    {
+      name: second,
+      mimeType: 'application/pdf',
+      buffer: pdfWithText(['Second', 'The second of two files uploaded together.']),
+    },
+  ])
+  await page.getByRole('button', { name: 'Nahrát' }).click()
+
+  await expect(page.getByRole('status')).toContainText('Nahrané dokumenty (2)')
+  await expect(page.getByRole('alert')).toContainText(`poznámky ${run}.txt: Tento typ souboru`)
+  await expect(row(page, first)).toContainText('Připraveno', { timeout: 60_000 })
+  await expect(row(page, second)).toContainText('Připraveno', { timeout: 60_000 })
+  await expect(page.getByLabel('Soubory PDF, HTML nebo Word')).toHaveValue('')
 })

@@ -59,7 +59,12 @@ The admin can upload new documents and delete existing ones.
 - **Processing status:** each document shows its status – *processing*, *ready*, or
   *failed* (with the error message). The documents page refreshes itself while a document is
   processing.
-- The admin can assign **zero or more** exam topics to a document (see F6).
+- The admin can assign **zero or more** exam topics to a document (see F6), chosen in a dropdown that shows
+  how many are selected.
+- The admin can select **several files at once**. They are uploaded one after another with the same topics;
+  a file that is rejected does not stop the others, and the form lists which files failed and why. The topics
+  chosen in the upload form stay selected after an upload (until the page is reloaded), so a series of
+  documents of the same topics needs them chosen once.
 - Deleting a document removes the file and all its chunks/embeddings, so the chatbot no
   longer uses or cites it. The admin confirms the delete in a dialog first.
 - Opening a deleted document, e.g. from an old citation, shows a clear message that it was
@@ -320,7 +325,7 @@ once (202). The admin never has to wait for processing to finish (spec #38, issu
   `fileAvailable`, and the viewer (document page and citation dialog) shows a Czech message
   instead of loading the file. A document being re-indexed keeps its stored file, so its
   details, download and viewer keep working while its old chunks answer questions.
-- The upload form resets right after the upload and allows the next one; the admin documents
+- The upload form clears its file input right after the upload (the chosen topics stay) and allows the next one; the admin documents
   page refetches every 2 s while any document is processing and stops after.
 - The log has a line when a job starts, finishes, is retried, gives up or lost its lease, with
   the job id, document id, kind, attempt and outcome, never the document's text.

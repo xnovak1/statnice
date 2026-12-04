@@ -1,7 +1,9 @@
 /** The app's routes; paths are English like the API (see CLAUDE.md). */
 export const paths = {
-  home: '/',
-  chat: '/chat',
+  /** The chat is the home page. */
+  chat: '/',
+  /** The chat's address before it became the home page; redirects to `chat`. */
+  legacyChat: '/chat',
   quiz: '/quiz',
   documents: '/documents',
   document: '/documents/:id',
