@@ -96,7 +96,7 @@ first added, then pin it.
 | Network       | Only the frontend container is public; backend, Postgres and Gotenberg are internal |
 | Database      | PostgreSQL with pgvector (`pgvector/pgvector` image), not reachable from the internet |
 | CI            | GitHub Actions on every PR to `main` and reused by the deploy workflow: build, lint, tests, `actionlint` on the workflows; the `CI result` job is the required check (`.github/rulesets/protect-main.json`) |
-| Dependencies  | Dependabot, weekly                                                            |
+| Dependencies  | Updated by hand (no Dependabot)                                               |
 | Backups       | None for now                                                                  |
 
 ### Backend architecture (clean architecture)

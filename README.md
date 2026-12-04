@@ -128,9 +128,6 @@ pushes to `main` with two jobs:
 To reproduce CI locally, run the commands under *Test*; build the backend with
 `CI=true dotnet build`, which turns warnings into errors.
 
-[Dependabot](./.github/dependabot.yml) opens update PRs weekly for NuGet, npm, GitHub
-Actions and Docker images.
-
 ### Regenerate the API client
 The backend writes its OpenAPI document to `backend/src/Statnice.Api/openapi/statnice-api.json`
 on every build; the typed frontend client is generated from it:
