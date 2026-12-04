@@ -25,17 +25,7 @@ The full list of use cases, with acceptance criteria, is in [`features.md`](./fe
 
 ## Architecture
 
-```
-                 Coolify (HTTPS)
-                       │
-┌──────────────────────▼─────┐  /api   ┌──────────────────────────┐   SQL   ┌────────────────────────┐
-│ frontend (nginx)           │ ──────▶ │ backend (ASP.NET .NET 10)│ ──────▶ │ PostgreSQL + pgvector  │
-│ React SPA: chat, documents │ ◀────── │ Api → App → Domain (RAG) │ ◀────── │ (internal only)        │
-└────────────────────────────┘   SSE   └───────┬──────────┬───────┘         └────────────────────────┘
-                                               │          │
-                                    OpenRouter ▼          ▼ Gotenberg (Word → PDF, internal)
-                               chat + embedding models
-```
+![Architecture diagram](./docs/architecture.png)
 
 | Layer          | Technology                                                       |
 |----------------|------------------------------------------------------------------|
