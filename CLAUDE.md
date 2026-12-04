@@ -17,7 +17,7 @@ the basis of uploaded school coursework**, using Retrieval-Augmented Generation 
 > Gotenberg) with their topics, deletes documents after confirming (also while processing, issue #46) and re-indexes those processed with old settings; uploads are
 > queued and converted, extracted, chunked and embedded by a background worker, which also re-indexes (issue #45); visitors list them, filter the list by one topic, open them in the viewer (PDF, or HTML in a
 > sandboxed frame) and download them once their file is stored (a re-indexed one stays available), and
-> chat on `/chat`, optionally limited to one exam topic, with follow-up questions answered over SSE with citations that open the cited
+> chat on the home page `/`, optionally limited to one exam topic, with follow-up questions answered over SSE with citations that open the cited
 > passage highlighted; conversations are kept only in the browser, listed in a history sidebar; each visitor's
 > address may ask 20 questions per hour (the admin is not limited), and a daily cap on AI cost (issue #19)
 > refuses every question once the day's spending reaches it, until midnight Europe/Prague. The quiz (issues #39, #40) on `/quiz` asks questions generated from the documents,

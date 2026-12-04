@@ -8,7 +8,7 @@ your documents**, using Retrieval-Augmented Generation (RAG).
 > (sanitized) and Word files with their topics, which are processed for search in the background, delete them again and
 > re-index them after a change of the embedding model or chunk settings; everyone can list (and filter
 > by topic), open in the in-app viewer (PDF, or HTML in a sandboxed frame) and download them, and ask a
-> question on the chat page (`/chat`), optionally limited to one exam topic, to get a streamed answer
+> question on the chat page (the home page, `/`), optionally limited to one exam topic, to get a streamed answer
 > with citations; clicking a citation opens the document at the cited passage (a PDF's lines, an HTML
 > document's section), highlighted. Follow-up questions are answered in the context of
 > the conversation, and conversations are kept only in the browser (`localStorage`), listed in a
@@ -84,13 +84,13 @@ dotnet user-secrets set Parameters:openrouter-api-key "<key>" --project backend/
 dotnet run --project backend/src/Statnice.AppHost
 ```
 Aspire starts PostgreSQL (`pgvector/pgvector`), Gotenberg, the API and the Vite frontend,
-and prints a link to its dashboard. Open the app at <http://localhost:5173>; the home page
-shows the database status read from `GET /api/status`. The API applies EF Core migrations on
+and prints a link to its dashboard. Open the app at <http://localhost:5173>; the home page is the chat
+(`/chat` redirects there); the system status is only served by `GET /api/status`. The API applies EF Core migrations on
 startup and creates the admin account from the configured credentials if it does not exist;
 log in at <http://localhost:5173/login> to reach the admin area (`/admin`), where PDF, HTML and Word files are
 uploaded, deleted and re-indexed after a settings change (re-indexing queues the documents for the background
 worker; the API also logs a warning at startup when documents are outdated); the public list is at `/documents` (each document opens in the viewer at
-`/documents/<id>`, `?page=n` for a page), the chat at `/chat` and the quiz at `/quiz`. Aspire generates the
+`/documents/<id>`, `?page=n` for a page), the chat at `/` (the home page) and the quiz at `/quiz`. Aspire generates the
 CAPTCHA's signing key (kept in the AppHost's user secrets) and sets an easy difficulty
 (`Captcha__MaxNumber` 10000). There is no registration. All configuration keys are listed in [`.env.example`](./.env.example).
 

@@ -52,7 +52,7 @@ export function useLogOut() {
     // Drop everything cached while logged in (admin data), then re-ask who is using the app.
     onSuccess: async () => {
       // flushSync commits the move synchronously instead of in a transition that the refetch could overtake.
-      await navigate(paths.home, { replace: true, flushSync: true })
+      await navigate(paths.chat, { replace: true, flushSync: true })
       queryClient.removeQueries({ predicate: (query) => query.queryKey[0] !== currentUserKey[0] })
       await queryClient.invalidateQueries({ queryKey: currentUserKey })
     },

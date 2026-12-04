@@ -14,10 +14,10 @@ export function Layout() {
     <>
       <header className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-white px-4 py-2 text-sm">
         <nav aria-label={strings.nav.label} className="flex items-center gap-1">
-          <NavLink to={paths.home} end className="mr-2 text-base font-bold text-slate-900">
+          <NavLink to={paths.chat} end className="mr-2 text-base font-bold text-slate-900">
             {strings.appName}
           </NavLink>
-          <NavLink to={paths.chat} className={navLinkClassName}>
+          <NavLink to={paths.chat} end className={navLinkClassName}>
             {strings.nav.chat}
           </NavLink>
           <NavLink to={paths.quiz} className={navLinkClassName}>

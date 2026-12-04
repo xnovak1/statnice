@@ -24,7 +24,7 @@ describe('AccountBar', () => {
     stubAuth({ loggedInAs: null })
     renderApp('/')
 
-    expect(await screen.findByText('Připravena (pgvector 0.8.7)')).toBeInTheDocument()
+    expect(await screen.findByRole('link', { name: 'Chat' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Odhlásit se' })).not.toBeInTheDocument()
   })
 })
