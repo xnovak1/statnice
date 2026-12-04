@@ -75,6 +75,18 @@ describe('DocumentPage', () => {
     expect(renderedWidth(1)).toBeLessThan(initial)
   })
 
+  it('shows a placeholder for a page until its canvas is rendered', async () => {
+    stubPdf.renderPages = false
+    renderApp(`/documents/${readyDocument.id}`)
+    await screen.findByRole('region', { name: 'Strana 1' })
+
+    expect(pageSection(1)).toHaveAttribute('data-rendered', 'false')
+
+    stubPdf.finishRendering()
+
+    await waitFor(() => expect(pageSection(1)).toHaveAttribute('data-rendered', 'true'))
+  })
+
   it('sizes each page by its own proportions', async () => {
     stubPdf.pages = [
       { width: 595, height: 842 },

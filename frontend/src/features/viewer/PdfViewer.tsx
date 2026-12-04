@@ -158,17 +158,27 @@ function PdfPage({
   const element = useRef<HTMLElement>(null)
   const nearby = useIsNearby(element, scroller)
   const boxes = highlightBoxes(highlights, pageNumber, size)
+  // Set once the canvas has drawn; a zoom keeps the old canvas until the new one is ready.
+  const [renderedWidth, setRenderedWidth] = useState<number | null>(null)
+  const rendered = renderedWidth !== null
 
   return (
     <section
       ref={element}
       data-page={pageNumber}
+      data-rendered={rendered}
       aria-label={strings.viewer.page(pageNumber)}
-      className="relative shrink-0 bg-white shadow-md"
+      className={`relative shrink-0 shadow-md ${rendered ? 'bg-white' : 'animate-pulse bg-slate-100'}`}
       style={{ width, aspectRatio: `${size.width} / ${size.height}` }}
     >
       {nearby && (
-        <Page pageNumber={pageNumber} width={width} renderAnnotationLayer={false} loading={null} />
+        <Page
+          pageNumber={pageNumber}
+          width={width}
+          renderAnnotationLayer={false}
+          loading={null}
+          onRenderSuccess={() => setRenderedWidth(width)}
+        />
       )}
       {boxes.length > 0 && (
         <div className="pointer-events-none absolute inset-0 z-10">
@@ -265,8 +275,11 @@ function useElementWidth(ref: RefObject<HTMLElement | null>) {
   return width
 }
 
+/** How far beyond the visible part pages are rendered ahead, so a fast scroll does not outrun pdf.js. */
+const prefetchMargin = '300% 0px'
+
 /**
- * Whether the element is within a screen's height of the scroller's visible part. It stays true once it
+ * Whether the element is within three screens' height of the scroller's visible part. It stays true once it
  * is, so a rendered page is not thrown away. Without IntersectionObserver (jsdom) everything is nearby.
  */
 function useIsNearby(ref: RefObject<HTMLElement | null>, root: RefObject<HTMLElement | null>) {
@@ -278,7 +291,7 @@ function useIsNearby(ref: RefObject<HTMLElement | null>, root: RefObject<HTMLEle
       (entries) => {
         if (entries.some((entry) => entry.isIntersecting)) setNearby(true)
       },
-      { root: root.current, rootMargin: '100% 0px' },
+      { root: root.current, rootMargin: prefetchMargin },
     )
     observer.observe(element)
     return () => observer.disconnect()
