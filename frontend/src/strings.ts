@@ -176,15 +176,6 @@ export const strings = {
       failed: 'Téma se nepodařilo uložit. Zkuste to prosím znovu.',
     },
   },
-  status: {
-    heading: 'Stav systému',
-    database: 'Databáze',
-    loading: 'Načítám stav…',
-    loadFailed: 'Stav systému se nepodařilo načíst.',
-    ready: (pgvectorVersion: string) => `Připravena (pgvector ${pgvectorVersion})`,
-    missingPgvector: 'Chybí rozšíření pgvector',
-    unavailable: 'Nedostupná',
-  },
   auth: {
     logInHeading: 'Přihlášení správce',
     userName: 'Uživatelské jméno',

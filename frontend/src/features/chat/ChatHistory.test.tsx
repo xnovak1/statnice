@@ -27,7 +27,7 @@ const answers = () => screen.queryAllByRole('article', { name: 'Odpověď' })
 const history = () => screen.getByRole('navigation', { name: 'Historie konverzací' })
 const reload = () => {
   cleanup()
-  renderApp('/chat')
+  renderApp('/')
 }
 
 /** Asks and waits until the answer, which contains `answerText`, is complete. */
@@ -53,7 +53,7 @@ describe('Follow-up questions and chat history (F1, F8)', () => {
       citations([matrixCitation]),
       done,
     ])
-    renderApp('/chat')
+    renderApp('/')
 
     await askAndWait('Co je matice?', 'Matice je pole čísel')
     await ask('A jak se liší od determinantu?')
@@ -72,7 +72,7 @@ describe('Follow-up questions and chat history (F1, F8)', () => {
 
   it('does not send a failed turn as context', async () => {
     stubAnswer([delta('Začátek'), providerError])
-    renderApp('/chat')
+    renderApp('/')
     await ask('Co je matice?')
     expect(await screen.findByRole('alert')).toBeInTheDocument()
 
@@ -84,7 +84,7 @@ describe('Follow-up questions and chat history (F1, F8)', () => {
 
   it('starts a new conversation with no earlier turns', async () => {
     const stream = stubAnswer([delta('Odpověď.'), citations([]), done])
-    renderApp('/chat')
+    renderApp('/')
     await askAndWait('Co je matice?', 'Odpověď.')
 
     await userEvent.click(screen.getByRole('button', { name: 'Nová konverzace' }))
@@ -98,7 +98,7 @@ describe('Follow-up questions and chat history (F1, F8)', () => {
   it('restores the conversation with working citations after a reload', async () => {
     stubPdf.reset()
     stubAnswer([delta('Matice je pole čísel [1].'), citations([matrixCitation]), done])
-    renderApp('/chat')
+    renderApp('/')
     await askAndWait('Co je matice?', 'Matice je pole čísel')
 
     reload()
@@ -121,7 +121,7 @@ describe('Follow-up questions and chat history (F1, F8)', () => {
 
   it('lists past conversations in the sidebar, newest first, and reopens one to follow up on', async () => {
     const stream = stubAnswer([delta('Odpověď.'), citations([]), done])
-    renderApp('/chat')
+    renderApp('/')
     await askAndWait('Co je matice?', 'Odpověď.')
     await userEvent.click(screen.getByRole('button', { name: 'Nová konverzace' }))
     await askAndWait('Co je graf?', 'Odpověď.')
@@ -145,7 +145,7 @@ describe('Follow-up questions and chat history (F1, F8)', () => {
 
   it('restores the exam topic of a reopened conversation', async () => {
     stubAnswer([delta('Odpověď.'), citations([]), done])
-    renderApp('/chat')
+    renderApp('/')
     const user = userEvent.setup()
     await user.click(screen.getByRole('combobox', { name: 'Téma' }))
     await user.click(await screen.findByRole('option', { name: 'Grafy' }))
@@ -160,7 +160,7 @@ describe('Follow-up questions and chat history (F1, F8)', () => {
 
   it('clears all stored conversations', async () => {
     stubAnswer([delta('Odpověď.'), citations([]), done])
-    renderApp('/chat')
+    renderApp('/')
     await askAndWait('Co je matice?', 'Odpověď.')
     await userEvent.click(screen.getByRole('button', { name: 'Nová konverzace' }))
     await askAndWait('Co je graf?', 'Odpověď.')
@@ -178,7 +178,7 @@ describe('Follow-up questions and chat history (F1, F8)', () => {
 
   it('starts empty when the stored history is unreadable', () => {
     localStorage.setItem('statnice.conversations', '{not json')
-    renderApp('/chat')
+    renderApp('/')
 
     expect(within(history()).getByText('Zatím žádné konverzace.')).toBeInTheDocument()
     expect(screen.getByLabelText('Vaše otázka')).toBeInTheDocument()
